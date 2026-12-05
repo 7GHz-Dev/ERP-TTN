@@ -5,15 +5,99 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>สร้างรูปแบบรายได้ · TTN Fleet</title>
 <link rel="stylesheet" href="/css/app.css">
+<style>
+.rev-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 1100px) { .rev-grid { grid-template-columns: 1fr; } }
+.line { border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.parts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.parts > div { background: #F8FAFC; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; display: flex; flex-direction: column; }
+.parts span:first-child { font-size: 11px; color: var(--muted); }
+.parts [data-part] { font-weight: 600; font-variant-numeric: tabular-nums; }
+.parts > div:last-child { background: #ECFDF5; border-color: #A7F3D0; }
+.job-pick { display: flex; flex-direction: column; gap: 6px; max-height: 320px; overflow: auto; }
+.job-pick button { text-align: left; border: 1px solid var(--line); border-radius: 10px; background: #fff; padding: 8px 10px; font: inherit; cursor: pointer; display: flex; gap: 8px; justify-content: space-between; }
+.job-pick button[aria-pressed="true"] { border-color: var(--primary); background: #EFF6FF; }
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+</style>
 </head>
 <body>
 <main class="page">
-  <div class="page-head"><div class="t"><h1>สร้างรูปแบบรายได้</h1></div></div>
-  <p class="muted">หน้านี้กำลังสร้าง</p>
+  <div class="page-head">
+    <div class="t"><small>รับไฟล์ใบเสนอราคา (PDF) → ตั้งเป็นราคาตั้งต้น · งานที่ตรงเงื่อนไขจะได้ราคานี้ใน Draft ใบแจ้งหนี้</small>
+      <h1>สร้างรูปแบบรายได้ (Revenue Profile)</h1></div>
+    <span class="badge" id="status">ใหม่</span>
+    <div class="row" data-roles="admin,sale,account">
+      <button class="btn" type="button" id="new">+ สร้างรูปแบบใหม่</button>
+      <button class="btn" type="button" id="save">บันทึกร่าง</button>
+      <button class="btn primary" type="button" id="activate">เปิดใช้งาน</button>
+      <button class="btn" type="button" id="deactivate" hidden>ปิดใช้งาน</button>
+    </div>
+  </div>
+
+  <div class="rev-grid">
+    <div style="display: flex; flex-direction: column; gap: 16px">
+      <section class="card" aria-labelledby="up-h">
+        <div class="hd"><h2 id="up-h">1) ใบเสนอราคา (PDF)</h2></div>
+        <div class="bd form-grid">
+          <label class="field">เลขที่ใบเสนอราคา<input id="quote_ref" class="in" disabled></label>
+          <label class="field">ไฟล์ PDF<input id="pdf-input" type="file" accept="application/pdf" disabled></label>
+          <div id="pdf-current" class="muted" style="font-size: 13px"></div>
+        </div>
+      </section>
+
+      <form id="profile-form" onsubmit="return false">
+        <fieldset id="fs" disabled style="display: flex; flex-direction: column; gap: 16px">
+          <section class="card" aria-labelledby="cond-h">
+            <div class="hd"><h2 id="cond-h">2) เงื่อนไข · งานแบบไหนใช้รูปแบบนี้</h2></div>
+            <div class="bd form-grid">
+              <div class="field"><label for="customer">ลูกค้า</label><select id="customer"></select></div>
+              <div class="field"><label for="origin">ต้นทาง</label><select id="origin"></select></div>
+              <div class="field"><label for="destination">ปลายทาง</label><select id="destination"></select></div>
+              <div class="field"><label for="service_type">Service Type</label><select id="service_type"></select></div>
+              <div class="field"><label for="description">Description</label><select id="description"></select></div>
+              <label class="field" style="grid-column: 1 / -1">ชื่อรูปแบบ<input id="name" class="in" placeholder="ตั้งให้อัตโนมัติจากเงื่อนไข"></label>
+            </div>
+          </section>
+
+          <section class="card" aria-labelledby="price-h">
+            <div class="hd"><h2 id="price-h">3) ราคาตั้งต้นที่จะใส่ใน Draft ใบแจ้งหนี้</h2></div>
+            <div class="bd" style="display: flex; flex-direction: column; gap: 12px">
+              <div id="lines" style="display: flex; flex-direction: column; gap: 10px"></div>
+              <div><button class="btn" type="button" id="add-line">+ เพิ่มหัวข้อรายได้</button></div>
+              <div id="total" class="parts"></div>
+              <div class="form-grid">
+                <label class="field">เครดิต (วัน)<input id="credit_days" class="in" type="number" min="0" value="30"></label>
+              </div>
+              <label class="field">ค่าบริการขนส่งเพิ่มเติม / หมายเหตุ (พิมพ์ได้อิสระ)<textarea id="notes" rows="4"></textarea></label>
+            </div>
+          </section>
+        </fieldset>
+      </form>
+    </div>
+
+    <section class="card" aria-labelledby="test-h">
+      <div class="hd" style="flex-direction: column; align-items: flex-start">
+        <h2 id="test-h">ทดสอบกับงาน → Draft ใบแจ้งหนี้</h2>
+        <span class="muted" style="font-size: 12px">เลือกงาน ระบบจะบอกว่าเงื่อนไขตรงไหม และราคาที่จะได้</span>
+      </div>
+      <div class="bd" style="display: flex; flex-direction: column; gap: 12px">
+        <div class="job-pick" id="jobs" role="group" aria-label="งานตัวอย่าง"></div>
+        <div id="preview"></div>
+      </div>
+    </section>
+  </div>
+
+  <section class="card" aria-labelledby="all-h">
+    <div class="hd"><h2 id="all-h">รูปแบบรายได้ทั้งหมด</h2></div>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>ชื่อ</th><th>ใบเสนอราคา</th><th>ลูกค้า</th><th>ต้นทาง → ปลายทาง</th><th>Service Type</th><th>Description</th>
+          <th class="num">สุทธิ/งาน</th><th>เครดิต</th><th>สถานะ</th></tr></thead>
+        <tbody id="profiles"></tbody>
+      </table>
+    </div>
+  </section>
 </main>
-<script type="module">
-import { initPage } from '/js/shell.js';
-await initPage({ page: 'revenue' });
-</script>
+<script type="module" src="/js/pages/revenue.js"></script>
 </body>
 </html>
