@@ -1,5 +1,16 @@
 <!doctype html>
 <html lang="th">
-<head><meta charset="utf-8"><title>TTN Fleet</title></head>
-<body>TTN Fleet</body>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TTN Fleet</title>
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<script type="module">
+// พาไปหน้าแรกตามบทบาท: sale/account/manager/admin → Sale · planner/readiness → แพลน
+import { initPage } from '/js/shell.js';
+await initPage({ page: 'index', roles: [] });
+</script>
+</body>
 </html>

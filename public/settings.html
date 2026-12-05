@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ตั้งค่า · TTN Fleet</title>
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<main class="page">
+  <div class="page-head"><div class="t"><small>เฉพาะผู้ดูแลระบบ</small><h1>ตั้งค่า</h1></div></div>
+
+  <section class="card" aria-labelledby="users-h">
+    <div class="hd"><h2 id="users-h" class="grow">ผู้ใช้</h2></div>
+    <div class="bd" style="display: flex; flex-direction: column; gap: 16px">
+      <form id="user-form" class="form-grid" autocomplete="off">
+        <label class="field">ชื่อผู้ใช้<input name="username" required pattern="[a-z0-9._\-]{2,32}" autocapitalize="none" spellcheck="false"></label>
+        <label class="field">ชื่อที่แสดง<input name="display_name" required></label>
+        <label class="field">บทบาท<select name="role" id="role-select"></select></label>
+        <label class="field">รหัสผ่าน<input name="password" type="password" minlength="8" autocomplete="new-password" required></label>
+        <button class="btn primary" type="submit">เพิ่มผู้ใช้</button>
+      </form>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead><tr><th>ชื่อผู้ใช้</th><th>ชื่อที่แสดง</th><th>บทบาท</th><th>สถานะ</th><th></th></tr></thead>
+          <tbody id="users"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="lk-h">
+    <div class="hd"><h2 id="lk-h" class="grow">ตัวเลือก</h2><div class="tabs" role="tablist" id="lk-tabs"></div></div>
+    <div class="bd" style="display: flex; flex-direction: column; gap: 16px">
+      <form id="lookup-form" class="form-grid" autocomplete="off">
+        <label class="field" id="code-field">รหัส<input name="code"></label>
+        <label class="field">ชื่อ<input name="label" required></label>
+        <label class="field">รายละเอียด<input name="detail"></label>
+        <button class="btn primary" type="submit">เพิ่ม</button>
+      </form>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead><tr><th style="width: 60px">ลำดับ</th><th class="code-col">รหัส</th><th>ชื่อ</th><th>รายละเอียด</th><th>สถานะ</th><th></th></tr></thead>
+          <tbody id="lookups"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+<script type="module" src="/js/pages/settings.js"></script>
+</body>
+</html>

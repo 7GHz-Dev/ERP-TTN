@@ -49,9 +49,12 @@ export async function asRole(role, username = `t_${role}`) {
   const client = createClient(URL_, PUB, opts);
   const { error } = await client.auth.signInWithPassword({ email, password });
   if (error) throw error;
-  users.set(username, { id, client });
+  users.set(username, { id, client, password });
   return client;
 }
+
+// รหัสผ่านของผู้ใช้ทดสอบ (ใช้ล็อกอินผ่านหน้าเว็บใน e2e)
+export const passwordOf = (username) => users.get(username)?.password;
 
 export const idOf = (username) => users.get(username)?.id;
 

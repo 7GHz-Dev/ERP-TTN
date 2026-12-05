@@ -1,0 +1,37 @@
+// ตัวช่วยหน้าจอ: escape, สร้าง element, แจ้งเตือน, กล่องยืนยัน
+export { fmtMoney } from './lib/money.js';
+
+const MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => MAP[c]);
+
+export function el(html) {
+  const t = document.createElement('template');
+  t.innerHTML = html.trim();
+  return t.content.firstElementChild;
+}
+
+export function toast(msg, kind = '') {
+  let box = document.querySelector('.toasts');
+  if (!box) { box = el('<div class="toasts" role="status" aria-live="polite"></div>'); document.body.append(box); }
+  const t = el(`<div class="toast ${esc(kind)}">${esc(msg)}</div>`);
+  box.append(t);
+  setTimeout(() => t.remove(), kind === 'err' ? 8000 : 4000);
+}
+
+export const toastError = (e) => toast(e?.message || String(e), 'err');
+
+export function confirmDialog(msg) {
+  return Promise.resolve(window.confirm(msg));
+}
+
+// ผูกแท็บ: ปุ่ม [role=tab][data-tab] + แผง [data-panel]
+export function bindTabs(root, onChange) {
+  const tabs = [...root.querySelectorAll('[role="tab"]')];
+  const show = (key) => {
+    for (const t of tabs) t.setAttribute('aria-selected', String(t.dataset.tab === key));
+    for (const p of document.querySelectorAll('[data-panel]')) p.hidden = p.dataset.panel !== key;
+    onChange?.(key);
+  };
+  for (const t of tabs) t.addEventListener('click', () => show(t.dataset.tab));
+  return show;
+}

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>เข้าสู่ระบบ · TTN Fleet</title>
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div class="login-wrap">
+  <form class="login-card" id="login-form" novalidate>
+    <div class="brand"><span class="logo">T</span><span>TTN Fleet</span></div>
+    <h1 style="font-size: 20px">เข้าสู่ระบบ</h1>
+    <label class="field">ชื่อผู้ใช้
+      <input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+    </label>
+    <label class="field">รหัสผ่าน
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+    </label>
+    <div id="msg" class="banner err" role="alert" hidden></div>
+    <button class="btn primary" type="submit" style="justify-content: center">เข้าสู่ระบบ</button>
+  </form>
+</div>
+<script type="module">
+import { sb, emailOf } from '/js/sb.js';
+import { currentUser, homeFor } from '/js/shell.js';
+
+const form = document.getElementById('login-form');
+const msg = document.getElementById('msg');
+const show = (t) => { msg.textContent = t; msg.hidden = !t; };
+
+const already = await currentUser();
+if (already) location.replace(homeFor(already.role));
+
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  show('');
+  const username = form.username.value.trim();
+  const password = form.password.value;
+  if (!username || !password) return show('กรุณากรอกชื่อผู้ใช้และรหัสผ่าน');
+  const btn = form.querySelector('button');
+  btn.disabled = true;
+  const { error } = await sb.auth.signInWithPassword({ email: emailOf(username), password });
+  if (error) {
+    btn.disabled = false;
+    return show(/banned/i.test(error.message) ? 'บัญชีนี้ถูกปิดใช้งาน ติดต่อผู้ดูแลระบบ' : 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
+  }
+  const user = await currentUser();
+  if (!user) { btn.disabled = false; return show('บัญชีนี้ถูกปิดใช้งาน ติดต่อผู้ดูแลระบบ'); }
+  location.replace(homeFor(user.role));
+});
+</script>
+</body>
+</html>
