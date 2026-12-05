@@ -5,15 +5,25 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>1 · Transport plan · TTN Fleet</title>
 <link rel="stylesheet" href="/css/app.css">
+<style>
+  .datebar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+  .chip { border: 1px solid var(--line, #d8dee8); background: #fff; border-radius: 999px; padding: 6px 12px; cursor: pointer; font: inherit; font-size: 13px; }
+  .chip[aria-pressed="true"] { background: var(--navy, #1e2a4a); color: #fff; border-color: transparent; }
+  .chip b { font-variant-numeric: tabular-nums; }
+  .grp td { background: #f3f5f9; font-weight: 600; }
+  .cb { display: flex; gap: 4px; align-items: center; min-width: 260px; }
+  .cb input { flex: 1; }
+  td.drv { position: sticky; right: 0; background: #fff; box-shadow: -6px 0 6px -6px rgba(0,0,0,.15); }
+  #dd { position: fixed; z-index: 50; background: #fff; border: 1px solid var(--line, #d8dee8); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.15);
+        max-height: 320px; overflow: auto; margin: 0; padding: 4px; list-style: none; min-width: 320px; }
+  #dd li { padding: 6px 10px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+  #dd li[aria-selected="true"], #dd li:hover { background: #eef2fb; }
+  #dd li.sep { cursor: default; color: #667; font-size: 11px; background: none; }
+  .foot { position: sticky; bottom: 0; background: #fff; border-top: 1px solid var(--line, #d8dee8); padding: 10px 0; margin-top: 14px; display: flex; gap: 8px; align-items: center; }
+</style>
 </head>
 <body>
-<main class="page">
-  <div class="page-head"><div class="t"><h1>1 · Transport plan</h1></div></div>
-  <p class="muted">หน้านี้กำลังสร้าง</p>
-</main>
-<script type="module">
-import { initPage } from '/js/shell.js';
-await initPage({ page: 'plan' });
-</script>
+<main class="page" id="root"></main>
+<script type="module" src="/js/pages/plan.js"></script>
 </body>
 </html>
