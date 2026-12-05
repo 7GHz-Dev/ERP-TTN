@@ -8,12 +8,67 @@
 </head>
 <body>
 <main class="page">
-  <div class="page-head"><div class="t"><h1>ข้อมูลรถบริษัท</h1></div></div>
-  <p class="muted">หน้านี้กำลังสร้าง</p>
+  <div class="page-head">
+    <div class="t"><small>Data - รถบริษัท · พขร. หัวลาก หางกึ่งพ่วง ผูกกัน หรือสลับกันได้</small><h1>ข้อมูลรถบริษัท</h1></div>
+  </div>
+
+  <section aria-label="สรุป" id="summary" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px"></section>
+
+  <section class="card" aria-labelledby="drv-h">
+    <div class="hd"><h2 id="drv-h" class="grow">1) พขร. · สถานะ และรถที่ผูกอยู่</h2>
+      <span class="muted" style="font-size: 12px">เลือกหัวลาก / หาง ที่ผูกกับคนอื่นอยู่ = สลับกันให้อัตโนมัติ</span></div>
+    <div class="tbl-wrap">
+      <table class="tbl" style="min-width: 960px">
+        <thead><tr><th>No.</th><th>สังกัดรถ</th><th>ชื่อคนขับรถ</th><th>โทรศัพท์</th><th>สถานะ</th>
+          <th style="background: #EFF6FF">หัวลาก</th><th style="background: #EFF6FF">หางกึ่งพ่วง</th></tr></thead>
+        <tbody id="drivers"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px">
+    <section class="card" aria-labelledby="head-h">
+      <div class="hd"><h2 id="head-h">2) ข้อมูลรถหัวลาก</h2></div>
+      <table class="tbl"><thead><tr><th>ทะเบียน</th><th>จังหวัด</th><th>พขร.</th><th>ต่อกับหาง</th></tr></thead><tbody id="heads"></tbody></table>
+    </section>
+    <section class="card" aria-labelledby="trail-h">
+      <div class="hd"><h2 id="trail-h">3) ข้อมูลหางกึ่งพ่วง</h2></div>
+      <table class="tbl"><thead><tr><th>ทะเบียน</th><th>จังหวัด</th><th>พขร.</th><th>ต่อกับหัว</th></tr></thead><tbody id="trails"></tbody></table>
+    </section>
+  </div>
+
+  <section class="card" aria-labelledby="unav-h">
+    <div class="hd"><h2 id="unav-h" class="grow">วันไม่ว่าง (ลา · ซ่อมรถ · อื่นๆ)</h2><span class="muted" style="font-size: 12px">ใช้คำนวณรถว่างในหน้าแพลน</span></div>
+    <div class="bd" style="display: flex; flex-direction: column; gap: 14px">
+      <form id="unavail-form" class="form-grid" data-roles="admin,planner,readiness">
+        <label class="field">คนขับ<select name="driver_id" id="unav-driver" required></select></label>
+        <label class="field">ตั้งแต่<input name="date_from" type="date" required></label>
+        <label class="field">ถึง<input name="date_to" type="date" required></label>
+        <label class="field">เหตุผล<select name="reason"><option>ลา</option><option>ซ่อมรถ</option><option>อื่นๆ</option></select></label>
+        <label class="field">หมายเหตุ<input name="note"></label>
+        <button class="btn primary" type="submit">บันทึกวันไม่ว่าง</button>
+      </form>
+      <div class="tbl-wrap">
+        <table class="tbl"><thead><tr><th>คนขับ</th><th>ตั้งแต่</th><th>ถึง</th><th>เหตุผล</th><th>หมายเหตุ</th><th></th></tr></thead><tbody id="unavail"></tbody></table>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="ptn-h">
+    <div class="hd"><h2 id="ptn-h" class="grow">รถร่วม</h2></div>
+    <div class="bd" style="display: flex; flex-direction: column; gap: 14px">
+      <form id="partner-form" class="form-grid" data-roles="admin,planner" autocomplete="off">
+        <label class="field">ชื่อคนขับ<input name="name" required></label>
+        <label class="field">ทะเบียนรถ (หัว - หาง)<input name="plate_text" placeholder="70-0000 กรุงเทพฯ - 70-0001"></label>
+        <label class="field">โทรศัพท์<input name="phone"></label>
+        <button class="btn primary" type="submit">+ เพิ่มรถร่วม</button>
+      </form>
+      <div class="tbl-wrap">
+        <table class="tbl"><thead><tr><th>รหัส</th><th>ชื่อคนขับ</th><th>ทะเบียนรถ</th><th>โทรศัพท์</th><th>สถานะ</th><th></th></tr></thead><tbody id="partners"></tbody></table>
+      </div>
+    </div>
+  </section>
 </main>
-<script type="module">
-import { initPage } from '/js/shell.js';
-await initPage({ page: 'fleet-data' });
-</script>
+<script type="module" src="/js/pages/fleet-data.js"></script>
 </body>
 </html>

@@ -59,4 +59,11 @@ describe('fleet master data and seed', () => {
     const no = await sale.from('driver_unavailability').insert({ driver_id: d.id, date_from: '2026-12-10', date_to: '2026-12-10', reason: 'ลา' });
     expect(no.error).not.toBeNull();
   });
+
+  it('sale cannot rebind trailers (fleet_set_trailer is planner/admin)', async () => {
+    const sale = await asRole('sale');
+    const [h] = await sql(`select id from public.heads limit 1`);
+    const r = await sale.rpc('fleet_set_trailer', { p_head: h.id, p_trailer: null });
+    expect(r.error).not.toBeNull();
+  });
 });
