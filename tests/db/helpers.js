@@ -80,6 +80,11 @@ export async function cleanup() {
     const [{ ok }] = await sql('select to_regclass($1) is not null as ok', [`public.${table}`]);
     if (ok) await sql(stmt, stmt.includes('$1') ? [ids] : []);
   }
+  // ไฟล์ที่ผู้ใช้ทดสอบอัปโหลด (ลบผ่าน Storage API เพราะลบตรงใน storage.objects ไม่ได้)
+  const files = await sql(`select bucket_id, name from storage.objects where owner_id = any($1::text[])`, [ids.map(String)]);
+  const byBucket = {};
+  for (const f of files) (byBucket[f.bucket_id] ||= []).push(f.name);
+  for (const [bucket, names] of Object.entries(byBucket)) await admin().storage.from(bucket).remove(names);
   for (const id of ids) await admin().auth.admin.deleteUser(id);
   users.clear();
   if (pool) { await pool.end(); pool = undefined; }
