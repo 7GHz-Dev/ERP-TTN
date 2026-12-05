@@ -100,3 +100,24 @@ test('accounting cycle, then merging two confirmed invoices into a third', async
   await expect(card(page, m.req_no)).toContainText('ยืนยันแล้ว');
   for (const r of reqs) await expect(card(page, r.req_no)).toContainText(`ถูกรวมเข้า ${NO(3)}`);
 });
+
+test('a batch whose Excel upload failed can build its Excel again from the batch card', async ({ page }) => {
+  const sale = await asRole('sale');
+  const acc = await asRole('account');
+  const j = await sale.rpc('job_create', { p: {
+    kind: 'TR', customer: CUSTOMER, service_type: 'Import Cons', description: 'Used car', bl_no: `TESTBL${tag}`, effective_date: '2099-04-11',
+    origin: 'LCH', destination: 'MSFZ', container_no: `TSTU${String(Date.now()).slice(-6)}9`,
+  } });
+  await sale.rpc('job_apply_profile', { p_job: j.data.id, p_profile: null });
+  await sale.rpc('job_check', { p_ids: [j.data.id] });
+  const r = (await sale.rpc('request_invoice', { p_job_ids: [j.data.id], p_child_ids: [], p_credit_days: 7 })).data;
+  await acc.rpc('request_approve', { p_id: r.id });
+  const b = (await acc.rpc('office_batch_create', { p_request_ids: [r.id] })).data; // ไฟล์ไม่ได้อัปโหลด
+
+  await loginAs(page, 'account');
+  await page.goto('/sale?tab=invoices');
+  await page.getByRole('button', { name: `สร้างไฟล์ Excel ${b.batch_no}` }).click();
+  await expect(page.getByRole('link', { name: `⬇ ${b.batch_no}.xlsx` })).toBeVisible();
+  const [row] = await sql(`select excel_path from public.office_batches where id = $1`, [b.id]);
+  expect(row.excel_path).toBe(`${b.batch_no}.xlsx`);
+});

@@ -117,7 +117,8 @@ export async function mount(root, ctx) {
       ...batchList.map((b) => {
         const list = reqs.filter((r) => r.office_batch_id === b.id);
         return `<section class="card"><div class="hd"><h2 class="grow">ชุด ${esc(b.batch_no)}</h2>
-          ${b.excel_path ? `<a href="#" data-xlsx="${esc(b.excel_path)}">⬇ ${esc(b.excel_path)}</a>` : '<span class="muted">ยังไม่มีไฟล์ Excel</span>'}
+          ${b.excel_path ? `<a href="#" data-xlsx="${esc(b.excel_path)}">⬇ ${esc(b.excel_path)}</a>`
+            : `<span class="muted">ยังไม่มีไฟล์ Excel</span>${isAcc ? ` <button class="btn sm orange" type="button" data-rebuild="${b.id}" aria-label="สร้างไฟล์ Excel ${esc(b.batch_no)}">สร้างไฟล์ Excel</button>` : ''}`}
           <span class="muted" style="font-size: 12px">${list.length} คำขอ</span></div>
           <div class="bd" style="display: flex; flex-direction: column; gap: 10px">${list.map(reqCard).join('')}</div></section>`;
       }),
@@ -142,6 +143,8 @@ export async function mount(root, ctx) {
       return window.open(data.signedUrl, '_blank');
     }
     if (e.target.id === 'export') return exportBatch();
+    const rb = e.target.closest('[data-rebuild]');
+    if (rb) { rb.disabled = true; return rebuildExcel(rb.dataset.rebuild); }
     const b = e.target.closest('[data-act]');
     if (!b) return;
     const cardEl = b.closest('[data-req]');
@@ -195,33 +198,43 @@ export async function mount(root, ctx) {
     if (btn) { btn.disabled = !picked.size; btn.textContent = `Export Excel ส่งสำนักงานบัญชี (${picked.size})`; }
   });
 
+  // สร้าง Excel ของชุด → เก็บใน exports/<batch_no>.xlsx → ผูกกับชุด → ดาวน์โหลดให้ทันที
+  async function makeExcel(XLSX, batch, ids) {
+    const rows = officeRows(batch.batch_no, ids.map((id) => ({
+      ...byId[id], jobs: (jobsOf[id] || []).map((j) => ({ ...j, lines: [...j.job_lines].sort((a, b) => a.sort - b.sort) })),
+    })));
+    const ws = XLSX.utils.aoa_to_sheet([OFFICE_HEADERS, ...rows]);
+    ws['!cols'] = OFFICE_HEADERS.map((h) => ({ wch: Math.max(10, h.length + 2) }));
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, batch.batch_no);
+    const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+    const path = `${batch.batch_no}.xlsx`;
+    const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const up = await sb.storage.from('exports').upload(path, blob, { upsert: true });
+    if (up.error) throw up.error;
+    await rpc('office_batch_set_excel', { p_batch: batch.id, p_path: path });
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: path });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast(`สร้างชุด ${batch.batch_no} แล้ว · ส่งไฟล์ ${path} ให้สำนักงานบัญชี`, 'ok');
+  }
+
   async function exportBatch() {
     const ids = [...picked];
-    const btn = root.querySelector('#export');
-    btn.disabled = true;
+    root.querySelector('#export').disabled = true;
     await run(async () => {
-      const XLSX = await import(XLSX_URL);
+      const XLSX = await import(XLSX_URL); // โหลดก่อนสร้างชุด: ถ้าโหลดไม่ได้จะยังไม่มีชุดค้าง
       const batch = await rpc('office_batch_create', { p_request_ids: ids });
-      const rows = officeRows(batch.batch_no, ids.map((id) => ({
-        ...byId[id], jobs: (jobsOf[id] || []).map((j) => ({ ...j, lines: [...j.job_lines].sort((a, b) => a.sort - b.sort) })),
-      })));
-      const ws = XLSX.utils.aoa_to_sheet([OFFICE_HEADERS, ...rows]);
-      ws['!cols'] = OFFICE_HEADERS.map((h) => ({ wch: Math.max(10, h.length + 2) }));
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, batch.batch_no);
-      const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
-      const path = `${batch.batch_no}.xlsx`;
-      const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-      const up = await sb.storage.from('exports').upload(path, blob, { upsert: true });
-      if (up.error) throw up.error;
-      await rpc('office_batch_set_excel', { p_batch: batch.id, p_path: path });
       picked.clear();
-      // ดาวน์โหลดให้ทันทีเพื่อส่งสำนักงานบัญชี
-      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: path });
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-      toast(`สร้างชุด ${batch.batch_no} แล้ว · ส่งไฟล์ ${path} ให้สำนักงานบัญชี`, 'ok');
+      await makeExcel(XLSX, batch, ids);
     });
+  }
+
+  // ชุดที่สร้างแล้วแต่อัปโหลด Excel ไม่สำเร็จ (เช่น เน็ตหลุด) สร้างไฟล์ใหม่จากคำขอในชุดเดิม
+  async function rebuildExcel(batchId) {
+    const batch = batches[batchId];
+    const ids = reqs.filter((r) => r.office_batch_id === batchId).map((r) => r.id);
+    await run(async () => makeExcel(await import(XLSX_URL), batch, ids));
   }
 
   await load();
