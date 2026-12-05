@@ -43,3 +43,8 @@ next-env.d.ts
 
 # ไฟล์ Excel ต้นทาง (มีข้อมูลคนขับ/บัญชีธนาคาร)
 /file/
+
+# TTN Fleet v2
+/test-results/
+/playwright-report/
+/.superpowers/

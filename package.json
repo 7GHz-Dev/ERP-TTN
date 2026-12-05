@@ -1,41 +1,25 @@
 {
   "name": "erp-ttn",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "private": true,
+  "type": "module",
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "lint": "eslint",
-    "test": "vitest run",
-    "import-sheet": "tsx --env-file=.env.local scripts/import-sheet.ts",
-    "import-worklog": "tsx --env-file=.env.local scripts/import-worklog.ts",
-    "import-drivers": "tsx --env-file=.env.local scripts/import-drivers.ts",
-    "demo": "NEXT_PUBLIC_DEMO=1 next dev",
-    "check-rls": "tsx --env-file=.env.local scripts/check-rls.ts"
+    "test": "vitest run tests/unit",
+    "test:db": "vitest run tests/db --no-file-parallelism",
+    "e2e": "playwright test",
+    "serve": "node scripts/dev-server.mjs",
+    "db:apply": "node scripts/db-apply.mjs",
+    "backup": "node scripts/backup.mjs",
+    "wipe": "node scripts/wipe.mjs",
+    "create-user": "node scripts/create-user.mjs",
+    "reset-test-data": "node scripts/reset-test-data.mjs"
   },
   "dependencies": {
-    "@supabase/ssr": "^0.12.7",
-    "@supabase/supabase-js": "^2.119.0",
-    "clsx": "^2.1.1",
-    "lucide-react": "^1.75.0",
-    "next": "^16.4.6",
-    "react": "19.2",
-    "react-dom": "19.2",
-    "server-only": "^0.0.1"
+    "@supabase/supabase-js": "2.119.0"
   },
   "devDependencies": {
-    "@eslint/eslintrc": "^3",
-    "@tailwindcss/postcss": "^4",
-    "@types/node": "^20",
-    "@types/react": "^19",
-    "@types/react-dom": "^19",
-    "eslint": "^9",
-    "eslint-config-next": "^16.4.6",
-    "exceljs": "^4.4.0",
-    "tailwindcss": "^4",
-    "tsx": "^4.23.15",
-    "typescript": "^5",
+    "@playwright/test": "^1.49.0",
+    "pg": "^8.13.0",
     "vitest": "^3.2.7"
   }
 }
