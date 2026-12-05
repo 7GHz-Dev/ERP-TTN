@@ -1,0 +1,228 @@
+// Sale แท็บ 4: คำขอ · บัญชีตรวจ → Export Excel ส่งสำนักงานบัญชี → ใส่เลข + PDF ข้างลิงก์ Excel ของชุดเดิม → ยืนยัน
+// Sale: เปิด PDF · ส่งลูกค้า · บัญชี: รับเงิน · ใบที่ถูกรวมแสดง "ถูกรวมเข้า <เลขใหม่>"
+import { sb, rpc } from '../sb.js';
+import { esc, toast, toastError, fmtMoney, confirmDialog } from '../ui.js';
+import { sumAmounts } from '../lib/money.js';
+import { requestLabel } from '../lib/jobs.js';
+import { OFFICE_HEADERS, officeRows } from '../lib/officeExcel.js';
+
+const XLSX_URL = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs';
+const STEPS = ['Sale ส่งคำขอ', 'บัญชีตรวจ', 'Excel → สำนักงานบัญชี', 'ได้เลข + PDF · บัญชียืนยัน', 'Sale ส่งลูกค้า · รับเงิน'];
+const STEP_OF = { requested: 0, returned: 0, approved: 1, at_office: 2, numbered: 3, confirmed: 3, sent_customer: 4, paid: 4, merged: 4 };
+const PILL = { requested: 'warn', returned: 'err', approved: 'info', at_office: 'info', numbered: 'warn', confirmed: 'ok', sent_customer: 'navy', paid: 'ok', merged: '' };
+
+export async function mount(root, ctx) {
+  const role = ctx.user.role;
+  const isAcc = ['account', 'admin'].includes(role);
+  const isSale = ['sale', 'admin'].includes(role);
+  let view = role === 'account' ? 'acc' : 'sale';
+  let reqs = [];
+  let byId = {};
+  let batches = {};
+  let jobsOf = {}; // request_id -> [job + job_lines]
+  let childrenOf = {}; // request_id -> [child request]
+  const picked = new Set();
+
+  root.innerHTML = `
+    <div class="page-head" style="margin-bottom: 12px">
+      <div class="t"><small>STEP ที่ 0 · บัญชีตรวจคำขอ → Export Excel ส่งสำนักงานบัญชี → สำนักงานบัญชีออกใบแจ้งหนี้ → อัปโหลด PDF กลับที่ชุดเดิม</small>
+        <h1>ชุดส่งบัญชี · ใบแจ้งหนี้</h1></div>
+      <div class="tabs" role="tablist" aria-label="มุมมอง" ${isAcc ? '' : 'hidden'}>
+        <button type="button" role="tab" data-view="sale">มุมมอง Sale</button>
+        <button type="button" role="tab" data-view="acc">มุมมองบัญชี</button>
+      </div>
+    </div>
+    <ol class="row" style="list-style: none; padding: 0; margin: 0 0 16px; gap: 8px" aria-label="ขั้นตอนใบแจ้งหนี้">
+      ${STEPS.map((s, i) => `<li class="badge info" style="font-size: 12px; padding: 6px 10px">${i + 1} · ${s}</li>`).join('')}
+    </ol>
+    <div id="body" style="display: flex; flex-direction: column; gap: 16px"></div>`;
+  const body = root.querySelector('#body');
+
+  async function load() {
+    const r = await sb.from('invoice_requests').select('*').order('requested_at', { ascending: false }).limit(300);
+    if (r.error) return toastError(r.error);
+    reqs = r.data;
+    byId = Object.fromEntries(reqs.map((x) => [x.id, x]));
+    const ids = reqs.map((x) => x.id);
+    const bIds = [...new Set(reqs.map((x) => x.office_batch_id).filter(Boolean))];
+    const [items, rj, b] = await Promise.all([
+      ids.length ? sb.from('invoice_request_items').select('request_id, child_request_id').in('request_id', ids).not('child_request_id', 'is', null) : { data: [] },
+      ids.length ? sb.from('request_jobs').select('request_id, job_id').in('request_id', ids) : { data: [] },
+      bIds.length ? sb.from('office_batches').select('*').in('id', bIds) : { data: [] },
+    ]);
+    batches = Object.fromEntries((b.data || []).map((x) => [x.id, x]));
+    childrenOf = {};
+    for (const it of items.data || []) (childrenOf[it.request_id] ||= []).push(it.child_request_id);
+    const jobIds = [...new Set((rj.data || []).map((x) => x.job_id))];
+    const jobs = jobIds.length ? (await sb.from('jobs').select('*, job_lines(*)').in('id', jobIds)).data || [] : [];
+    const jobById = Object.fromEntries(jobs.map((j) => [j.id, j]));
+    jobsOf = {};
+    for (const x of rj.data || []) if (jobById[x.job_id]) (jobsOf[x.request_id] ||= []).push(jobById[x.job_id]);
+    for (const k of Object.keys(jobsOf)) jobsOf[k].sort((a, c) => a.job_no.localeCompare(c.job_no));
+    for (const id of [...picked]) if (byId[id]?.status !== 'approved' || byId[id]?.office_batch_id) picked.delete(id);
+    render();
+  }
+
+  const label = (r) => requestLabel({ ...r, merged_into_no: byId[r.merged_into]?.invoice_no || '' });
+
+  function reqCard(r) {
+    const jobs = jobsOf[r.id] || [];
+    const t = sumAmounts(jobs.flatMap((j) => j.job_lines));
+    const kids = (childrenOf[r.id] || []).map((id) => byId[id]).filter(Boolean);
+    const acc = view === 'acc' && isAcc;
+    const act = [];
+    if (acc && r.status === 'requested') act.push('<button class="btn sm primary" data-act="approve">ตรวจผ่าน</button>');
+    if (acc && ['requested', 'approved'].includes(r.status)) act.push('<button class="btn sm danger" data-act="return">ส่งคืนให้ Sale แก้</button>');
+    if (acc && r.status === 'numbered') act.push('<button class="btn sm primary" data-act="confirm">ยืนยัน</button>');
+    if (acc && r.status === 'sent_customer') act.push('<button class="btn sm primary" data-act="paid">รับเงินแล้ว</button>');
+    if (isSale && view === 'sale' && r.status === 'confirmed') act.push('<button class="btn sm orange" data-act="send">ส่งลูกค้า</button>');
+    if (r.pdf_path) act.push('<button class="btn sm" data-act="pdf">เปิด PDF</button>');
+    const upload = acc && ['at_office', 'numbered'].includes(r.status) ? `
+      <div class="row" style="gap: 8px; margin-top: 8px">
+        <input class="in" style="width: 220px" aria-label="เลขใบแจ้งหนี้" placeholder="เลขใบแจ้งหนี้ เช่น BL202611300001" value="${esc(r.invoice_no || '')}">
+        <input type="file" accept="application/pdf" aria-label="ไฟล์ PDF ใบแจ้งหนี้">
+        <button class="btn sm primary" data-act="number">บันทึกเลข + PDF</button>
+      </div>` : '';
+    const pick = acc && r.status === 'approved' && !r.office_batch_id
+      ? `<input type="checkbox" data-pick="${r.id}" aria-label="เลือก ${esc(r.req_no)}"${picked.has(r.id) ? ' checked' : ''}>` : '';
+    return `<div data-req="${r.id}" style="border: 1px solid var(--line); border-radius: 12px; padding: 12px; ${r.status === 'merged' ? 'opacity: .6' : ''}">
+      <div class="row" style="gap: 8px">
+        ${pick}<b>${esc(r.req_no)}</b>${r.invoice_no ? ` · <b>${esc(r.invoice_no)}</b>` : ''}
+        <span class="badge ${PILL[r.status]}">${esc(label(r))}</span>
+        <span class="muted">${esc(r.customer)} · Credit ${r.credit_days ?? '–'} วัน</span>
+        <span class="grow"></span>${act.join(' ')}
+      </div>
+      ${r.status === 'returned' && r.return_reason ? `<div class="banner err" style="margin-top: 8px">เหตุผลที่ส่งคืน: ${esc(r.return_reason)}</div>` : ''}
+      <div class="box" style="margin-top: 6px">${kids.length ? `รวมใบเดิม: ${kids.map((k) => esc(k.invoice_no || k.req_no)).join(', ')} · ` : ''}
+        ${jobs.length} Job: ${jobs.map((j) => `${esc(j.job_no)}${j.container_no ? ` (${esc(j.container_no)})` : ''}`).join(', ')}</div>
+      <div class="row" style="gap: 14px; margin-top: 6px; font-size: 13px; font-variant-numeric: tabular-nums">
+        <span>ก่อน VAT <b>${fmtMoney(t.excl)}</b></span><span>VAT <b>${fmtMoney(t.vat)}</b></span><span>รวม VAT <b>${fmtMoney(t.incl)}</b></span>
+        <span>WHT <b>${fmtMoney(t.wht)}</b></span><span>สุทธิ <b>${fmtMoney(t.net)}</b></span>
+      </div>
+      ${upload}
+    </div>`;
+  }
+
+  function render() {
+    for (const b of root.querySelectorAll('[data-view]')) b.setAttribute('aria-selected', String(b.dataset.view === view));
+    const loose = (st) => reqs.filter((r) => st.includes(r.status) && !r.office_batch_id);
+    const section = (title, list, extra = '') => `<section class="card"><div class="hd"><h2 class="grow">${title}</h2>${extra}</div>
+      <div class="bd" style="display: flex; flex-direction: column; gap: 10px">${list.length ? list.map(reqCard).join('') : '<span class="muted">ไม่มีรายการ</span>'}</div></section>`;
+    const batchList = Object.values(batches).sort((a, b) => b.batch_no.localeCompare(a.batch_no));
+    const exportBtn = view === 'acc' && isAcc
+      ? `<button class="btn orange" type="button" id="export"${picked.size ? '' : ' disabled'}>Export Excel ส่งสำนักงานบัญชี (${picked.size})</button>` : '';
+    body.innerHTML = [
+      section('คำขอใหม่ · รอบัญชีตรวจ', loose(['requested'])),
+      section('บัญชีตรวจผ่าน · รอส่งสำนักงานบัญชี', loose(['approved']), exportBtn),
+      ...batchList.map((b) => {
+        const list = reqs.filter((r) => r.office_batch_id === b.id);
+        return `<section class="card"><div class="hd"><h2 class="grow">ชุด ${esc(b.batch_no)}</h2>
+          ${b.excel_path ? `<a href="#" data-xlsx="${esc(b.excel_path)}">⬇ ${esc(b.excel_path)}</a>` : '<span class="muted">ยังไม่มีไฟล์ Excel</span>'}
+          <span class="muted" style="font-size: 12px">${list.length} คำขอ</span></div>
+          <div class="bd" style="display: flex; flex-direction: column; gap: 10px">${list.map(reqCard).join('')}</div></section>`;
+      }),
+      section('ส่งคืน Sale แก้', reqs.filter((r) => r.status === 'returned').slice(0, 30)),
+    ].join('');
+  }
+
+  async function run(fn, ok) {
+    try { await fn(); if (ok) toast(ok, 'ok'); } catch (e) { toastError(e); }
+    await load();
+    ctx.refreshCounts();
+  }
+
+  root.addEventListener('click', async (e) => {
+    const v = e.target.closest('[data-view]');
+    if (v) { view = v.dataset.view; return render(); }
+    const x = e.target.closest('[data-xlsx]');
+    if (x) {
+      e.preventDefault();
+      const { data, error } = await sb.storage.from('exports').createSignedUrl(x.dataset.xlsx, 300, { download: true });
+      if (error) return toastError(error);
+      return window.open(data.signedUrl, '_blank');
+    }
+    if (e.target.id === 'export') return exportBatch();
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    const cardEl = b.closest('[data-req]');
+    const r = byId[cardEl.dataset.req];
+    const a = b.dataset.act;
+    if (a === 'approve') return run(() => rpc('request_approve', { p_id: r.id }), `ตรวจผ่าน ${r.req_no}`);
+    if (a === 'return') {
+      const reason = window.prompt(`เหตุผลที่ส่งคืน ${r.req_no} ให้ Sale แก้`);
+      if (!reason) return;
+      return run(() => rpc('request_return', { p_id: r.id, p_reason: reason }), `ส่งคืน ${r.req_no} แล้ว · Job กลับไปเป็น Draft`);
+    }
+    if (a === 'confirm') {
+      const kids = childrenOf[r.id] || [];
+      if (kids.length && !(await confirmDialog(`ยืนยัน ${r.invoice_no}? ใบเดิม ${kids.length} ใบจะเป็น "ถูกรวมเข้า ${r.invoice_no}"`))) return;
+      return run(() => rpc('request_confirm', { p_id: r.id }), `ยืนยัน ${r.invoice_no} แล้ว`);
+    }
+    if (a === 'send') return run(() => rpc('request_send_customer', { p_id: r.id }), `ส่ง ${r.invoice_no} ให้ลูกค้าแล้ว`);
+    if (a === 'paid') {
+      if (!(await confirmDialog(`บันทึกว่า ${r.invoice_no} รับเงินแล้ว?`))) return;
+      return run(() => rpc('request_mark_paid', { p_id: r.id }), `${r.invoice_no} รับเงินแล้ว`);
+    }
+    if (a === 'pdf') {
+      const { data, error } = await sb.storage.from('invoices').createSignedUrl(r.pdf_path, 300);
+      if (error) return toastError(error);
+      return window.open(data.signedUrl, '_blank');
+    }
+    if (a === 'number') {
+      const no = cardEl.querySelector('[aria-label="เลขใบแจ้งหนี้"]').value.trim().toUpperCase();
+      const file = cardEl.querySelector('input[type="file"]').files[0];
+      if (!no) return toastError(new Error('กรุณาใส่เลขใบแจ้งหนี้'));
+      if (!file && !r.pdf_path) return toastError(new Error('กรุณาแนบไฟล์ PDF ใบแจ้งหนี้'));
+      return run(async () => {
+        const taken = await sb.from('invoice_requests').select('id').eq('invoice_no', no).neq('id', r.id).maybeSingle();
+        if (taken.data) throw new Error('เลขใบแจ้งหนี้นี้มีในระบบแล้ว');
+        let path = r.pdf_path;
+        if (file) {
+          path = `${r.id}/${no.replace(/[^\w.-]+/g, '_')}.pdf`;
+          const up = await sb.storage.from('invoices').upload(path, file, { upsert: true, contentType: 'application/pdf' });
+          if (up.error) throw up.error;
+        }
+        await rpc('request_set_invoice', { p_id: r.id, p_invoice_no: no, p_pdf_path: path });
+      }, `บันทึก ${no} แล้ว · รอยืนยัน`);
+    }
+  });
+
+  root.addEventListener('change', (e) => {
+    const p = e.target.dataset.pick;
+    if (!p) return;
+    if (e.target.checked) picked.add(p); else picked.delete(p);
+    const btn = root.querySelector('#export');
+    if (btn) { btn.disabled = !picked.size; btn.textContent = `Export Excel ส่งสำนักงานบัญชี (${picked.size})`; }
+  });
+
+  async function exportBatch() {
+    const ids = [...picked];
+    const btn = root.querySelector('#export');
+    btn.disabled = true;
+    await run(async () => {
+      const XLSX = await import(XLSX_URL);
+      const batch = await rpc('office_batch_create', { p_request_ids: ids });
+      const rows = officeRows(batch.batch_no, ids.map((id) => ({
+        ...byId[id], jobs: (jobsOf[id] || []).map((j) => ({ ...j, lines: [...j.job_lines].sort((a, b) => a.sort - b.sort) })),
+      })));
+      const ws = XLSX.utils.aoa_to_sheet([OFFICE_HEADERS, ...rows]);
+      ws['!cols'] = OFFICE_HEADERS.map((h) => ({ wch: Math.max(10, h.length + 2) }));
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, batch.batch_no);
+      const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+      const path = `${batch.batch_no}.xlsx`;
+      const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      const up = await sb.storage.from('exports').upload(path, blob, { upsert: true });
+      if (up.error) throw up.error;
+      await rpc('office_batch_set_excel', { p_batch: batch.id, p_path: path });
+      picked.clear();
+      // ดาวน์โหลดให้ทันทีเพื่อส่งสำนักงานบัญชี
+      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: path });
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      toast(`สร้างชุด ${batch.batch_no} แล้ว · ส่งไฟล์ ${path} ให้สำนักงานบัญชี`, 'ok');
+    });
+  }
+
+  await load();
+}
