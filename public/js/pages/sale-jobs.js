@@ -1,0 +1,252 @@
+// Sale แท็บ 1: ใส่ข้อมูลงาน · จัดกลุ่มตาม Bill of Lading · เปิดงาน TR/SV · วางเลขตู้จาก Excel · งานจาก KOLA
+import { sb, rpc } from '../sb.js';
+import { esc, el, toast, toastError, confirmDialog } from '../ui.js';
+import { fmtDate, todayBkk } from '../lib/dates.js';
+import { STATUS_LABEL, missingFields, parsePastedContainers } from '../lib/jobs.js';
+
+const FILTERS = [
+  ['all', 'ทั้งหมด', () => true],
+  ['wait_info', 'รอข้อมูล', (j) => j.status === 'wait_info'],
+  ['draft', 'Draft', (j) => j.status === 'draft'],
+  ['checked', 'ตรวจแล้ว', (j) => j.status === 'checked'],
+  ['sent', 'ส่งแล้ว', (j) => j.status === 'sent'],
+  ['cancelled', 'ยกเลิก', (j) => j.status === 'cancelled'],
+  ['kola', 'จาก KOLA', (j) => j.source === 'KOLA'],
+];
+const BADGE = { wait_info: 'warn', draft: 'info', checked: 'ok', sent: 'navy', cancelled: 'err' };
+const kg = (n) => (n == null ? '–' : Number(n).toLocaleString('en-US'));
+
+export async function mount(root, ctx) {
+  const canEdit = ['admin', 'sale'].includes(ctx.user.role);
+  const lk = ctx.lookups;
+  let jobs = [];
+  let filter = 'all';
+
+  root.innerHTML = `
+    <div class="page-head" style="margin-bottom: 16px">
+      <div class="t"><small>STEP ที่ 0 · Sale Officer · ทำก่อน Fleet</small><h1>Job &amp; Service Information (from Clients)</h1></div>
+      <div class="row" ${canEdit ? '' : 'hidden'}>
+        <button class="btn" type="button" id="paste">วางจาก Excel</button>
+        <button class="btn primary" type="button" id="open" aria-haspopup="dialog">+ เปิดงานใหม่</button>
+      </div>
+    </div>
+    <section class="card">
+      <div class="hd"><h2 class="grow">ข้อมูลงาน</h2><div class="filters" role="group" aria-label="กรอง" id="filters"></div></div>
+      <div class="tbl-wrap">
+        <table class="tbl" style="min-width: 1200px">
+          <thead><tr><th>Job No. / Container No.</th><th>Description</th><th>PIC</th><th>ETA</th><th>Effective</th>
+            <th class="num">Cargo Weight (KG)</th><th>Shipping Line</th><th>Origin</th><th>Destination</th><th>POD</th>
+            <th>Customer Requirement</th><th></th></tr></thead>
+          <tbody id="empty"></tbody>
+        </table>
+      </div>
+    </section>`;
+  const table = root.querySelector('table');
+
+  async function load() {
+    const { data, error } = await sb.from('jobs').select('*').order('created_at', { ascending: false }).limit(1000);
+    if (error) return toastError(error);
+    jobs = data;
+    render();
+  }
+
+  function render() {
+    root.querySelector('#filters').innerHTML = FILTERS.map(([k, label, f]) =>
+      `<button type="button" data-f="${k}" aria-pressed="${k === filter}">${label} · ${jobs.filter(f).length}</button>`).join('');
+    const show = jobs.filter(FILTERS.find((f) => f[0] === filter)[2]);
+    for (const tb of table.querySelectorAll('tbody[data-bl]')) tb.remove();
+    table.querySelector('#empty').innerHTML = show.length ? '' : '<tr><td colspan="12" class="muted">ไม่มีงานในตัวกรองนี้</td></tr>';
+    const groups = new Map();
+    for (const j of show) {
+      const key = `${j.kind}|${j.bl_no || ''}|${j.customer || ''}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(j);
+    }
+    for (const list of groups.values()) {
+      list.sort((a, b) => a.job_no.localeCompare(b.job_no));
+      const g = list[0];
+      const counts = {};
+      for (const j of list) counts[j.status] = (counts[j.status] || 0) + 1;
+      const tb = document.createElement('tbody');
+      tb.dataset.bl = g.bl_no || '';
+      tb.innerHTML = `<tr class="grp"><td colspan="12"><b>${g.kind === 'TR' ? 'TR · ขนส่ง' : 'SV · บริการ'}</b>
+        · BL ${esc(g.bl_no || '(ยังไม่มี)')} · ${esc(g.customer || g.source_data?.customer_raw || '(ยังไม่ระบุลูกค้า)')} · ${list.length} ${g.kind === 'TR' ? 'ตู้' : 'งาน'}
+        <span class="muted">· ${Object.entries(counts).map(([s, n]) => `${STATUS_LABEL[s]} ${n}`).join(' · ')}</span></td></tr>`
+        + list.map(row).join('');
+      table.append(tb);
+    }
+  }
+
+  function row(j) {
+    const miss = missingFields(j);
+    const actions = canEdit ? [
+      ['wait_info', 'draft'].includes(j.status) ? `<button class="btn sm" data-act="edit">แก้ไข</button>` : '',
+      ['wait_info', 'draft', 'checked'].includes(j.status) ? `<button class="btn sm danger" data-act="cancel">ยกเลิกงาน</button>` : '',
+    ].join(' ') : '';
+    const place = (code) => esc(code || '–');
+    return `<tr data-job="${j.id}">
+      <td><div class="jobno">${esc(j.job_no)} <span class="badge ${BADGE[j.status]}">${STATUS_LABEL[j.status]}</span>
+        ${j.source === 'KOLA' ? '<span class="badge warn">จาก KOLA</span>' : ''}</div>
+        <div class="box">${esc(j.container_no || (j.kind === 'SV' ? 'งานบริการ' : '(ยังไม่มีเลขตู้)'))}</div>
+        ${j.status === 'wait_info' && miss.length ? `<div class="box" style="color: var(--warn)">ขาด: ${esc(miss.join(', '))}</div>` : ''}</td>
+      <td>${esc(j.description || '–')}</td><td>${esc(j.pic || '–')}</td><td>${fmtDate(j.eta) || '–'}</td><td>${fmtDate(j.effective_date) || '–'}</td>
+      <td class="num">${kg(j.cargo_weight_kg)}</td><td>${esc(j.shipping_line || '–')}</td><td>${place(j.origin)}</td>
+      <td>${place(j.destination || j.source_data?.destination_raw)}</td><td>${esc(j.pod || '–')}</td>
+      <td style="max-width: 220px">${esc(j.customer_requirement || '')}</td><td style="white-space: nowrap">${actions}</td>
+    </tr>${j.kola_resent_after_cancel ? `<tr class="kola-warn"><td colspan="12">⚠ KOLA ส่งตู้ ${esc(j.container_no)} มาอีกครั้งหลังงานนี้ถูกยกเลิก · ระบบไม่เปิดงานกลับเอง ถ้าต้องทำต่อให้เปิดงานใหม่</td></tr>` : ''}`;
+  }
+
+  root.querySelector('#filters').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-f]');
+    if (!b) return;
+    filter = b.dataset.f;
+    render();
+  });
+
+  table.addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-act]');
+    if (!b) return;
+    const j = jobs.find((x) => x.id === b.closest('tr').dataset.job);
+    if (b.dataset.act === 'edit') return openForm(j);
+    if (!(await confirmDialog(`ยกเลิกงาน ${j.job_no}? เลข Job นี้จะถูกข้าม ไม่นำกลับมาใช้`))) return;
+    try {
+      await rpc('job_cancel', { p_id: j.id });
+      toast(`ยกเลิก ${j.job_no} แล้ว`, 'ok');
+      await load();
+      ctx.refreshCounts();
+    } catch (err) { toastError(err); }
+  });
+
+  // ---------- ฟอร์มเปิด/แก้งาน ----------
+  const opt = (list, cur, { value = (x) => x.label, label = (x) => x.label, empty = '— เลือก —' } = {}) =>
+    `<option value="">${empty}</option>` + (list || []).filter((x) => x.active !== false || value(x) === cur)
+      .map((x) => `<option value="${esc(value(x))}"${value(x) === cur ? ' selected' : ''}>${esc(label(x))}</option>`).join('');
+  const place = { value: (x) => x.code || x.label, label: (x) => `${x.code ? x.code + ' · ' : ''}${x.label}` };
+
+  function openForm(job = null, { pasteFirst = false } = {}) {
+    let kind = job?.kind || 'TR';
+    const j = job || { effective_date: todayBkk() };
+    const raw = j.source_data || {};
+    const f = (id, label, html, src = 'imp', cls = '') => `<div class="field ${cls}">
+      <label for="f-${id}">${label} <span class="src ${src}">${src === 'ttn' ? "Sale's TTN" : 'Import dept.'}</span></label>${html}</div>`;
+    const back = el(`<div class="drawer-back">
+      <section class="drawer" role="dialog" aria-modal="true" aria-labelledby="new-h">
+        <header>
+          <h2 id="new-h" class="grow">${job ? `แก้ไขงาน · ${esc(job.job_no)}` : 'เปิดงานใหม่ · เลข Job ออกให้เมื่อบันทึก'}</h2>
+          <div class="seg" role="group" aria-label="ประเภทงาน" ${job ? 'hidden' : ''}>
+            <button type="button" data-kind="TR">TR · ขนส่ง</button><button type="button" data-kind="SV">SV · บริการ</button>
+          </div>
+          <button class="btn sm" type="button" data-close aria-label="ปิด">✕</button>
+        </header>
+        <div class="body">
+          ${job?.source === 'KOLA' ? `<div class="banner warn" style="margin-bottom: 12px">งานจาก KOLA · เลขงาน KOLA ${esc(job.source_job_no || '')}
+            ${raw.customer_raw ? ` · ลูกค้าในข้อมูล KOLA: <b>${esc(raw.customer_raw)}</b>` : ''}${raw.destination_raw ? ` · ปลายทางใน KOLA: <b>${esc(raw.destination_raw)}</b>` : ''}
+            ${raw.job_type ? ` · ประเภทงาน: <b>${esc(raw.job_type)}</b>` : ''}</div>` : ''}
+          <form class="g2" id="job-form" autocomplete="off" onsubmit="return false">
+            ${f('service_type', 'Service Type', `<select id="f-service_type">${opt(lk.service_type, j.service_type)}</select>`, 'ttn')}
+            ${f('description', 'Description', `<select id="f-description">${opt(lk.description, j.description)}</select>`, 'ttn')}
+            ${f('customer', 'Customer Name', `<select id="f-customer">${opt(lk.customer, j.customer)}</select>`)}
+            ${f('pic', 'Person in Charge (PIC)', `<input id="f-pic" value="${esc(j.pic)}">`)}
+            ${f('bl_no', 'BL / Booking No.', `<input id="f-bl_no" value="${esc(j.bl_no)}">`)}
+            ${f('eta', 'ETA Date', `<input id="f-eta" type="date" value="${esc(j.eta)}">`)}
+            ${f('effective_date', 'Effective Date', `<input id="f-effective_date" type="date" value="${esc(j.effective_date)}">`)}
+            ${f('shipping_line', 'Shipping Line', `<input id="f-shipping_line" list="dl-shipline" value="${esc(j.shipping_line)}">
+              <datalist id="dl-shipline">${(lk.shipping_line || []).map((x) => `<option value="${esc(x.label)}">`).join('')}</datalist>`)}
+            ${f('origin', 'Origin', `<select id="f-origin">${opt(lk.place, j.origin, place)}</select>`)}
+            ${f('destination', 'Destination', `<select id="f-destination">${opt(lk.place, j.destination, place)}</select>`)}
+            ${f('pod', 'Port of discharge (POD)', `<input id="f-pod" value="${esc(j.pod)}">`)}
+            ${f('shipping_agent', 'Shipping (ชิปปิ้ง)', `<input id="f-shipping_agent" value="${esc(j.shipping_agent)}">`)}
+            <div class="field s2" data-tr-only>
+              <label for="f-containers">${job ? 'Container No. + Cargo Weight (KG)' : 'Container No. + Cargo Weight (KG) · บรรทัดละตู้ · 1 ตู้ = 1 Job'} <span class="src imp">Import dept.</span></label>
+              <textarea id="f-containers" rows="4" placeholder="ABCU1000048  27,040">${job ? esc([j.container_no, j.cargo_weight_kg].filter((x) => x != null && x !== '').join('  ')) : ''}</textarea>
+            </div>
+            <div class="field s2" data-sv-only hidden>
+              <label for="f-weight">Cargo Weight (KG)</label><input id="f-weight" inputmode="decimal" value="${esc(j.cargo_weight_kg)}">
+            </div>
+            ${f('customer_requirement', 'Customer Requirement', `<textarea id="f-customer_requirement" rows="3">${esc(j.customer_requirement)}</textarea>`, 'imp', 's2')}
+          </form>
+        </div>
+        <footer>
+          <span class="muted grow" style="font-size: 12px">ถ้ายกเลิกงาน เลข Job เดิมจะถูกข้าม ไม่นำกลับมาใช้ · ช่องที่ยังไม่ครบ งานจะเป็น "รอข้อมูล"</span>
+          <button class="btn" type="button" data-save="stay">บันทึกงาน</button>
+          <button class="btn primary" type="button" data-save="draft">บันทึก แล้วทำร่างใบแจ้งหนี้</button>
+        </footer>
+      </section></div>`);
+    document.body.append(back);
+    const $ = (id) => back.querySelector(`#f-${id}`);
+    const setKind = (k) => {
+      kind = k;
+      for (const b of back.querySelectorAll('[data-kind]')) b.setAttribute('aria-pressed', String(b.dataset.kind === k));
+      back.querySelector('[data-tr-only]').hidden = k !== 'TR';
+      back.querySelector('[data-sv-only]').hidden = k !== 'SV';
+    };
+    setKind(kind);
+    const close = () => { back.remove(); document.removeEventListener('keydown', onKey); };
+    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    document.addEventListener('keydown', onKey);
+    back.addEventListener('click', (e) => {
+      if (e.target === back || e.target.closest('[data-close]')) close();
+      const k = e.target.closest('[data-kind]');
+      if (k) setKind(k.dataset.kind);
+    });
+    if (pasteFirst) {
+      const ta = $('containers');
+      ta.focus();
+      navigator.clipboard?.readText?.().then((t) => { if (t) ta.value = t; }).catch(() => toast('กด Ctrl+V เพื่อวางเลขตู้จาก Excel'));
+    } else {
+      $('service_type').focus();
+    }
+
+    back.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-save]');
+      if (!b) return;
+      const base = {};
+      for (const k of ['service_type', 'description', 'customer', 'pic', 'bl_no', 'eta', 'effective_date', 'shipping_line',
+        'origin', 'destination', 'pod', 'shipping_agent', 'customer_requirement']) base[k] = $(k).value.trim();
+      const boxes = kind === 'TR' ? parsePastedContainers($('containers').value) : [];
+      if (job && boxes.length > 1) return toastError(new Error('แก้ไขได้ทีละ 1 ตู้'));
+      for (const bx of boxes) if (!/^[A-Z]{4}\d{6,7}$/.test(bx.container_no)) {
+        if (!(await confirmDialog(`เลขตู้ "${bx.container_no}" ดูไม่เหมือนรูปแบบปกติ (4 ตัวอักษร + 7 ตัวเลข) บันทึกต่อไหม?`))) return;
+        break;
+      }
+      for (const btn of back.querySelectorAll('button')) btn.disabled = true;
+      try {
+        const made = [];
+        if (job) {
+          const p = { ...base, container_no: kind === 'TR' ? boxes[0]?.container_no || '' : null,
+            cargo_weight_kg: kind === 'TR' ? boxes[0]?.cargo_weight_kg ?? null : ($('weight').value || null) };
+          made.push(await rpc('job_update', { p_id: job.id, p }));
+        } else if (kind === 'TR' && boxes.length) {
+          for (const bx of boxes) made.push(await rpc('job_create', { p: { kind, ...base, ...bx } }));
+        } else {
+          made.push(await rpc('job_create', { p: { kind, ...base, cargo_weight_kg: kind === 'SV' ? ($('weight').value || null) : null } }));
+        }
+        close();
+        const waiting = made.filter((m) => m.status === 'wait_info').length;
+        toast(`${job ? 'บันทึก' : 'เปิดงาน'} ${made.map((m) => m.job_no).join(', ')} แล้ว${waiting ? ` · รอข้อมูล ${waiting} งาน` : ''}`, 'ok');
+        await load();
+        ctx.refreshCounts();
+        if (b.dataset.save === 'draft') {
+          const firstDraft = made.find((m) => m.status === 'draft');
+          if (!firstDraft) return toastError(new Error('งานยังกรอกไม่ครบ จึงยังทำร่างใบแจ้งหนี้ไม่ได้'));
+          ctx.go('drafts', { job: firstDraft.id });
+        }
+      } catch (err) {
+        toastError(err);
+        for (const btn of back.querySelectorAll('button')) btn.disabled = false;
+      }
+    });
+  }
+
+  if (canEdit) {
+    root.querySelector('#open').addEventListener('click', () => openForm());
+    root.querySelector('#paste').addEventListener('click', () => openForm(null, { pasteFirst: true }));
+  }
+
+  // งานใหม่จาก KOLA หรือคนอื่นแก้ → โหลดใหม่
+  const ch = sb.channel(`sale-jobs-${Math.random()}`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'jobs' }, () => load())
+    .subscribe();
+  await load();
+  return { unmount: () => sb.removeChannel(ch) };
+}

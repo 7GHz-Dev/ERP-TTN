@@ -3,17 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>0 · Sale · TTN Fleet</title>
+<title>Sale · TTN Fleet</title>
 <link rel="stylesheet" href="/css/app.css">
+<link rel="stylesheet" href="/css/sale.css">
 </head>
 <body>
 <main class="page">
-  <div class="page-head"><div class="t"><h1>0 · Sale</h1></div></div>
-  <p class="muted">หน้านี้กำลังสร้าง</p>
+  <div class="tabs sale-tabs" role="tablist" aria-label="ขั้นตอน Sale">
+    <button type="button" role="tab" data-tab="jobs">1 · ใส่ข้อมูลงาน</button>
+    <button type="button" role="tab" data-tab="drafts">2 · สร้าง Draft ใบแจ้งหนี้</button>
+    <button type="button" role="tab" data-tab="request">3 · รวมชุดส่งบัญชี</button>
+    <button type="button" role="tab" data-tab="invoices">4 · ชุดส่งบัญชี · ใบแจ้งหนี้</button>
+    <button type="button" role="tab" data-tab="find">5 · ค้นหา</button>
+  </div>
+  <div id="tab-root"></div>
 </main>
-<script type="module">
-import { initPage } from '/js/shell.js';
-await initPage({ page: 'sale' });
-</script>
+<script type="module" src="/js/pages/sale.js"></script>
 </body>
 </html>
