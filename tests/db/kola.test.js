@@ -69,6 +69,17 @@ describe('kola_receive_plan', () => {
     expect(k).toEqual({ status: 'draft', service_type: 'Import Reefer', description: 'Used car', customer: 'KOLA SHIPPING', origin: 'LCH', destination: 'MSFZ' });
   });
 
+  it('pic (CUSTOMER ในชีตของ KOLA) → PIC · weight_doc_kg (WEIGHT น้ำหนักรวม) → Cargo Weight · a resend without them keeps the values', async () => {
+    const ref = `TEST-${tag}-6`;
+    await call([row(6, { pic: '  TEST ลูกค้า ก  ', weight_doc_kg: 40180 })]);
+    const get = async () => (await sql(`select pic, cargo_weight_kg::float w from public.jobs where source_ref = $1`, [ref]))[0];
+    expect(await get()).toEqual({ pic: 'TEST ลูกค้า ก', w: 40180 });
+    await call([row(6, { pic: 'TEST ลูกค้า ข', weight_doc_kg: '41,000.5' })]);
+    expect(await get()).toEqual({ pic: 'TEST ลูกค้า ข', w: 41000.5 });
+    await call([row(6, { pic: '', weight_doc_kg: null })]);
+    expect(await get()).toEqual({ pic: 'TEST ลูกค้า ข', w: 41000.5 });
+  });
+
   it('a resend does not pull a checked job back to Draft', async () => {
     const [j] = await sql(`select id from public.jobs where source_ref = $1`, [`TEST-${tag}-5`]);
     await sql(`update public.jobs set status = 'checked' where id = $1`, [j.id]);
