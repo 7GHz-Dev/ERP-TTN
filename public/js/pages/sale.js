@@ -2,6 +2,7 @@
 import { initPage } from '../shell.js';
 import { sb } from '../sb.js';
 import { esc, toastError } from '../ui.js';
+import { DESKS, DESK_LABEL, deskOfRole, canEditDesk, pickDesk } from '../lib/desk.js';
 
 const TABS = ['jobs', 'drafts', 'request', 'invoices', 'find'];
 const { user } = await initPage({ page: 'sale' });
@@ -16,10 +17,25 @@ async function loadLookups() {
   return lk;
 }
 
-const ctx = { user, lookups: await loadLookups().catch((e) => { toastError(e); return {}; }), go, refreshCounts };
+// ฝั่งของหน้า Sale: Sale KOLA / Sale งานทั่วไป ใช้ฝั่งตัวเองเสมอ · บทบาทอื่นสลับดูได้ (?desk=)
+const desk = pickDesk(user.role, new URL(location.href).searchParams.get('desk'));
+const ownDesk = deskOfRole(user.role);
+document.getElementById('desk-name').textContent = DESK_LABEL[desk];
+const deskSwitch = document.getElementById('desk-switch');
+deskSwitch.hidden = Boolean(ownDesk);
+deskSwitch.innerHTML = DESKS.map((d) => `<button type="button" data-desk="${d}" aria-pressed="${d === desk}">${DESK_LABEL[d]}</button>`).join('');
+deskSwitch.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-desk]');
+  if (b && b.dataset.desk !== desk) location.href = `/sale?desk=${b.dataset.desk}`;
+});
+document.getElementById('desk-note').textContent = desk === 'kola'
+  ? 'งานที่ ERP KOLA ส่งมา · เติมข้อมูล ทำร่างใบแจ้งหนี้ และขอรวมใบแจ้งหนี้ของฝั่ง KOLA'
+  : 'งานที่เปิดเองทั้งหมด · เปิดงาน ทำร่างใบแจ้งหนี้ และขอรวมใบแจ้งหนี้ของฝั่งงานทั่วไป';
+
+const ctx = { user, desk, canEdit: canEditDesk(user.role, desk), lookups: await loadLookups().catch((e) => { toastError(e); return {}; }), go, refreshCounts };
 
 async function refreshCounts() {
-  const { data } = await sb.from('jobs').select('status').in('status', ['draft', 'checked']);
+  const { data } = await sb.from('jobs').select('status').eq('desk', desk).in('status', ['draft', 'checked']);
   const n = { drafts: 0, request: 0 };
   for (const j of data || []) n[j.status === 'draft' ? 'drafts' : 'request'] += 1;
   for (const b of tabBtns) {
@@ -33,7 +49,8 @@ async function go(tab, params = {}) {
   if (!TABS.includes(tab)) tab = 'jobs';
   const url = new URL(location.pathname, location.origin);
   if (tab !== 'jobs' || Object.keys(params).length) url.searchParams.set('tab', tab);
-  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+  for (const [k, v] of Object.entries(params)) if (k !== 'desk') url.searchParams.set(k, v);
+  if (!ownDesk && desk !== 'kola') url.searchParams.set('desk', desk); // ค่าเริ่มต้นคง URL /sale ไว้
   history.replaceState(null, '', url);
   for (const b of tabBtns) b.setAttribute('aria-selected', String(b.dataset.tab === tab));
   current?.unmount?.();

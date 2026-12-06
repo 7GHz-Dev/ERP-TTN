@@ -29,7 +29,7 @@ export async function mount(root, ctx) {
   const $ = (s) => root.querySelector(s);
 
   async function chips() {
-    const { data } = await sb.from('jobs').select('bl_no, container_no').not('bl_no', 'is', null).order('created_at', { ascending: false }).limit(40);
+    const { data } = await sb.from('jobs').select('bl_no, container_no').eq('desk', ctx.desk).not('bl_no', 'is', null).order('created_at', { ascending: false }).limit(40);
     const bls = [...new Set((data || []).map((j) => j.bl_no))].slice(0, 4);
     const cn = (data || []).find((j) => j.container_no)?.container_no;
     const vals = [...bls, cn].filter(Boolean);
@@ -43,8 +43,8 @@ export async function mount(root, ctx) {
     out.innerHTML = '<span class="muted">กำลังค้นหา…</span>';
     const like = `%${q}%`;
     const [jm, im] = await Promise.all([
-      sb.from('jobs').select('id, bl_no').or(`bl_no.ilike.${like},container_no.ilike.${like},job_no.ilike.${like}`).limit(200),
-      sb.from('invoice_requests').select('id').or(`invoice_no.ilike.${like},req_no.ilike.${like}`).limit(50),
+      sb.from('jobs').select('id, bl_no').eq('desk', ctx.desk).or(`bl_no.ilike.${like},container_no.ilike.${like},job_no.ilike.${like}`).limit(200),
+      sb.from('invoice_requests').select('id').eq('desk', ctx.desk).or(`invoice_no.ilike.${like},req_no.ilike.${like}`).limit(50),
     ]);
     if (jm.error || im.error) return toastError(jm.error || im.error);
     const bls = new Set(jm.data.map((j) => j.bl_no).filter(Boolean));
@@ -59,7 +59,7 @@ export async function mount(root, ctx) {
     }
     const blList = [...bls].slice(0, 20);
     const [byBl, byId] = await Promise.all([
-      blList.length ? sb.from('jobs').select('*, job_lines(*)').in('bl_no', blList) : { data: [] },
+      blList.length ? sb.from('jobs').select('*, job_lines(*)').eq('desk', ctx.desk).in('bl_no', blList) : { data: [] },
       noBl.length ? sb.from('jobs').select('*, job_lines(*)').in('id', noBl) : { data: [] },
     ]);
     const jobs = [...(byBl.data || []), ...(byId.data || [])].filter((j) => j.status !== 'cancelled');

@@ -58,7 +58,7 @@ async function setInvoice(page, reqNo, no) {
 test('accounting cycle, then merging two confirmed invoices into a third', async ({ page }) => {
   test.setTimeout(180000);
   await loginAs(page, 'account');
-  await page.goto('/sale?tab=invoices');
+  await page.goto('/account?desk=general');
   for (const r of reqs) {
     await card(page, r.req_no).getByRole('button', { name: 'ตรวจผ่าน' }).click();
     await expect(card(page, r.req_no)).toContainText('บัญชีตรวจผ่าน');
@@ -87,7 +87,7 @@ test('accounting cycle, then merging two confirmed invoices into a third', async
 
   await logout(page);
   await loginAs(page, 'account');
-  await page.goto('/sale?tab=invoices');
+  await page.goto('/account?desk=general');
   await card(page, m.req_no).getByRole('button', { name: 'ตรวจผ่าน' }).click();
   await expect(card(page, m.req_no)).toContainText('บัญชีตรวจผ่าน');
   await exportAndCheckExcel(page, [m.req_no]);
@@ -115,7 +115,7 @@ test('a batch whose Excel upload failed can build its Excel again from the batch
   const b = (await acc.rpc('office_batch_create', { p_request_ids: [r.id] })).data; // ไฟล์ไม่ได้อัปโหลด
 
   await loginAs(page, 'account');
-  await page.goto('/sale?tab=invoices');
+  await page.goto('/account?desk=general');
   await page.getByRole('button', { name: `สร้างไฟล์ Excel ${b.batch_no}` }).click();
   await expect(page.getByRole('link', { name: `⬇ ${b.batch_no}.xlsx` })).toBeVisible();
   const [row] = await sql(`select excel_path from public.office_batches where id = $1`, [b.id]);

@@ -1,4 +1,5 @@
-// Sale แท็บ 4: คำขอ · บัญชีตรวจ → Export Excel ส่งสำนักงานบัญชี → ใส่เลข + PDF ข้างลิงก์ Excel ของชุดเดิม → ยืนยัน
+// ใบแจ้งหนี้ของฝั่งหนึ่ง (ctx.desk): ใช้ทั้งแท็บ 4 ของ Sale (ctx.mode 'sale') และหน้าบัญชี (ctx.mode 'acc')
+// ขั้นตอน: คำขอ · บัญชีตรวจ → Export Excel ส่งสำนักงานบัญชี → ใส่เลข + PDF ข้างลิงก์ Excel ของชุดเดิม → ยืนยัน
 // Sale: เปิด PDF · ส่งลูกค้า · บัญชี: รับเงิน · ใบที่ถูกรวมแสดง "ถูกรวมเข้า <เลขใหม่>"
 import { sb, rpc } from '../sb.js';
 import { esc, toast, toastError, fmtMoney, confirmDialog } from '../ui.js';
@@ -13,9 +14,9 @@ const PILL = { requested: 'warn', returned: 'err', approved: 'info', at_office: 
 
 export async function mount(root, ctx) {
   const role = ctx.user.role;
-  const isAcc = ['account', 'admin'].includes(role);
-  const isSale = ['sale', 'admin'].includes(role);
-  let view = role === 'account' ? 'acc' : 'sale';
+  const mode = ctx.mode === 'acc' ? 'acc' : 'sale';
+  const acc = mode === 'acc' && ['account', 'admin'].includes(role); // ทำรายการฝั่งบัญชีได้
+  const saleEdit = mode === 'sale' && ctx.canEdit; // Sale ของฝั่งนี้ส่งลูกค้าได้
   let reqs = [];
   let byId = {};
   let batches = {};
@@ -24,22 +25,14 @@ export async function mount(root, ctx) {
   const picked = new Set();
 
   root.innerHTML = `
-    <div class="page-head" style="margin-bottom: 12px">
-      <div class="t"><small>STEP ที่ 0 · บัญชีตรวจคำขอ → Export Excel ส่งสำนักงานบัญชี → สำนักงานบัญชีออกใบแจ้งหนี้ → อัปโหลด PDF กลับที่ชุดเดิม</small>
-        <h1>ชุดส่งบัญชี · ใบแจ้งหนี้</h1></div>
-      <div class="tabs" role="tablist" aria-label="มุมมอง" ${isAcc ? '' : 'hidden'}>
-        <button type="button" role="tab" data-view="sale">มุมมอง Sale</button>
-        <button type="button" role="tab" data-view="acc">มุมมองบัญชี</button>
-      </div>
-    </div>
-    <ol class="row" style="list-style: none; padding: 0; margin: 0 0 16px; gap: 8px" aria-label="ขั้นตอนใบแจ้งหนี้">
-      ${STEPS.map((s, i) => `<li class="badge info" style="font-size: 12px; padding: 6px 10px">${i + 1} · ${s}</li>`).join('')}
+    <ol class="steps" aria-label="ขั้นตอนใบแจ้งหนี้">
+      ${STEPS.map((s, i) => `<li><b>${i + 1}</b>${s}</li>`).join('')}
     </ol>
     <div id="body" style="display: flex; flex-direction: column; gap: 16px"></div>`;
   const body = root.querySelector('#body');
 
   async function load() {
-    const r = await sb.from('invoice_requests').select('*').order('requested_at', { ascending: false }).limit(300);
+    const r = await sb.from('invoice_requests').select('*').eq('desk', ctx.desk).order('requested_at', { ascending: false }).limit(300);
     if (r.error) return toastError(r.error);
     reqs = r.data;
     byId = Object.fromEntries(reqs.map((x) => [x.id, x]));
@@ -69,13 +62,12 @@ export async function mount(root, ctx) {
     const jobs = jobsOf[r.id] || [];
     const t = sumAmounts(jobs.flatMap((j) => j.job_lines));
     const kids = (childrenOf[r.id] || []).map((id) => byId[id]).filter(Boolean);
-    const acc = view === 'acc' && isAcc;
     const act = [];
     if (acc && r.status === 'requested') act.push('<button class="btn sm primary" data-act="approve">ตรวจผ่าน</button>');
     if (acc && ['requested', 'approved'].includes(r.status)) act.push('<button class="btn sm danger" data-act="return">ส่งคืนให้ Sale แก้</button>');
     if (acc && r.status === 'numbered') act.push('<button class="btn sm primary" data-act="confirm">ยืนยัน</button>');
     if (acc && r.status === 'sent_customer') act.push('<button class="btn sm primary" data-act="paid">รับเงินแล้ว</button>');
-    if (isSale && view === 'sale' && r.status === 'confirmed') act.push('<button class="btn sm orange" data-act="send">ส่งลูกค้า</button>');
+    if (saleEdit && r.status === 'confirmed') act.push('<button class="btn sm orange" data-act="send">ส่งลูกค้า</button>');
     if (r.pdf_path) act.push('<button class="btn sm" data-act="pdf">เปิด PDF</button>');
     const upload = acc && ['at_office', 'numbered'].includes(r.status) ? `
       <div class="row" style="gap: 8px; margin-top: 8px">
@@ -104,12 +96,11 @@ export async function mount(root, ctx) {
   }
 
   function render() {
-    for (const b of root.querySelectorAll('[data-view]')) b.setAttribute('aria-selected', String(b.dataset.view === view));
     const loose = (st) => reqs.filter((r) => st.includes(r.status) && !r.office_batch_id);
     const section = (title, list, extra = '') => `<section class="card"><div class="hd"><h2 class="grow">${title}</h2>${extra}</div>
       <div class="bd" style="display: flex; flex-direction: column; gap: 10px">${list.length ? list.map(reqCard).join('') : '<span class="muted">ไม่มีรายการ</span>'}</div></section>`;
     const batchList = Object.values(batches).sort((a, b) => b.batch_no.localeCompare(a.batch_no));
-    const exportBtn = view === 'acc' && isAcc
+    const exportBtn = acc
       ? `<button class="btn orange" type="button" id="export"${picked.size ? '' : ' disabled'}>Export Excel ส่งสำนักงานบัญชี (${picked.size})</button>` : '';
     body.innerHTML = [
       section('คำขอใหม่ · รอบัญชีตรวจ', loose(['requested'])),
@@ -118,11 +109,12 @@ export async function mount(root, ctx) {
         const list = reqs.filter((r) => r.office_batch_id === b.id);
         return `<section class="card"><div class="hd"><h2 class="grow">ชุด ${esc(b.batch_no)}</h2>
           ${b.excel_path ? `<a href="#" data-xlsx="${esc(b.excel_path)}">⬇ ${esc(b.excel_path)}</a>`
-            : `<span class="muted">ยังไม่มีไฟล์ Excel</span>${isAcc ? ` <button class="btn sm orange" type="button" data-rebuild="${b.id}" aria-label="สร้างไฟล์ Excel ${esc(b.batch_no)}">สร้างไฟล์ Excel</button>` : ''}`}
+            : `<span class="muted">ยังไม่มีไฟล์ Excel</span>${acc ? ` <button class="btn sm orange" type="button" data-rebuild="${b.id}" aria-label="สร้างไฟล์ Excel ${esc(b.batch_no)}">สร้างไฟล์ Excel</button>` : ''}`}
           <span class="muted" style="font-size: 12px">${list.length} คำขอ</span></div>
           <div class="bd" style="display: flex; flex-direction: column; gap: 10px">${list.map(reqCard).join('')}</div></section>`;
       }),
-      section('ส่งคืน Sale แก้', reqs.filter((r) => r.status === 'returned').slice(0, 30)),
+      // ส่วนที่ว่างไม่ต้องแสดง ให้หน้าไม่รก
+      ...(reqs.some((r) => r.status === 'returned') ? [section('ส่งคืน Sale แก้', reqs.filter((r) => r.status === 'returned').slice(0, 30))] : []),
     ].join('');
   }
 
@@ -133,8 +125,6 @@ export async function mount(root, ctx) {
   }
 
   root.addEventListener('click', async (e) => {
-    const v = e.target.closest('[data-view]');
-    if (v) { view = v.dataset.view; return render(); }
     const x = e.target.closest('[data-xlsx]');
     if (x) {
       e.preventDefault();

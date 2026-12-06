@@ -3,20 +3,24 @@ import { sb } from './sb.js';
 import { esc, el } from './ui.js';
 
 export const ROLE_LABEL = {
-  admin: 'ผู้ดูแลระบบ', sale: 'Sale Officer', account: 'บัญชี', manager: 'Manager', planner: 'Senior Fleet', readiness: 'Fleet office',
+  admin: 'ผู้ดูแลระบบ', sale_kola: 'Sale KOLA', sale: 'Sale งานทั่วไป', account: 'บัญชี', manager: 'Manager',
+  planner: 'Senior Fleet', readiness: 'Fleet office',
 };
 export const ALL_ROLES = Object.keys(ROLE_LABEL);
 
+// เรียงตามลำดับงาน: Sale → บัญชี → Fleet → ข้อมูลตั้งต้น
 const NAV = [
-  { key: 'revenue', href: '/revenue', label: 'สร้างรูปแบบรายได้' },
-  { key: 'sale', href: '/sale', label: '0 · Sale' },
-  { key: 'plan', href: '/plan', label: '1 · Transport plan' },
-  { key: 'fleet-data', href: '/fleet-data', label: 'ข้อมูลรถบริษัท' },
+  { key: 'sale', href: '/sale', label: 'Sale' },
+  { key: 'account', href: '/account', label: 'บัญชี' },
+  { key: 'plan', href: '/plan', label: 'Transport plan' },
+  { key: 'fleet-data', href: '/fleet-data', label: 'ข้อมูลรถ' },
+  { key: 'revenue', href: '/revenue', label: 'รูปแบบรายได้' },
   { key: 'settings', href: '/settings', label: 'ตั้งค่า', roles: ['admin'] },
 ];
 
 export function homeFor(role) {
-  return role === 'planner' || role === 'readiness' ? '/plan' : '/sale';
+  if (role === 'planner' || role === 'readiness') return '/plan';
+  return role === 'account' ? '/account' : '/sale';
 }
 
 export function applyRoleGates(root, role) {

@@ -9,11 +9,18 @@
 </head>
 <body>
 <main class="page">
+  <div class="desk-bar">
+    <div>
+      <h1 id="desk-name" class="desk-name">Sale</h1>
+      <p id="desk-note" class="muted"></p>
+    </div>
+    <div class="seg" id="desk-switch" role="group" aria-label="ฝั่ง Sale" hidden></div>
+  </div>
   <div class="tabs sale-tabs" role="tablist" aria-label="ขั้นตอน Sale">
     <button type="button" role="tab" data-tab="jobs">1 · ใส่ข้อมูลงาน</button>
     <button type="button" role="tab" data-tab="drafts">2 · สร้าง Draft ใบแจ้งหนี้</button>
     <button type="button" role="tab" data-tab="request">3 · รวมชุดส่งบัญชี</button>
-    <button type="button" role="tab" data-tab="invoices">4 · ชุดส่งบัญชี · ใบแจ้งหนี้</button>
+    <button type="button" role="tab" data-tab="invoices">4 · ใบแจ้งหนี้</button>
     <button type="button" role="tab" data-tab="find">5 · ค้นหา</button>
   </div>
   <div id="tab-root"></div>

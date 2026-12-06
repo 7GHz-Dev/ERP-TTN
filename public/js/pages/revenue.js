@@ -6,7 +6,7 @@ import { lineAmounts, sumAmounts, unitPriceFromBasis, num } from '../lib/money.j
 import { matchProfile, profileWhyNot } from '../lib/profileMatch.js';
 
 const { user } = await initPage({ page: 'revenue' });
-const canEdit = ['admin', 'sale', 'account'].includes(user.role);
+const canEdit = ['admin', 'sale', 'sale_kola', 'account'].includes(user.role);
 const ALL = '*';
 const STATUS = { draft: ['ร่าง', ''], active: ['ใช้งาน', 'ok'], inactive: ['ปิดใช้', 'err'] };
 const BASIS = [['excl', 'ก่อน VAT'], ['incl', 'รวม VAT'], ['net', 'หลังหักภาษี ณ ที่จ่าย']];

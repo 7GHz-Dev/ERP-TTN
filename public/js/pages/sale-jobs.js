@@ -17,15 +17,16 @@ const BADGE = { wait_info: 'warn', draft: 'info', checked: 'ok', sent: 'navy', c
 const kg = (n) => (n == null ? '–' : Number(n).toLocaleString('en-US'));
 
 export async function mount(root, ctx) {
-  const canEdit = ['admin', 'sale'].includes(ctx.user.role);
+  const canEdit = ctx.canEdit;
+  const canOpen = canEdit && ctx.desk === 'general'; // งานที่เปิดเองเป็นของ Sale งานทั่วไป
   const lk = ctx.lookups;
   let jobs = [];
   let filter = 'all';
 
   root.innerHTML = `
     <div class="page-head" style="margin-bottom: 16px">
-      <div class="t"><small>STEP ที่ 0 · Sale Officer · ทำก่อน Fleet</small><h1>Job &amp; Service Information (from Clients)</h1></div>
-      <div class="row" ${canEdit ? '' : 'hidden'}>
+      <div class="t"><small>${ctx.desk === 'kola' ? 'งานที่ ERP KOLA ส่งมา · เติมข้อมูลที่ขาดแล้วทำร่างใบแจ้งหนี้' : 'งานที่เปิดเอง · 1 ตู้ = 1 Job'}</small><h1>Job &amp; Service Information</h1></div>
+      <div class="row" ${canOpen ? '' : 'hidden'}>
         <button class="btn" type="button" id="paste">วางจาก Excel</button>
         <button class="btn primary" type="button" id="open" aria-haspopup="dialog">+ เปิดงานใหม่</button>
       </div>
@@ -44,7 +45,7 @@ export async function mount(root, ctx) {
   const table = root.querySelector('table');
 
   async function load() {
-    const { data, error } = await sb.from('jobs').select('*').order('created_at', { ascending: false }).limit(1000);
+    const { data, error } = await sb.from('jobs').select('*').eq('desk', ctx.desk).order('created_at', { ascending: false }).limit(1000);
     if (error) return toastError(error);
     jobs = data;
     render();

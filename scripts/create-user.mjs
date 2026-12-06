@@ -3,7 +3,7 @@
 import { need } from './env.mjs';
 import { createClient } from '@supabase/supabase-js';
 
-const ROLES = ['admin', 'sale', 'account', 'manager', 'planner', 'readiness'];
+const ROLES = ['admin', 'sale_kola', 'sale', 'account', 'manager', 'planner', 'readiness'];
 const arg = (k) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : undefined; };
 const username = (arg('username') || '').trim().toLowerCase();
 const role = arg('role');

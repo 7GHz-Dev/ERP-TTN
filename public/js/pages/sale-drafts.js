@@ -9,7 +9,7 @@ const PARTS = [['excl', 'ก่อน VAT'], ['vat', 'VAT'], ['incl', 'รวม
 const CREDITS = [0, 7, 15, 30, 45, 60];
 
 export async function mount(root, ctx) {
-  const canEdit = ['admin', 'sale'].includes(ctx.user.role);
+  const canEdit = ctx.canEdit;
   const types = (ctx.lookups.revenue_type || []).filter((x) => x.active);
   let drafts = [];
   let profiles = [];
@@ -20,7 +20,7 @@ export async function mount(root, ctx) {
 
   root.innerHTML = `
     <div class="page-head" style="margin-bottom: 16px">
-      <div class="t"><small>STEP ที่ 0 · 1 Job No. = 1 ตู้ = 1 ร่างใบแจ้งหนี้ · กด "ตรวจแล้ว" จะย้ายไปรอรวมชุดส่งบัญชี</small>
+      <div class="t"><small>1 Job No. = 1 ตู้ = 1 ร่างใบแจ้งหนี้ · กด "ตรวจแล้ว" จะย้ายไปรอรวมชุดส่งบัญชี</small>
         <h1>สร้าง Draft ใบแจ้งหนี้ (Invoice)</h1></div>
       <button class="btn" type="button" id="to-request">ไปแท็บรวมชุดส่งบัญชี ›</button>
     </div>
@@ -39,7 +39,7 @@ export async function mount(root, ctx) {
 
   async function loadAll() {
     const [d, p] = await Promise.all([
-      sb.from('jobs').select('*, job_lines(*)').eq('status', 'draft').order('job_no'),
+      sb.from('jobs').select('*, job_lines(*)').eq('desk', ctx.desk).eq('status', 'draft').order('job_no'),
       sb.from('revenue_profiles').select('*, revenue_profile_lines(*)').eq('status', 'active'),
     ]);
     if (d.error || p.error) return toastError(d.error || p.error);

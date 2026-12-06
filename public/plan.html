@@ -6,11 +6,12 @@
 <title>1 · Transport plan · TTN Fleet</title>
 <link rel="stylesheet" href="/css/app.css">
 <style>
-  .datebar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+  .datebar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .chip { border: 1px solid var(--line, #d8dee8); background: #fff; border-radius: 999px; padding: 6px 12px; cursor: pointer; font: inherit; font-size: 13px; }
   .chip[aria-pressed="true"] { background: var(--navy, #1e2a4a); color: #fff; border-color: transparent; }
   .chip b { font-variant-numeric: tabular-nums; }
-  .grp td { background: #f3f5f9; font-weight: 600; }
+  .grp td { background: #FAFBFC; font-weight: 600; }
+  #notice:empty { display: none; }
   .cb { display: flex; gap: 4px; align-items: center; min-width: 260px; }
   .cb input { flex: 1; }
   td.drv { position: sticky; right: 0; background: #fff; box-shadow: -6px 0 6px -6px rgba(0,0,0,.15); }
@@ -19,7 +20,7 @@
   #dd li { padding: 6px 10px; border-radius: 6px; cursor: pointer; font-size: 13px; }
   #dd li[aria-selected="true"], #dd li:hover { background: #eef2fb; }
   #dd li.sep { cursor: default; color: #667; font-size: 11px; background: none; }
-  .foot { position: sticky; bottom: 0; background: #fff; border-top: 1px solid var(--line, #d8dee8); padding: 10px 0; margin-top: 14px; display: flex; gap: 8px; align-items: center; }
+  .foot { position: sticky; bottom: 12px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; box-shadow: 0 4px 16px rgba(17,24,39,.06); display: flex; gap: 8px; align-items: center; }
 </style>
 </head>
 <body>

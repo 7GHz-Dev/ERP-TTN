@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>บัญชี · TTN Fleet</title>
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<main class="page">
+  <div class="desk-bar">
+    <div>
+      <h1 class="desk-name">บัญชี · ใบแจ้งหนี้</h1>
+      <p class="muted">ตรวจคำขอ → Export Excel ส่งสำนักงานบัญชี → ใส่เลขใบแจ้งหนี้ + PDF → ยืนยัน → รับเงิน · แยกคิวตามฝั่ง Sale</p>
+    </div>
+  </div>
+  <div class="tabs" role="tablist" aria-label="คิวบัญชี" id="queues">
+    <button type="button" role="tab" data-desk="kola">งาน KOLA</button>
+    <button type="button" role="tab" data-desk="general">งานทั่วไป</button>
+  </div>
+  <div id="board"></div>
+</main>
+<script type="module" src="/js/pages/account.js"></script>
+</body>
+</html>

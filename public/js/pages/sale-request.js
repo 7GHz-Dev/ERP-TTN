@@ -8,7 +8,7 @@ import { fmtDate } from '../lib/dates.js';
 const CREDITS = [0, 7, 15, 30, 45, 60];
 
 export async function mount(root, ctx) {
-  const canEdit = ['admin', 'sale'].includes(ctx.user.role);
+  const canEdit = ctx.canEdit;
   let jobs = [];
   let invoices = [];
   const pickJ = new Set();
@@ -17,7 +17,7 @@ export async function mount(root, ctx) {
 
   root.innerHTML = `
     <div class="page-head" style="margin-bottom: 16px">
-      <div class="t"><small>STEP ที่ 0 · เลือก Job ที่ตรวจ Draft แล้ว รวมเป็น 1 ใบแจ้งหนี้ · ส่งบัญชีตรวจ และส่ง Fleet ขอรถพร้อมกัน</small>
+      <div class="t"><small>เลือก Job ที่ตรวจ Draft แล้ว รวมเป็น 1 ใบแจ้งหนี้ · ส่งบัญชีตรวจ และส่ง Fleet ขอรถพร้อมกัน</small>
         <h1>รวมชุดส่งบัญชี</h1></div>
       <button class="btn" type="button" id="to-inv">ดูคำขอที่ส่งแล้ว ›</button>
     </div>
@@ -48,8 +48,8 @@ export async function mount(root, ctx) {
 
   async function load() {
     const [j, live] = await Promise.all([
-      sb.from('jobs').select('*, job_lines(*)').eq('status', 'checked').order('job_no'),
-      sb.from('invoice_requests').select('id, req_no, invoice_no, customer, credit_days, status').not('status', 'in', '(returned,merged)'),
+      sb.from('jobs').select('*, job_lines(*)').eq('desk', ctx.desk).eq('status', 'checked').order('job_no'),
+      sb.from('invoice_requests').select('id, req_no, invoice_no, customer, credit_days, status').eq('desk', ctx.desk).not('status', 'in', '(returned,merged)'),
     ]);
     if (j.error || live.error) return toastError(j.error || live.error);
     jobs = j.data;

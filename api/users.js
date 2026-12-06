@@ -4,7 +4,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { adminGuardError } from './_adminGuard.js';
 
-const ROLES = ['admin', 'sale', 'account', 'manager', 'planner', 'readiness'];
+const ROLES = ['admin', 'sale_kola', 'sale', 'account', 'manager', 'planner', 'readiness'];
 const DOMAIN = 'users.ttn.internal';
 const BAN = '876000h';
 

@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { createHash, randomUUID } from 'node:crypto';
-import { loginAs, cleanup, sql, admin } from './fixtures.js';
+import { loginAs, cleanup, sql, admin, logout } from './fixtures.js';
 
 const tag = randomUUID().slice(0, 6).toUpperCase();
 const CUSTOMER = `TEST ลูกค้า ${tag}`;
@@ -68,10 +68,17 @@ test('a KOLA container shows the badge; a cancelled job leaves the Draft filter'
   expect(r.status).toBe(200);
   void admin;
 
-  await loginAs(page, 'sale');
+  // งาน KOLA อยู่ที่ Sale KOLA เท่านั้น
+  await loginAs(page, 'sale_kola');
   await page.goto('/sale');
   await page.getByRole('button', { name: /^จาก KOLA/ }).click();
   await expect(page.locator('tr[data-job]', { hasText: `KOLU${N}9` })).toContainText('จาก KOLA');
+  await logout(page);
+
+  await loginAs(page, 'sale');
+  await page.goto('/sale');
+  await expect(page.locator('tr[data-job]', { hasText: `TSTU${N}1` })).toHaveCount(1);
+  await expect(page.locator('tr[data-job]', { hasText: `KOLU${N}9` })).toHaveCount(0);
 
   await page.getByRole('button', { name: /^Draft/ }).click();
   const row = page.locator('tr[data-job]', { hasText: `TSTU${N}1` });
