@@ -53,7 +53,7 @@ npm run db:apply -- supabase/migrations/*.sql supabase/seed.sql   # รันต
 npm run create-user -- --username admin --role admin --name "ผู้ดูแลระบบ"   # ถามรหัสผ่านแบบซ่อน
 ```
 
-ลำดับ migration: `core` → `jobs` → `kola` → `fleet` → `revenue` → `invoices` → `plan` → `storage` → `fleet_bind` → `desks` → `fleet_sync` (แต่ละไฟล์รันใน transaction)
+ลำดับ migration: `core` → `jobs` → `kola` → `fleet` → `revenue` → `invoices` → `plan` → `storage` → `fleet_bind` → `desks` → `fleet_sync` → `partner_payees` (แต่ละไฟล์รันใน transaction)
 ใน Supabase: **Authentication → ปิด "Allow new users to sign up"** ผู้ใช้อื่นสร้างจากหน้า ตั้งค่า (ล็อกอินด้วยชื่อผู้ใช้ ระบบแปลงเป็น `<username>@users.ttn.internal`)
 
 ข้อมูลตั้งต้นใน [`supabase/seed.sql`](supabase/seed.sql): Service Type 8 แบบ, ลูกค้า/สถานที่ (MSFZ = แม่สอดฟรีโซน), รถบริษัท C01–C10, รถร่วม P01–P14 · รันซ้ำได้ (upsert)
@@ -66,7 +66,8 @@ node scripts/import-fleet.mjs "<ลิงก์ Google Sheet หรือไฟ�
 node scripts/import-fleet.mjs "<ลิงก์ Google Sheet หรือไฟล์ .xlsx>" --yes  # บันทึกจริง (สำรองข้อมูลรถเดิมไว้ใน file/ ก่อน)
 ```
 
-จับคู่คนขับด้วยชื่อ หัว/หางด้วยทะเบียน · การผูก พขร. + หัว + หาง ตั้งตามชีต · ที่ไม่อยู่ในชีต = ลาออก / ปิดใช้งาน (ไม่ลบ) · ไม่อ่านข้อมูลผู้รับเงินและบัญชีธนาคาร
+จับคู่คนขับด้วยชื่อ หัว/หางด้วยทะเบียน · การผูก พขร. + หัว + หาง ตั้งตามชีต · ที่ไม่อยู่ในชีต = ลาออก / ปิดใช้งาน (ไม่ลบ)
+รถร่วมเก็บข้อมูลผู้รับเงินตามชีตด้วย (ประเภทผู้รับเงิน ชื่อผู้เสียภาษี ชื่อบัญชี บัญชีธนาคาร เลขที่บัญชี) ในตาราง `partner_payees` — อ่านได้เฉพาะ admin / planner / account แก้ได้เฉพาะ admin / planner (RLS)
 ลิงก์ชีตไม่ถูกเก็บในโค้ด (ชีตมีข้อมูลบัญชี) เบราว์เซอร์ของผู้ใช้จำไว้เอง
 
 ## รับงานจาก KOLA

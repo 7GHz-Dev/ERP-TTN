@@ -1,7 +1,7 @@
 // fleet_sync: ชีตเป็นหลัก · รันใน transaction ในฐานะผู้ใช้ทดสอบแล้ว rollback ทุกครั้ง ข้อมูลรถจริงไม่ถูกแตะ
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import pg from 'pg';
-import { asRole, idOf, cleanup } from './helpers.js';
+import { asRole, idOf, cleanup, sql } from './helpers.js';
 
 let client;
 beforeAll(async () => {
@@ -12,6 +12,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await client?.end();
+  await sql(`delete from public.drivers where kind = 'partner' and name like 'TEST%'`);
   await cleanup();
 });
 
@@ -34,7 +35,8 @@ const SHEET = {
     { name: 'TEST คนใหม่', phone: null, head: { plate: 'TEST-H1', province: 'ตาก' }, trailer: { plate: 'TEST-T1', province: null } },
   ],
   partners: [
-    { name: 'กำพล แสงทิม', plate_text: '73-3947 สมุทรปราการ - 73-3948 สมุทรปราการ', phone: '063-000-0000', note: null },
+    { name: 'กำพล แสงทิม', plate_text: '73-3947 สมุทรปราการ - 73-3948 สมุทรปราการ', phone: '063-000-0000', note: null,
+      payee: { payee_type: 'บุคคล', tax_name: 'TEST ผู้เสียภาษี', account_name: 'TEST ชื่อบัญชี', bank: 'TEST ธนาคาร', account_no: '000-0-00000-0' } },
     { name: 'TEST ร่วมใหม่', plate_text: '99-9999', phone: null, note: 'รับอิสระ' },
   ],
 };
@@ -70,6 +72,12 @@ describe('fleet_sync (the sheet is the master copy)', () => {
       ].sort((a, b) => a.code.localeCompare(b.code)));
       const [{ n }] = await q(`select count(*)::int n from public.drivers where kind = 'partner'`);
       expect(n).toBe(now.partners + 1);
+      // ข้อมูลผู้รับเงินของรถร่วมตามชีต · แถวที่ชีตไม่ให้มา = ไม่มีข้อมูลผู้รับเงิน
+      const payees = await q(`select d.name, y.payee_type, y.tax_name, y.account_name, y.bank, y.account_no
+                                from public.partner_payees y join public.drivers d on d.id = y.driver_id
+                               where d.name in ('กำพล แสงทิม', 'TEST ร่วมใหม่')`);
+      expect(payees).toEqual([{ name: 'กำพล แสงทิม', payee_type: 'บุคคล', tax_name: 'TEST ผู้เสียภาษี', account_name: 'TEST ชื่อบัญชี',
+        bank: 'TEST ธนาคาร', account_no: '000-0-00000-0' }]);
     });
   });
 
@@ -96,5 +104,28 @@ describe('fleet_sync (the sheet is the master copy)', () => {
   it('only planner and admin may sync', async () => {
     await expect(asUserRolledBack('t_sale', (q) => q('select public.fleet_sync($1::jsonb)', [JSON.stringify(SHEET)])))
       .rejects.toThrow('ไม่มีสิทธิ์แก้ข้อมูลรถ');
+  });
+});
+
+describe('partner payee data (bank accounts)', () => {
+  it('planner writes it, account reads it, other roles see nothing and account cannot change it', async () => {
+    const planner = await asRole('planner');
+    const { data: d, error: e1 } = await planner.from('drivers').insert({ code: 'PT01', kind: 'partner', name: 'TEST ผู้รับเงิน' }).select('id').single();
+    expect(e1).toBeNull();
+    const row = { driver_id: d.id, payee_type: 'นิติบุคคล', tax_name: 'TEST หจก.', account_name: 'TEST หจก.', bank: 'TEST ธนาคาร', account_no: '000-0-00000-0' };
+    expect((await planner.from('partner_payees').upsert(row)).error).toBeNull();
+
+    const account = await asRole('account');
+    const seen = await account.from('partner_payees').select('account_no').eq('driver_id', d.id);
+    expect(seen.data).toEqual([{ account_no: '000-0-00000-0' }]);
+    await account.from('partner_payees').update({ account_no: '999' }).eq('driver_id', d.id);
+    expect((await account.from('partner_payees').insert({ ...row, driver_id: d.id })).error).not.toBeNull();
+    const [after] = await sql('select account_no from public.partner_payees where driver_id = $1', [d.id]);
+    expect(after.account_no).toBe('000-0-00000-0');
+
+    for (const role of ['sale', 'sale_kola', 'manager', 'readiness']) {
+      const c = await asRole(role);
+      expect((await c.from('partner_payees').select('driver_id')).data, role).toEqual([]);
+    }
   });
 });

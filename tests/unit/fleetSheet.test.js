@@ -13,8 +13,8 @@ const COMPANY = [
 ];
 const PARTNERS = [
   ['No.', 'สังกัดรถ', 'ชื่อคนขับรถ', 'ทะเบียนรถ', 'โทรศัพท์', 'ประเภทผู้รับเงิน', 'ชื่อผู้เสียภาษี', 'ชื่อบัญชี', 'บัญชีธนาคาร', 'เลขที่บัญชี', ''],
-  ['1', 'รถร่วม', 'ร่วม หนึ่ง', '74- 9879 สมุทรปราการ - 74-9880 สกลนคร', '092-000-0001', 'บุคคล', 'ปลอม', 'ปลอม', 'ปลอม', '000', ''],
-  ['2', 'รถร่วม', 'ร่วม สอง ', '70-2129  ร้อยเอ็ด', '092-000-0002', 'บุคคล', 'ปลอม', 'ปลอม', 'ปลอม', '000', 'จ่ายผ่านคนกลาง'],
+  ['1', 'รถร่วม', 'ร่วม หนึ่ง', '74- 9879 สมุทรปราการ - 74-9880 สกลนคร', '092-000-0001', 'บุคคล', 'ผู้เสียภาษี หนึ่ง', 'บัญชี  หนึ่ง', 'กสิกรไทย ', '000-0-00001-0', ''],
+  ['2', 'รถร่วม', 'ร่วม สอง ', '70-2129  ร้อยเอ็ด', '092-000-0002', 'นิติบุคคล', 'หจก.ทดสอบ', 'หจก.ทดสอบ', 'กรุงไทย', '000-0-00002-0', 'จ่ายผ่านคนกลาง'],
 ];
 
 describe('splitPlate', () => {
@@ -26,7 +26,7 @@ describe('splitPlate', () => {
 });
 
 describe('parseFleetRows', () => {
-  it('reads company drivers with head - trailer plates, and never the bank columns', () => {
+  it('reads company drivers with head - trailer plates, without their bank columns', () => {
     const r = parseFleetRows(COMPANY, PARTNERS);
     expect(r.company).toEqual([
       { name: 'ทดสอบ หนึ่ง', phone: '090-000-0001', head: { plate: '70-0001', province: 'ตาก' }, trailer: { plate: '70-0002', province: 'ตาก' } },
@@ -36,11 +36,13 @@ describe('parseFleetRows', () => {
     expect(r.problems).toEqual([]);
   });
 
-  it('reads partners with a cleaned plate text and the remark column', () => {
+  it('reads partners with a cleaned plate text, the payee columns and the remark column', () => {
     const r = parseFleetRows(COMPANY, PARTNERS);
     expect(r.partners).toEqual([
-      { name: 'ร่วม หนึ่ง', plate_text: '74-9879 สมุทรปราการ - 74-9880 สกลนคร', phone: '092-000-0001', note: null },
-      { name: 'ร่วม สอง', plate_text: '70-2129 ร้อยเอ็ด', phone: '092-000-0002', note: 'จ่ายผ่านคนกลาง' },
+      { name: 'ร่วม หนึ่ง', plate_text: '74-9879 สมุทรปราการ - 74-9880 สกลนคร', phone: '092-000-0001', note: null,
+        payee: { payee_type: 'บุคคล', tax_name: 'ผู้เสียภาษี หนึ่ง', account_name: 'บัญชี หนึ่ง', bank: 'กสิกรไทย', account_no: '000-0-00001-0' } },
+      { name: 'ร่วม สอง', plate_text: '70-2129 ร้อยเอ็ด', phone: '092-000-0002', note: 'จ่ายผ่านคนกลาง',
+        payee: { payee_type: 'นิติบุคคล', tax_name: 'หจก.ทดสอบ', account_name: 'หจก.ทดสอบ', bank: 'กรุงไทย', account_no: '000-0-00002-0' } },
     ]);
   });
 

@@ -1,5 +1,5 @@
 // อ่าน Google Sheet ข้อมูลรถ (ชีต "Data - รถบริษัท" และ "Data - รถร่วม") → ข้อมูลสำหรับ fleet_sync
-// อ่านเฉพาะ ชื่อคนขับ ทะเบียน โทรศัพท์ หมายเหตุ · ไม่อ่านคอลัมน์ผู้รับเงิน/บัญชีธนาคาร
+// รถบริษัท: ชื่อคนขับ ทะเบียน โทรศัพท์ · รถร่วม: เพิ่มหมายเหตุและข้อมูลผู้รับเงิน (ประเภท ชื่อผู้เสียภาษี ชื่อบัญชี ธนาคาร เลขที่บัญชี)
 export const COMPANY_SHEET = 'Data - รถบริษัท';
 export const PARTNER_SHEET = 'Data - รถร่วม';
 
@@ -46,7 +46,11 @@ export function parseFleetRows(companyRows, partnerRows) {
   for (const r of p.body) {
     const name = clean(r[p.col('ชื่อคนขับรถ')]);
     if (partners.some((x) => x.name === name)) { problems.push(`รถร่วมชื่อ "${name}" ซ้ำ · ใช้แถวแรก`); continue; }
-    partners.push({ name, plate_text: orNull(cleanPlates(r[p.col('ทะเบียนรถ')])), phone: orNull(r[p.col('โทรศัพท์')]), note: noteCol > 0 ? orNull(r[noteCol]) : null });
+    const cell = (h) => (p.col(h) < 0 ? null : orNull(r[p.col(h)]));
+    partners.push({
+      name, plate_text: orNull(cleanPlates(r[p.col('ทะเบียนรถ')])), phone: cell('โทรศัพท์'), note: noteCol > 0 ? orNull(r[noteCol]) : null,
+      payee: { payee_type: cell('ประเภทผู้รับเงิน'), tax_name: cell('ชื่อผู้เสียภาษี'), account_name: cell('ชื่อบัญชี'), bank: cell('บัญชีธนาคาร'), account_no: cell('เลขที่บัญชี') },
+    });
   }
   return { company, partners, problems };
 }

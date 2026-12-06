@@ -1,6 +1,6 @@
 // นำเข้าข้อมูลรถจาก Google Sheet (ชีตเป็นหลัก) ด้วย fleet_sync เดียวกับปุ่ม "ดึงข้อมูลจากชีต" ในหน้าข้อมูลรถ
 // ใช้: node scripts/import-fleet.mjs <ลิงก์ Google Sheet หรือไฟล์ .xlsx> [--yes]
-//   ไม่ใส่ --yes = ดูผลอย่างเดียว (rollback) · ใส่ --yes = บันทึกจริง และสำรอง drivers/heads/trailers ไว้ใน file/ ก่อน
+//   ไม่ใส่ --yes = ดูผลอย่างเดียว (rollback) · ใส่ --yes = บันทึกจริง และสำรอง drivers/heads/trailers/partner_payees ไว้ใน file/ ก่อน
 // รันในนามผู้ใช้ admin จริงคนแรก (fleet_sync ตรวจสิทธิ์จากผู้ใช้)
 import { need, ROOT } from './env.mjs';
 import pg from 'pg';
@@ -36,7 +36,7 @@ try {
     const dir = join(ROOT, 'file');
     mkdirSync(dir, { recursive: true });
     const backup = {};
-    for (const t of ['drivers', 'heads', 'trailers']) backup[t] = (await c.query(`select * from public.${t}`)).rows;
+    for (const t of ['drivers', 'heads', 'trailers', 'partner_payees']) backup[t] = (await c.query(`select * from public.${t}`)).rows;
     const out = join(dir, `backup-fleet-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
     writeFileSync(out, JSON.stringify(backup, null, 1));
     console.log(`สำรองข้อมูลเดิมไว้ที่ ${out}`);

@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loginAs, cleanup, sql } from './fixtures.js';
+import { loginAs, logout, cleanup, sql } from './fixtures.js';
 
 // ข้อมูลรถเป็นข้อมูลจริง: จำสถานะเดิมแล้วคืนค่าหลังทดสอบ · รถร่วมที่ทดสอบใช้ชื่อ TEST และลบทิ้ง
 let before;
@@ -83,9 +83,20 @@ test('planner adds a partner truck, edits it, and turns it off', async ({ page }
   await form.getByLabel('ชื่อคนขับรถ').fill('TEST รถร่วม');
   await form.getByLabel('ทะเบียนรถ (หัว - หาง)').fill('99-9999 กรุงเทพฯ - 99-9998');
   await form.getByLabel('โทรศัพท์').fill('090-000-0000');
+  await form.getByLabel('ประเภทผู้รับเงิน').selectOption('นิติบุคคล');
+  await form.getByLabel('ชื่อผู้เสียภาษี').fill('TEST หจก.ทดสอบ');
+  await form.getByLabel('ชื่อบัญชี').fill('TEST หจก.ทดสอบ');
+  await form.getByLabel('บัญชีธนาคาร').fill('TEST ธนาคาร');
+  await form.getByLabel('เลขที่บัญชี').fill('000-0-00000-0');
   await form.getByRole('button', { name: 'บันทึก' }).click();
   await expect(row(page, 'TEST รถร่วม')).toContainText('99-9999 กรุงเทพฯ - 99-9998');
+  await expect(row(page, 'TEST รถร่วม')).toContainText('นิติบุคคล');
+  await expect(row(page, 'TEST รถร่วม')).toContainText('000-0-00000-0');
+  const [y] = await sql(`select y.payee_type, y.tax_name, y.account_name, y.bank, y.account_no from public.partner_payees y
+                           join public.drivers d on d.id = y.driver_id where d.name = 'TEST รถร่วม'`);
+  expect(y).toEqual({ payee_type: 'นิติบุคคล', tax_name: 'TEST หจก.ทดสอบ', account_name: 'TEST หจก.ทดสอบ', bank: 'TEST ธนาคาร', account_no: '000-0-00000-0' });
   await row(page, 'TEST รถร่วม').getByRole('button', { name: 'แก้ไข' }).click();
+  await expect(form.getByLabel('เลขที่บัญชี')).toHaveValue('000-0-00000-0');
   await form.getByLabel('หมายเหตุ').fill('รับอิสระ');
   await form.getByLabel('ใช้งาน').uncheck();
   await form.getByRole('button', { name: 'บันทึก' }).click();
@@ -162,6 +173,20 @@ test('planner previews a fleet sheet: what will be added and what will be turned
   await sync.getByRole('button', { name: 'ยกเลิก' }).click();
   await expect(sync).toBeHidden();
   expect(await snapshot()).toEqual(before);
+});
+
+test('payee and bank columns of partner trucks: account reads them, other roles do not see them', async ({ page }) => {
+  await loginAs(page, 'account');
+  await page.goto('/fleet-data?topic=partners');
+  await expect(row(page, 'กำพล แสงทิม')).toBeVisible();
+  await expect(page.locator('#head')).toContainText('เลขที่บัญชี');
+  await expect(page.locator('#rows').getByRole('button', { name: 'แก้ไข' })).toHaveCount(0);
+  await logout(page);
+  await loginAs(page, 'readiness');
+  await page.goto('/fleet-data?topic=partners');
+  await expect(row(page, 'กำพล แสงทิม')).toBeVisible();
+  await expect(page.locator('#head')).not.toContainText('บัญชี');
+  await expect(page.locator('#head')).not.toContainText('ผู้รับเงิน');
 });
 
 test('only planner and admin see the sheet import', async ({ page }) => {

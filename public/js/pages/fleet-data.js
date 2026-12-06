@@ -11,13 +11,16 @@ const XLSX_URL = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs';
 const { user } = await initPage({ page: 'fleet-data' });
 const canEdit = ['admin', 'planner'].includes(user.role);
 const canUnavail = ['admin', 'planner', 'readiness'].includes(user.role);
+// ข้อมูลผู้รับเงิน / บัญชีธนาคารของรถร่วม: เห็นเฉพาะ admin planner account (ฐานข้อมูลบังคับสิทธิ์ซ้ำ)
+const canSeePay = ['admin', 'planner', 'account'].includes(user.role);
 
 const TOPICS = [
   { grp: 'Data - รถบริษัท' },
   { key: 'drivers', label: 'พขร.', title: 'พขร. รถบริษัท', add: 'เพิ่ม พขร.',
     desc: 'สถานะ เป็นพนักงาน / ลาออกแล้ว และหัวลาก + หางที่ผูกอยู่ · เลือกคันที่ผูกกับคนอื่นอยู่ = สลับกันให้อัตโนมัติ' },
   { grp: 'Data - รถร่วม' },
-  { key: 'partners', label: 'รถร่วม', title: 'รถร่วม', add: 'เพิ่มรถร่วม', desc: 'คนขับและทะเบียนรถร่วม (หัว - หาง) ให้แพลนเลือกใช้' },
+  { key: 'partners', label: 'รถร่วม', title: 'รถร่วม', add: 'เพิ่มรถร่วม',
+    desc: canSeePay ? 'คนขับ ทะเบียนรถร่วม (หัว - หาง) และผู้รับเงิน · ข้อมูลบัญชีเห็นเฉพาะแพลน บัญชี และผู้ดูแลระบบ' : 'คนขับและทะเบียนรถร่วม (หัว - หาง) ให้แพลนเลือกใช้' },
   { grp: 'ตารางงาน' },
   { key: 'unavail', label: 'วันไม่ว่าง', title: 'วันไม่ว่าง', add: 'เพิ่มวันไม่ว่าง', desc: 'ลา · ซ่อมรถ · อื่นๆ ที่กำลังจะถึง · ใช้คำนวณรถว่างในหน้าแพลน' },
 ];
@@ -28,7 +31,7 @@ const side = document.getElementById('side');
 const panel = document.getElementById('panel');
 const wanted = new URL(location.href).searchParams.get('topic');
 let topic = topicOf(wanted) ? wanted : 'drivers';
-let data = { drivers: [], heads: [], trailers: [], unavail: [] };
+let data = { drivers: [], heads: [], trailers: [], unavail: [], payees: {} };
 let editing = null; // null = ปิดฟอร์ม · {} = เพิ่มใหม่ · แถว = แก้ไข
 let q = '';
 
@@ -44,15 +47,16 @@ const status = (on, yes, no) => (on ? `<span class="badge ok">${yes}</span>` : `
 const free = '<span class="badge warn">ว่าง</span>';
 
 async function load() {
-  const [d, h, t, u] = await Promise.all([
+  const [d, h, t, u, y] = await Promise.all([
     sb.from('drivers').select('*').order('code'),
     sb.from('heads').select('*').order('plate'),
     sb.from('trailers').select('*').order('plate'),
     sb.from('driver_unavailability').select('*').gte('date_to', todayBkk()).order('date_from'),
+    canSeePay ? sb.from('partner_payees').select('*') : { data: [] },
   ]);
-  const err = d.error || h.error || t.error || u.error;
+  const err = d.error || h.error || t.error || u.error || y.error;
   if (err) return toastError(err);
-  data = { drivers: d.data, heads: h.data, trailers: t.data, unavail: u.data };
+  data = { drivers: d.data, heads: h.data, trailers: t.data, unavail: u.data, payees: Object.fromEntries(y.data.map((x) => [x.driver_id, x])) };
   renderSide();
   render();
 }
@@ -69,6 +73,9 @@ function renderSide() {
   document.getElementById('summary').textContent = `ชุดพร้อมวิ่ง (คน + หัว + หาง) ${ready} ชุด · รถร่วมใช้งาน ${counts.partners} คัน`;
 }
 
+// ช่องผู้รับเงินของรถร่วม ตามชีต Data - รถร่วม
+const PAY = [['payee_type', 'ประเภทผู้รับเงิน'], ['tax_name', 'ชื่อผู้เสียภาษี'], ['account_name', 'ชื่อบัญชี'], ['bank', 'บัญชีธนาคาร'], ['account_no', 'เลขที่บัญชี']];
+
 // ---------- ตารางของแต่ละหัวข้อ: หัวตาราง + แถว {id, off, cells, text} ----------
 const TABLES = {
   drivers: () => ({
@@ -81,13 +88,17 @@ const TABLES = {
     })),
   }),
   partners: () => ({
-    head: ['รหัส', 'ชื่อคนขับรถ', 'ทะเบียนรถ (หัว - หาง)', 'โทรศัพท์', 'หมายเหตุ', 'สถานะ'],
-    rows: partners().map((p) => ({
-      id: p.id, off: !p.active,
-      cells: [esc(p.code), `<b>${esc(p.name)}</b>`, esc(p.plate_text || '–'), esc(p.phone || '–'), `<span class="muted">${esc(p.note || '')}</span>`,
-        status(p.active, 'ใช้งาน', 'ปิดใช้งาน')],
-      text: [p.code, p.name, p.plate_text, p.phone, p.note],
-    })),
+    head: ['รหัส', 'ชื่อคนขับรถ', 'ทะเบียนรถ (หัว - หาง)', 'โทรศัพท์', ...(canSeePay ? PAY.map(([, label]) => label) : []), 'หมายเหตุ', 'สถานะ'],
+    rows: partners().map((p) => {
+      const y = data.payees[p.id] || {};
+      const pay = canSeePay ? PAY.map(([k]) => y[k]) : [];
+      return {
+        id: p.id, off: !p.active,
+        cells: [esc(p.code), `<b>${esc(p.name)}</b>`, esc(p.plate_text || '–'), esc(p.phone || '–'), ...pay.map((v) => esc(v || '–')),
+          `<span class="muted">${esc(p.note || '')}</span>`, status(p.active, 'ใช้งาน', 'ปิดใช้งาน')],
+        text: [p.code, p.name, p.plate_text, p.phone, p.note, ...pay],
+      };
+    }),
   }),
   unavail: () => {
     const byId = Object.fromEntries(data.drivers.map((d) => [d.id, d]));
@@ -162,6 +173,14 @@ function trailerOptions(cur, headId) {
   }).join('');
 }
 
+function payFields(y) {
+  if (!canSeePay) return '';
+  const types = ['บุคคล', 'นิติบุคคล'];
+  if (y.payee_type && !types.includes(y.payee_type)) types.push(y.payee_type);
+  return field('f-ptype', 'ประเภทผู้รับเงิน', `<select id="f-ptype" name="payee_type">${option('', '— ไม่ระบุ —', y.payee_type || '')}${types.map((t) => option(t, t, y.payee_type)).join('')}</select>`)
+    + PAY.slice(1).map(([k, label]) => text(`f-${k}`, k, label, y[k])).join('');
+}
+
 const FORMS = {
   drivers: (r) => text('f-name', 'name', 'ชื่อคนขับรถ', r.name, ' required')
     + text('f-phone', 'phone', 'โทรศัพท์', r.phone)
@@ -171,7 +190,7 @@ const FORMS = {
     + '<p class="hint muted">ลาออกแล้ว = ปลดหัวลากให้คนอื่นใช้ต่อ · หางผูกกับหัวลาก ถ้าสลับหัว หางจะตามหัวไปด้วย</p>',
   partners: (r) => text('f-name', 'name', 'ชื่อคนขับรถ', r.name, ' required')
     + text('f-plate', 'plate_text', 'ทะเบียนรถ (หัว - หาง)', r.plate_text, ' placeholder="70-0000 กรุงเทพฯ - 70-0001"')
-    + text('f-phone', 'phone', 'โทรศัพท์', r.phone) + text('f-note', 'note', 'หมายเหตุ', r.note) + activeBox(r),
+    + text('f-phone', 'phone', 'โทรศัพท์', r.phone) + payFields(data.payees[r.id] || {}) + text('f-note', 'note', 'หมายเหตุ', r.note) + activeBox(r),
   unavail: () => field('f-drv', 'คนขับ', `<select id="f-drv" name="driver_id" required>${data.drivers.filter((d) => d.active && d.employment === 'employed')
     .map((d) => option(d.id, `${d.code} · ${d.name}`)).join('')}</select>`)
     + field('f-from', 'ตั้งแต่', `<input id="f-from" name="date_from" type="date" required value="${todayBkk()}">`)
@@ -228,7 +247,14 @@ async function save(f) {
   if (topic === 'drivers') await saveDriver(f, row);
   else if (topic === 'partners') {
     const rec = { name: val(f, 'name'), plate_text: val(f, 'plate_text'), phone: val(f, 'phone'), note: val(f, 'note') };
-    await upsert('drivers', isNew ? { ...rec, code: nextCode('P'), kind: 'partner' } : { ...rec, active: f.active.checked });
+    let id = row.id;
+    if (isNew) id = check(await sb.from('drivers').insert({ ...rec, code: nextCode('P'), kind: 'partner' }).select('id').single()).data.id;
+    else check(await sb.from('drivers').update({ ...rec, active: f.active.checked }).eq('id', id));
+    if (canEdit && canSeePay) {
+      const pay = Object.fromEntries(PAY.map(([k]) => [k, val(f, k)]));
+      check(Object.values(pay).some(Boolean) ? await sb.from('partner_payees').upsert({ driver_id: id, ...pay, updated_at: new Date().toISOString() })
+        : await sb.from('partner_payees').delete().eq('driver_id', id));
+    }
   } else {
     if (f.date_to.value < f.date_from.value) throw new Error('วันสิ้นสุดต้องไม่ก่อนวันเริ่ม');
     await upsert('driver_unavailability', {
