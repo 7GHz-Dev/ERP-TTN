@@ -4,6 +4,9 @@ import { sb, rpc } from '../sb.js';
 import { esc, toast, toastError, fmtMoney } from '../ui.js';
 import { lineAmounts, sumAmounts, unitPriceFromBasis, num } from '../lib/money.js';
 import { matchProfile, profileWhyNot } from '../lib/profileMatch.js';
+import { groupLines, parseQuote, mapQuote } from '../lib/quoteParser.js';
+
+const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs';
 
 const { user } = await initPage({ page: 'revenue' });
 const canEdit = ['admin', 'sale', 'sale_kola', 'account'].includes(user.role);
@@ -65,6 +68,7 @@ function renderLines() {
         <div class="field"><label for="l${i}-vat_rate">VAT</label><select id="l${i}-vat_rate" data-f="vat_rate">${[0, 7].map((v) => `<option value="${v}"${num(l.vat_rate) === v ? ' selected' : ''}>${v}%</option>`).join('')}</select></div>
         <div class="field"><label for="l${i}-wht_rate">หัก ณ ที่จ่าย</label><select id="l${i}-wht_rate" data-f="wht_rate">${[0, 1, 3, 5].map((v) => `<option value="${v}"${num(l.wht_rate) === v ? ' selected' : ''}>${v}%</option>`).join('')}</select></div>
       </div>
+      ${l.source_text ? `<div class="box">จากใบเสนอราคา: ${esc(l.source_text)}</div>` : ''}
       <div class="parts">${partsHtml(lineAmounts(withPrice(l)))}</div>
     </div>`).join('');
   renderTotals();
@@ -97,10 +101,58 @@ $('lines').addEventListener('click', (e) => {
 $('add-line').addEventListener('click', () => { lines.push({ ...newLine(), revenue_type: (lk.revenue_type || [])[0]?.label || '' }); renderLines(); });
 for (const id of ['customer', 'origin', 'destination', 'service_type', 'description']) $(id).addEventListener('change', renderTotals);
 $('name').addEventListener('input', () => { $('name').dataset.touched = '1'; });
-$('pdf-input').addEventListener('change', (e) => {
+$('pdf-input').addEventListener('change', async (e) => {
   pdfFile = e.target.files[0] || null;
-  if (pdfFile && !$('quote_ref').value) $('quote_ref').value = pdfFile.name.replace(/\.pdf$/i, '');
+  $('quote-read').hidden = true;
+  if (!pdfFile) return;
+  if (!$('quote_ref').value) $('quote_ref').value = pdfFile.name.replace(/\.pdf$/i, '');
+  await readQuote(pdfFile);
 });
+
+// ข้อความทุกหน้าของ PDF (เลื่อน y ต่อหน้าให้เรียงบนลงล่างต่อกันได้)
+async function pdfItems(file) {
+  const pdfjs = await import(PDFJS);
+  pdfjs.GlobalWorkerOptions.workerSrc = PDFJS.replace('pdf.min.mjs', 'pdf.worker.min.mjs');
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+  const out = [];
+  for (let n = 1; n <= doc.numPages; n += 1) {
+    const { items } = await (await doc.getPage(n)).getTextContent();
+    for (const it of items) out.push({ str: it.str, transform: [0, 0, 0, 0, it.transform[4], it.transform[5] - (n - 1) * 10000] });
+  }
+  return out;
+}
+
+// อ่านใบเสนอราคา → เติมฟอร์ม (ช่องที่จับคู่ไม่ได้คงค่าเดิมไว้และแจ้งให้เลือกเอง)
+async function readQuote(file) {
+  const box = $('quote-read');
+  const show = (kind, html) => { box.innerHTML = `<div class="banner ${kind}">${html}</div>`; box.hidden = false; };
+  if ($('fs').disabled) return;
+  try {
+    show('', 'กำลังอ่านใบเสนอราคา…');
+    const q = parseQuote(groupLines(await pdfItems(file)));
+    if (!q.quote_ref && !q.lines.length) return show('warn', 'อ่านค่าจากไฟล์นี้ไม่ได้ (ไม่ใช่แบบฟอร์มใบเสนอราคาของ TTN) · กรอกเอง ไฟล์ยังแนบได้ตามปกติ');
+    const m = mapQuote(q, lk);
+    const p = m.profile;
+    if (p.quote_ref) $('quote_ref').value = p.quote_ref;
+    for (const k of ['customer', 'origin', 'destination', 'service_type', 'description']) if (p[k]) $(k).value = p[k];
+    if (p.credit_days != null) $('credit_days').value = p.credit_days;
+    if (p.notes) $('notes').value = p.notes;
+    if (m.lines.length) {
+      const first = (lk.revenue_type || [])[0]?.label || '';
+      lines = m.lines.map((l) => ({ ...l, revenue_type: l.revenue_type || first }));
+    }
+    renderLines();
+    const head = `อ่านจากใบเสนอราคา ${esc(q.quote_ref || file.name)} แล้ว · ${m.lines.length} รายการ`;
+    const check = q.total_due == null ? 'ไม่พบยอดชำระในไฟล์ให้เทียบ'
+      : m.netMatches ? `สุทธิ ${fmtMoney(m.net)} ตรงกับยอดชำระในไฟล์`
+        : `สุทธิที่คำนวณ ${fmtMoney(m.net)} ไม่ตรงกับยอดชำระในไฟล์ ${fmtMoney(q.total_due)} · ตรวจรายการ`;
+    const warn = m.warnings.map((w) => `<li>${esc(w)}</li>`).join('');
+    show(m.netMatches && !warn ? 'ok' : 'warn', `${head} · ${check}${warn ? `<ul style="margin: 6px 0 0; padding-left: 18px">${warn}</ul>` : ''}<div style="margin-top: 4px">ตรวจสอบแล้วกด "บันทึกร่าง"</div>`);
+  } catch (err) {
+    console.error(err);
+    show('err', `อ่านไฟล์ไม่สำเร็จ: ${esc(err.message || err)} · กรอกเอง ไฟล์ยังแนบได้`);
+  }
+}
 
 function setStatus() {
   const s = current?.status;

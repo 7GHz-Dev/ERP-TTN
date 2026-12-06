@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { loginAs, cleanup, sql } from './fixtures.js';
 
@@ -57,4 +58,27 @@ test('planner can view profiles but not edit', async ({ page }) => {
   await page.goto('/revenue');
   await expect(page.getByRole('heading', { name: /สร้างรูปแบบรายได้/ })).toBeVisible();
   await expect(page.getByRole('button', { name: 'บันทึกร่าง' })).toBeHidden();
+});
+
+// ใช้ใบเสนอราคาจริงใน file/ (ไม่อยู่ใน git) · เครื่องที่ไม่มีไฟล์จะข้ามเทสต์นี้
+const SAMPLE_QT = 'file/บริษัท ทีทีเอ็น โกลบอล โลจิสติกส์ จำกัด_QT2026120(2).pdf';
+test('uploading a TTN quotation fills the profile from the PDF', async ({ page }) => {
+  test.skip(!existsSync(SAMPLE_QT), 'ไม่มีไฟล์ใบเสนอราคาตัวอย่าง');
+  await loginAs(page, 'sale');
+  await page.goto('/revenue');
+  await expect(page.locator('#pdf-input')).toBeEnabled();
+  await page.locator('#pdf-input').setInputFiles(SAMPLE_QT);
+  await expect(page.locator('#quote-read')).toContainText('อ่านจากใบเสนอราคา QT202612040001');
+  await expect(page.locator('#quote-read')).toContainText('ตรงกับยอดชำระในไฟล์');
+  await expect(page.getByLabel('เลขที่ใบเสนอราคา')).toHaveValue('QT202612040001');
+  await expect(page.getByLabel('ลูกค้า', { exact: true })).toHaveValue('KOLA SHIPPING');
+  await expect(page.getByLabel('ต้นทาง')).toHaveValue('LCH');
+  await expect(page.getByLabel('ปลายทาง')).toHaveValue('MSFZ');
+  await expect(page.getByLabel('Service Type')).toHaveValue('Import Cons');
+  await expect(page.getByLabel('Description')).toHaveValue('Used car');
+  await expect(page.getByLabel('เครดิต (วัน)')).toHaveValue('7');
+  await expect(page.getByLabel(/หมายเหตุ/)).toHaveValue(/ค้างคืน/);
+  const line = page.locator('[data-line]').first();
+  await expect(line.getByLabel('หัวข้อรายได้')).toHaveValue('ค่าขนส่ง');
+  await expect(line.locator('[data-part]')).toHaveText(['23,000.00', '0.00', '23,000.00', '230.00', '22,770.00']);
 });
