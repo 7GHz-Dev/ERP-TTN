@@ -32,7 +32,7 @@ test('fleet data is a list of topics in the same layout as settings', async ({ p
   await page.goto('/fleet-data');
   await expect(page.getByRole('heading', { name: 'ข้อมูลรถ', level: 1 })).toBeVisible();
   const topics = page.getByRole('tablist', { name: 'หัวข้อข้อมูลรถ' }).getByRole('tab');
-  await expect(topics).toHaveText([/^พขร\./, /^หัวลาก/, /^หางกึ่งพ่วง/, /^รถร่วม/, /^วันไม่ว่าง/]);
+  await expect(topics).toHaveText([/^พขร\./, /^รถร่วม/, /^วันไม่ว่าง/]);
   await expect(page.locator('#panel h2')).toHaveText('พขร. รถบริษัท');
   // ตารางอ่านอย่างเดียว แก้ผ่านปุ่ม "แก้ไข"
   await expect(page.locator('#rows input, #rows select')).toHaveCount(0);
@@ -69,9 +69,7 @@ test('planner swaps the trailers of two heads', async ({ page }) => {
   await form.getByLabel('หางกึ่งพ่วง').selectOption(t2.id);
   await form.getByRole('button', { name: 'บันทึก' }).click();
   await expect(row(page, 'บุญส่ง เคนดา')).toContainText('70-6591');
-  await page.getByRole('tab', { name: /^หางกึ่งพ่วง/ }).click();
-  await expect(row(page, '70-6591')).toContainText('บุญส่ง เคนดา');
-  await expect(row(page, '70-6589')).toContainText('โสภณ อู่สุวรรณ์');
+  await expect(row(page, 'โสภณ อู่สุวรรณ์')).toContainText('70-6590 ตาก - 70-6589 ตาก');
   const rows = await sql(`select t.plate, h.plate head from public.trailers t join public.heads h on h.id = t.head_id
                            where t.plate in ('70-6589', '70-6591') order by t.plate`);
   expect(rows).toEqual([{ plate: '70-6589', head: '70-6590' }, { plate: '70-6591', head: '70-6588' }]);

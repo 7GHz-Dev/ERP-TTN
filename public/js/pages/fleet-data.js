@@ -1,5 +1,5 @@
 // ข้อมูลรถ: เมนูหัวข้อทางซ้ายแบบเดียวกับหน้าตั้งค่า
-// Data - รถบริษัท = พขร. · หัวลาก · หางกึ่งพ่วง (ผูก/สลับกันได้) · Data - รถร่วม · วันไม่ว่าง
+// Data - รถบริษัท = พขร. (หัวลาก + หาง ผูก/สลับในฟอร์ม พขร.) · Data - รถร่วม · วันไม่ว่าง
 import { initPage } from '../shell.js';
 import { sb, rpc } from '../sb.js';
 import { esc, toast, toastError, confirmDialog } from '../ui.js';
@@ -16,8 +16,6 @@ const TOPICS = [
   { grp: 'Data - รถบริษัท' },
   { key: 'drivers', label: 'พขร.', title: 'พขร. รถบริษัท', add: 'เพิ่ม พขร.',
     desc: 'สถานะ เป็นพนักงาน / ลาออกแล้ว และหัวลาก + หางที่ผูกอยู่ · เลือกคันที่ผูกกับคนอื่นอยู่ = สลับกันให้อัตโนมัติ' },
-  { key: 'heads', label: 'หัวลาก', title: 'รถหัวลาก', add: 'เพิ่มหัวลาก', desc: 'ทะเบียนหัวลากของบริษัท · ผูกกับ พขร. ที่หัวข้อ พขร.' },
-  { key: 'trailers', label: 'หางกึ่งพ่วง', title: 'หางกึ่งพ่วง', add: 'เพิ่มหาง', desc: 'ทะเบียนหางของบริษัท · ผูกกับหัวลากที่หัวข้อ พขร.' },
   { grp: 'Data - รถร่วม' },
   { key: 'partners', label: 'รถร่วม', title: 'รถร่วม', add: 'เพิ่มรถร่วม', desc: 'คนขับและทะเบียนรถร่วม (หัว - หาง) ให้แพลนเลือกใช้' },
   { grp: 'ตารางงาน' },
@@ -62,7 +60,7 @@ async function load() {
 function renderSide() {
   const employed = company().filter((d) => d.employment === 'employed');
   const counts = {
-    drivers: employed.length, heads: data.heads.length, trailers: data.trailers.length,
+    drivers: employed.length,
     partners: partners().filter((p) => p.active).length, unavail: data.unavail.length,
   };
   side.innerHTML = TOPICS.map((t) => (t.grp ? `<div class="grp" role="presentation">${esc(t.grp)}</div>`
@@ -81,30 +79,6 @@ const TABLES = {
         status(d.employment === 'employed', 'เป็นพนักงาน', 'ลาออกแล้ว')],
       text: [d.code, d.name, pair(d), d.phone],
     })),
-  }),
-  heads: () => ({
-    head: ['ทะเบียน', 'จังหวัด', 'พขร.', 'ต่อกับหาง', 'สถานะ'],
-    rows: data.heads.map((h) => {
-      const d = driverOfHead(h.id);
-      const t = trailerOfHead(h.id);
-      return {
-        id: h.id, off: !h.active,
-        cells: [`<b>${esc(h.plate)}</b>`, esc(h.province || ''), d ? esc(d.name) : free, esc(plate(t) || '–'), status(h.active, 'ใช้งาน', 'ปิดใช้งาน')],
-        text: [h.plate, h.province, d?.name, plate(t)],
-      };
-    }),
-  }),
-  trailers: () => ({
-    head: ['ทะเบียน', 'จังหวัด', 'พขร.', 'ต่อกับหัว', 'สถานะ'],
-    rows: data.trailers.map((t) => {
-      const d = driverOfHead(t.head_id);
-      const h = headById(t.head_id);
-      return {
-        id: t.id, off: !t.active,
-        cells: [`<b>${esc(t.plate)}</b>`, esc(t.province || ''), d ? esc(d.name) : free, esc(plate(h) || '–'), status(t.active, 'ใช้งาน', 'ปิดใช้งาน')],
-        text: [t.plate, t.province, d?.name, plate(h)],
-      };
-    }),
   }),
   partners: () => ({
     head: ['รหัส', 'ชื่อคนขับรถ', 'ทะเบียนรถ (หัว - หาง)', 'โทรศัพท์', 'หมายเหตุ', 'สถานะ'],
@@ -195,8 +169,6 @@ const FORMS = {
     + field('f-head', 'หัวลาก', `<select id="f-head" name="head_id">${headOptions(r.head_id, r.id)}</select>`)
     + field('f-trail', 'หางกึ่งพ่วง', `<select id="f-trail" name="trailer_id"${r.head_id ? '' : ' disabled'}>${trailerOptions(trailerOfHead(r.head_id)?.id, r.head_id)}</select>`)
     + '<p class="hint muted">ลาออกแล้ว = ปลดหัวลากให้คนอื่นใช้ต่อ · หางผูกกับหัวลาก ถ้าสลับหัว หางจะตามหัวไปด้วย</p>',
-  heads: (r) => text('f-plate', 'plate', 'ทะเบียน', r.plate, ' required') + text('f-prov', 'province', 'จังหวัด', r.province) + activeBox(r),
-  trailers: (r) => text('f-plate', 'plate', 'ทะเบียน', r.plate, ' required') + text('f-prov', 'province', 'จังหวัด', r.province) + activeBox(r),
   partners: (r) => text('f-name', 'name', 'ชื่อคนขับรถ', r.name, ' required')
     + text('f-plate', 'plate_text', 'ทะเบียนรถ (หัว - หาง)', r.plate_text, ' placeholder="70-0000 กรุงเทพฯ - 70-0001"')
     + text('f-phone', 'phone', 'โทรศัพท์', r.phone) + text('f-note', 'note', 'หมายเหตุ', r.note) + activeBox(r),
@@ -230,7 +202,7 @@ const nextCode = (prefix) => {
   return `${prefix}${String((nums.length ? Math.max(...nums) : 0) + 1).padStart(2, '0')}`;
 };
 const check = (r) => {
-  if (r.error) throw /duplicate/i.test(r.error.message) ? new Error('มีทะเบียนนี้อยู่แล้ว') : r.error;
+  if (r.error) throw r.error;
   return r;
 };
 
@@ -254,9 +226,7 @@ async function save(f) {
   const isNew = !row.id;
   const upsert = async (table, rec) => check(isNew ? await sb.from(table).insert(rec) : await sb.from(table).update(rec).eq('id', row.id));
   if (topic === 'drivers') await saveDriver(f, row);
-  else if (topic === 'heads' || topic === 'trailers') {
-    await upsert(topic, { plate: val(f, 'plate'), province: val(f, 'province'), ...(isNew ? {} : { active: f.active.checked }) });
-  } else if (topic === 'partners') {
+  else if (topic === 'partners') {
     const rec = { name: val(f, 'name'), plate_text: val(f, 'plate_text'), phone: val(f, 'phone'), note: val(f, 'note') };
     await upsert('drivers', isNew ? { ...rec, code: nextCode('P'), kind: 'partner' } : { ...rec, active: f.active.checked });
   } else {
@@ -300,8 +270,7 @@ panel.addEventListener('click', async (e) => {
   if (!b) return;
   const id = b.closest('tr').dataset.id;
   if (b.dataset.act === 'edit') {
-    const list = topic === 'heads' ? data.heads : topic === 'trailers' ? data.trailers : data.drivers;
-    return showEditor(list.find((x) => x.id === id));
+    return showEditor(data.drivers.find((x) => x.id === id));
   }
   if (!(await confirmDialog('ลบวันไม่ว่างนี้?'))) return;
   const { error } = await sb.from('driver_unavailability').delete().eq('id', id);
