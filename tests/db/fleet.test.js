@@ -19,10 +19,11 @@ describe('fleet master data and seed', () => {
   });
 
   it('กำพล แสงทิม is partner P14, not a company truck', async () => {
-    const [p] = await sql(`select kind, name, plate_text from public.drivers where code = 'P14'`);
-    expect(p).toEqual({ kind: 'partner', name: 'กำพล แสงทิม', plate_text: '73-3947 สมุทรปราการ - 73-3948' });
-    const [{ n }] = await sql(`select count(*)::int n from public.drivers where kind = 'partner'`);
-    expect(n).toBe(14);
+    // ข้อมูลรถร่วมมาจาก Google Sheet (ชีตเป็นหลัก) · จำนวนเปลี่ยนตามชีต
+    const [p] = await sql(`select kind, name from public.drivers where code = 'P14'`);
+    expect(p).toEqual({ kind: 'partner', name: 'กำพล แสงทิม' });
+    const [{ n }] = await sql(`select count(*)::int n from public.drivers where kind = 'company' and name = 'กำพล แสงทิม'`);
+    expect(n).toBe(0);
   });
 
   it('seeds 8 service types in the agreed order, places, customer, descriptions, revenue types', async () => {

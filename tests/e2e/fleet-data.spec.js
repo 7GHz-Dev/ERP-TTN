@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { loginAs, cleanup, sql } from './fixtures.js';
 
 // ข้อมูลรถเป็นข้อมูลจริง: จำสถานะเดิมแล้วคืนค่าหลังทดสอบ · รถร่วมที่ทดสอบใช้ชื่อ TEST และลบทิ้ง
@@ -116,4 +119,56 @@ test('readiness sees fleet data read-only but can add unavailability', async ({ 
   await expect(page.locator('#add')).toBeHidden();
   await page.getByRole('tab', { name: /^วันไม่ว่าง/ }).click();
   await expect(page.getByRole('button', { name: '+ เพิ่มวันไม่ว่าง' })).toBeVisible();
+});
+
+// ไฟล์ .xlsx จำลองโครงชีตจริง (ไม่มีข้อมูลบัญชีจริง) · ทดสอบแค่ดูตัวอย่างแล้วยกเลิก การนำเข้าจริงทดสอบใน tests/db/fleetSync.test.js
+async function sheetFile() {
+  const XLSX = await import('xlsx');
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
+    ['No.', 'สังกัดรถ', 'ชื่อคนขับรถ', 'ทะเบียนรถ', 'โทรศัพท์', 'ประเภทผู้รับเงิน', 'ชื่อบัญชี', 'บัญชีธนาคาร', 'เลขที่บัญชี'],
+    [1, 'รถบริษัทฯ', 'บุญส่ง เคนดา', '70-6588 ตาก - 70-6589 ตาก', '097-974-5790'],
+    [2, 'รถบริษัทฯ', 'TEST คนใหม่', 'TEST-H1 ตาก - TEST-T1 ตาก', ''],
+  ]), 'Data - รถบริษัท');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
+    ['No.', 'สังกัดรถ', 'ชื่อคนขับรถ', 'ทะเบียนรถ', 'โทรศัพท์', 'ประเภทผู้รับเงิน', 'ชื่อผู้เสียภาษี', 'ชื่อบัญชี', 'บัญชีธนาคาร', 'เลขที่บัญชี', ''],
+    [1, 'รถร่วม', 'กำพล แสงทิม', '73-3947 สมุทรปราการ - 73-3948', '063-606-7797'],
+    [2, 'รถร่วม', 'TEST ร่วมใหม่', '99-9999', ''],
+  ]), 'Data - รถร่วม');
+  const path = join(mkdtempSync(join(tmpdir(), 'ttn-')), 'fleet-sheet.xlsx');
+  writeFileSync(path, XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }));
+  return path;
+}
+
+test('planner previews a fleet sheet: what will be added and what will be turned off', async ({ page }) => {
+  const file = await sheetFile();
+  const [{ employed }] = await sql(`select count(*)::int employed from public.drivers where kind = 'company' and employment = 'employed'`);
+  const [{ partners }] = await sql(`select count(*)::int partners from public.drivers where kind = 'partner' and active`);
+  const snapshot = () => sql(`select code, name, phone, employment, active, head_id, plate_text from public.drivers order by code`);
+  const before = await snapshot();
+
+  await loginAs(page, 'planner');
+  await page.goto('/fleet-data');
+  await page.getByRole('button', { name: 'ดึงข้อมูลจากชีต' }).click();
+  const sync = page.locator('#sync');
+  await expect(sync).toBeVisible();
+  await sync.getByLabel('หรือเลือกไฟล์ .xlsx').setInputFiles(file);
+  const preview = sync.locator('#sync-preview');
+  await expect(preview).toContainText('รถบริษัท 2 คน');
+  await expect(preview).toContainText('รถร่วม 2 คัน');
+  await expect(preview).toContainText('เพิ่ม พขร. 1 คน: TEST คนใหม่');
+  await expect(preview).toContainText(`ลาออก (ไม่อยู่ในชีต) ${employed - 1} คน`);
+  await expect(preview).toContainText('เพิ่มรถร่วม 1 คัน: TEST ร่วมใหม่');
+  await expect(preview).toContainText(`ปิดใช้งานรถร่วม (ไม่อยู่ในชีต) ${partners - 1} คัน`);
+  await expect(sync.getByRole('button', { name: 'นำเข้าตามชีต' })).toBeEnabled();
+  await sync.getByRole('button', { name: 'ยกเลิก' }).click();
+  await expect(sync).toBeHidden();
+  expect(await snapshot()).toEqual(before);
+});
+
+test('only planner and admin see the sheet import', async ({ page }) => {
+  await loginAs(page, 'readiness');
+  await page.goto('/fleet-data');
+  await expect(page.locator('#rows tr').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'ดึงข้อมูลจากชีต' })).toHaveCount(0);
 });

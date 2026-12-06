@@ -8,7 +8,24 @@
 </head>
 <body>
 <main class="page">
-  <div class="desk-bar"><div><h1>ข้อมูลรถ</h1><p class="muted" id="summary">เลือกหัวข้อทางซ้าย</p></div></div>
+  <div class="desk-bar"><div class="grow"><h1>ข้อมูลรถ</h1><p class="muted" id="summary">เลือกหัวข้อทางซ้าย</p></div>
+    <button class="btn" type="button" id="sync-open" data-roles="admin,planner" hidden>ดึงข้อมูลจากชีต</button></div>
+  <section class="card" id="sync" aria-labelledby="sync-h" hidden>
+    <div class="hd"><div class="grow"><h2 id="sync-h">ดึงข้อมูลจาก Google Sheet</h2>
+      <p class="muted">ชีตเป็นหลัก: ข้อมูลรถในระบบจะถูกปรับให้ตรงกับชีต Data - รถบริษัท และ Data - รถร่วม รวมถึงการผูก พขร. + หัว + หาง ·
+        คนขับ / รถที่ไม่อยู่ในชีตจะเปลี่ยนเป็นลาออกหรือปิดใช้งาน (ไม่ลบ) · ไม่อ่านข้อมูลผู้รับเงินและบัญชีธนาคาร</p></div></div>
+    <div class="bd" style="display: flex; flex-direction: column; gap: 14px">
+      <form id="sync-form" class="form-grid" autocomplete="off">
+        <div class="field" style="grid-column: span 2"><label for="sync-url">ลิงก์ Google Sheet (ต้องเปิดให้ทุกคนที่มีลิงก์ดูได้)</label>
+          <input id="sync-url" name="url" type="url" placeholder="https://docs.google.com/spreadsheets/d/…"></div>
+        <div class="actions" style="display: flex; align-items: end"><button class="btn primary" type="submit">อ่านจากลิงก์</button></div>
+        <div class="field"><label for="sync-file">หรือเลือกไฟล์ .xlsx</label><input id="sync-file" type="file" accept=".xlsx"></div>
+      </form>
+      <div id="sync-preview" aria-live="polite"></div>
+      <div class="row" style="gap: 8px"><button class="btn primary" type="button" id="sync-apply" disabled>นำเข้าตามชีต</button>
+        <button class="btn" type="button" id="sync-close">ยกเลิก</button></div>
+    </div>
+  </section>
   <div class="topics">
     <nav class="side" id="side" role="tablist" aria-label="หัวข้อข้อมูลรถ" aria-orientation="vertical"></nav>
     <section class="card" id="panel" role="tabpanel"></section>

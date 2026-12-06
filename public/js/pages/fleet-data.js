@@ -4,6 +4,9 @@ import { initPage } from '../shell.js';
 import { sb, rpc } from '../sb.js';
 import { esc, toast, toastError, confirmDialog } from '../ui.js';
 import { fmtDate, todayBkk } from '../lib/dates.js';
+import { readFleetBook, exportUrl } from '../lib/fleetSheet.js';
+
+const XLSX_URL = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs';
 
 const { user } = await initPage({ page: 'fleet-data' });
 const canEdit = ['admin', 'planner'].includes(user.role);
@@ -305,6 +308,107 @@ panel.addEventListener('click', async (e) => {
   if (error) return toastError(error);
   toast('ลบแล้ว', 'ok');
   await load();
+});
+
+// ---------- ดึงข้อมูลจาก Google Sheet (ชีตเป็นหลัก) ----------
+// ลิงก์ชีตเก็บในเบราว์เซอร์ของผู้ใช้เท่านั้น (ชีตมีข้อมูลบัญชีธนาคาร ห้ามใส่ลิงก์ไว้ในโค้ดของเว็บ)
+const SHEET_KEY = 'ttn.fleetSheetUrl';
+const sync = document.getElementById('sync');
+const syncForm = document.getElementById('sync-form');
+const preview = document.getElementById('sync-preview');
+const applyBtn = document.getElementById('sync-apply');
+let sheet = null;
+const key = (s) => String(s || '').replace(/\s/g, '');
+const names = (list) => list.map((x) => esc(x.name)).join(', ');
+const BLOCKING = /^(หัวลาก|หาง) /;
+
+function resetSync() {
+  sheet = null;
+  preview.innerHTML = '';
+  applyBtn.disabled = true;
+  document.getElementById('sync-file').value = '';
+}
+
+function showPreview(s) {
+  sheet = s;
+  const inSheet = (list) => new Set(list.map((x) => key(x.name)));
+  const comp = inSheet(s.company);
+  const part = inSheet(s.partners);
+  const newCompany = s.company.filter((x) => !company().some((d) => key(d.name) === key(x.name)));
+  const resign = company().filter((d) => d.employment === 'employed' && !comp.has(key(d.name)));
+  const newPartners = s.partners.filter((x) => !partners().some((d) => key(d.name) === key(x.name)));
+  const off = partners().filter((d) => d.active && !part.has(key(d.name)));
+  const plates = (k) => new Set(s.company.map((x) => x[k]?.plate).filter(Boolean));
+  const newPlates = [...plates('head')].filter((pl) => !data.heads.some((h) => h.plate === pl)).length
+    + [...plates('trailer')].filter((pl) => !data.trailers.some((t) => t.plate === pl)).length;
+  const short = (list) => (list.length <= 10 ? names(list) : `${names(list.slice(0, 10))} และอีก ${list.length - 10}`);
+  const line = (n, text, unit, list) => (n ? `<li>${text} ${n} ${unit}${list ? `: ${short(list)}` : ''}</li>` : '');
+  const blocking = s.problems.filter((p) => BLOCKING.test(p));
+  preview.innerHTML = `
+    <p><b>พบในชีต:</b> รถบริษัท ${s.company.length} คน · หัวลาก ${plates('head').size} · หาง ${plates('trailer').size} · รถร่วม ${s.partners.length} คัน</p>
+    <ul style="margin: 6px 0 0; padding-left: 20px">
+      ${line(newCompany.length, 'เพิ่ม พขร.', 'คน', newCompany)}
+      ${line(resign.length, 'ลาออก (ไม่อยู่ในชีต)', 'คน', resign)}
+      ${line(newPlates, 'เพิ่มทะเบียนหัว/หางใหม่', 'คัน')}
+      ${line(newPartners.length, 'เพิ่มรถร่วม', 'คัน', newPartners)}
+      ${line(off.length, 'ปิดใช้งานรถร่วม (ไม่อยู่ในชีต)', 'คัน', off)}
+      <li class="muted">ข้อมูลคนขับที่ตรงกันจะอัปเดตเป็นค่าในชีต และผูก พขร. + หัว + หาง ตามชีต</li>
+    </ul>
+    ${s.problems.length ? `<ul style="margin: 8px 0 0; padding-left: 20px">${s.problems.map((p) => `<li><span class="badge ${BLOCKING.test(p) ? 'err' : 'warn'}">${esc(p)}</span></li>`).join('')}</ul>` : ''}
+    ${blocking.length ? '<p class="muted">แก้ในชีตให้หัว / หางหนึ่งคันอยู่กับ พขร. คนเดียว แล้วอ่านใหม่</p>' : ''}`;
+  applyBtn.disabled = !s.company.length || !s.partners.length || blocking.length > 0;
+}
+
+async function readBook(buf) {
+  preview.innerHTML = '<p class="muted">กำลังอ่านชีต…</p>';
+  applyBtn.disabled = true;
+  try {
+    const XLSX = await import(XLSX_URL);
+    showPreview(readFleetBook(XLSX, XLSX.read(buf, { type: 'array' })));
+  } catch (e) {
+    sheet = null;
+    preview.innerHTML = `<p><span class="badge err">${esc(e.message)}</span></p>`;
+  }
+}
+
+document.getElementById('sync-open').addEventListener('click', () => {
+  resetSync();
+  syncForm.url.value = localStorage.getItem(SHEET_KEY) || '';
+  sync.hidden = false;
+  sync.scrollIntoView({ block: 'nearest' });
+});
+document.getElementById('sync-close').addEventListener('click', () => { resetSync(); sync.hidden = true; });
+syncForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const url = exportUrl(syncForm.url.value);
+    localStorage.setItem(SHEET_KEY, syncForm.url.value.trim());
+    preview.innerHTML = '<p class="muted">กำลังดาวน์โหลดชีต…</p>';
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`ดาวน์โหลดชีตไม่ได้ (${res.status}) · ตรวจว่าชีตเปิดให้ทุกคนที่มีลิงก์ดูได้`);
+    await readBook(await res.arrayBuffer());
+  } catch (err) {
+    preview.innerHTML = `<p><span class="badge err">${esc(err.message === 'Failed to fetch' ? 'ดาวน์โหลดชีตไม่ได้ · ตรวจว่าชีตเปิดให้ทุกคนที่มีลิงก์ดูได้' : err.message)}</span></p>`;
+  }
+});
+document.getElementById('sync-file').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
+  if (f) await readBook(await f.arrayBuffer());
+});
+applyBtn.addEventListener('click', async () => {
+  if (!sheet || !(await confirmDialog('ปรับข้อมูลรถในระบบให้ตรงกับชีต? คนขับ / รถที่ไม่อยู่ในชีตจะถูกปิดใช้งาน'))) return;
+  applyBtn.disabled = true;
+  try {
+    const r = await rpc('fleet_sync', { p: { company: sheet.company, partners: sheet.partners } });
+    toast(`นำเข้าแล้ว · พขร. เพิ่ม ${r.company_added} ลาออก ${r.company_resigned} · รถร่วม เพิ่ม ${r.partners_added} ปิดใช้งาน ${r.partners_off}`, 'ok');
+    resetSync();
+    sync.hidden = true;
+    await load();
+    open(topic);
+  } catch (err) {
+    toastError(err);
+    applyBtn.disabled = false;
+  }
 });
 
 // โหลดข้อมูลก่อนเปิดหัวข้อ ฟอร์มจะได้มีรายชื่อคนขับ / ทะเบียนครบ
