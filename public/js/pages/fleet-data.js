@@ -1,4 +1,5 @@
-// ข้อมูลรถบริษัท: พขร. · หัวลาก · หาง (ผูก/สลับ) · รถร่วม · วันไม่ว่าง
+// ข้อมูลรถ: เมนูหัวข้อทางซ้ายแบบเดียวกับหน้าตั้งค่า
+// Data - รถบริษัท = พขร. · หัวลาก · หางกึ่งพ่วง (ผูก/สลับกันได้) · Data - รถร่วม · วันไม่ว่าง
 import { initPage } from '../shell.js';
 import { sb, rpc } from '../sb.js';
 import { esc, toast, toastError, confirmDialog } from '../ui.js';
@@ -7,191 +8,305 @@ import { fmtDate, todayBkk } from '../lib/dates.js';
 const { user } = await initPage({ page: 'fleet-data' });
 const canEdit = ['admin', 'planner'].includes(user.role);
 const canUnavail = ['admin', 'planner', 'readiness'].includes(user.role);
-const dis = canEdit ? '' : ' disabled';
 
-let drivers = [];
-let heads = [];
-let trailers = [];
+const TOPICS = [
+  { grp: 'Data - รถบริษัท' },
+  { key: 'drivers', label: 'พขร.', title: 'พขร. รถบริษัท', add: 'เพิ่ม พขร.',
+    desc: 'สถานะ เป็นพนักงาน / ลาออกแล้ว และหัวลาก + หางที่ผูกอยู่ · เลือกคันที่ผูกกับคนอื่นอยู่ = สลับกันให้อัตโนมัติ' },
+  { key: 'heads', label: 'หัวลาก', title: 'รถหัวลาก', add: 'เพิ่มหัวลาก', desc: 'ทะเบียนหัวลากของบริษัท · ผูกกับ พขร. ที่หัวข้อ พขร.' },
+  { key: 'trailers', label: 'หางกึ่งพ่วง', title: 'หางกึ่งพ่วง', add: 'เพิ่มหาง', desc: 'ทะเบียนหางของบริษัท · ผูกกับหัวลากที่หัวข้อ พขร.' },
+  { grp: 'Data - รถร่วม' },
+  { key: 'partners', label: 'รถร่วม', title: 'รถร่วม', add: 'เพิ่มรถร่วม', desc: 'คนขับและทะเบียนรถร่วม (หัว - หาง) ให้แพลนเลือกใช้' },
+  { grp: 'ตารางงาน' },
+  { key: 'unavail', label: 'วันไม่ว่าง', title: 'วันไม่ว่าง', add: 'เพิ่มวันไม่ว่าง', desc: 'ลา · ซ่อมรถ · อื่นๆ ที่กำลังจะถึง · ใช้คำนวณรถว่างในหน้าแพลน' },
+];
+const topicOf = (k) => TOPICS.find((t) => t.key === k);
+const editable = (k) => (k === 'unavail' ? canUnavail : canEdit);
+
+const side = document.getElementById('side');
+const panel = document.getElementById('panel');
+const wanted = new URL(location.href).searchParams.get('topic');
+let topic = topicOf(wanted) ? wanted : 'drivers';
+let data = { drivers: [], heads: [], trailers: [], unavail: [] };
+let editing = null; // null = ปิดฟอร์ม · {} = เพิ่มใหม่ · แถว = แก้ไข
+let q = '';
+
+// ---------- ข้อมูลและความสัมพันธ์ ----------
+const company = () => data.drivers.filter((d) => d.kind === 'company');
+const partners = () => data.drivers.filter((d) => d.kind === 'partner');
+const driverOfHead = (hid) => hid && company().find((d) => d.head_id === hid);
+const trailerOfHead = (hid) => hid && data.trailers.find((t) => t.head_id === hid);
+const headById = (id) => data.heads.find((h) => h.id === id);
+const plate = (x) => (x ? `${x.plate} ${x.province || ''}`.trim() : '');
+const pair = (d) => [plate(headById(d.head_id)), plate(trailerOfHead(d.head_id))].filter(Boolean).join(' - ');
+const status = (on, yes, no) => (on ? `<span class="badge ok">${yes}</span>` : `<span class="badge">${no}</span>`);
+const free = '<span class="badge warn">ว่าง</span>';
 
 async function load() {
-  const [d, h, t] = await Promise.all([
+  const [d, h, t, u] = await Promise.all([
     sb.from('drivers').select('*').order('code'),
     sb.from('heads').select('*').order('plate'),
     sb.from('trailers').select('*').order('plate'),
+    sb.from('driver_unavailability').select('*').gte('date_to', todayBkk()).order('date_from'),
   ]);
-  const err = d.error || h.error || t.error;
+  const err = d.error || h.error || t.error || u.error;
   if (err) return toastError(err);
-  drivers = d.data; heads = h.data; trailers = t.data;
+  data = { drivers: d.data, heads: h.data, trailers: t.data, unavail: u.data };
+  renderSide();
   render();
-  await loadUnavail();
+}
+
+function renderSide() {
+  const employed = company().filter((d) => d.employment === 'employed');
+  const counts = {
+    drivers: employed.length, heads: data.heads.length, trailers: data.trailers.length,
+    partners: partners().filter((p) => p.active).length, unavail: data.unavail.length,
+  };
+  side.innerHTML = TOPICS.map((t) => (t.grp ? `<div class="grp" role="presentation">${esc(t.grp)}</div>`
+    : `<button type="button" role="tab" data-topic="${t.key}" aria-selected="${t.key === topic}">${esc(t.label)}<small>${counts[t.key]}</small></button>`)).join('');
+  const ready = employed.filter((d) => d.head_id && trailerOfHead(d.head_id)).length;
+  document.getElementById('summary').textContent = `ชุดพร้อมวิ่ง (คน + หัว + หาง) ${ready} ชุด · รถร่วมใช้งาน ${counts.partners} คัน`;
+}
+
+// ---------- ตารางของแต่ละหัวข้อ: หัวตาราง + แถว {id, off, cells, text} ----------
+const TABLES = {
+  drivers: () => ({
+    head: ['No.', 'ชื่อคนขับรถ', 'ทะเบียนรถ (หัว - หาง)', 'โทรศัพท์', 'สถานะ'],
+    rows: company().map((d, i) => ({
+      id: d.id, off: d.employment === 'resigned',
+      cells: [i + 1, `<b>${esc(d.name)}</b>`, pair(d) ? esc(pair(d)) : free, esc(d.phone || '–'),
+        status(d.employment === 'employed', 'เป็นพนักงาน', 'ลาออกแล้ว')],
+      text: [d.code, d.name, pair(d), d.phone],
+    })),
+  }),
+  heads: () => ({
+    head: ['ทะเบียน', 'จังหวัด', 'พขร.', 'ต่อกับหาง', 'สถานะ'],
+    rows: data.heads.map((h) => {
+      const d = driverOfHead(h.id);
+      const t = trailerOfHead(h.id);
+      return {
+        id: h.id, off: !h.active,
+        cells: [`<b>${esc(h.plate)}</b>`, esc(h.province || ''), d ? esc(d.name) : free, esc(plate(t) || '–'), status(h.active, 'ใช้งาน', 'ปิดใช้งาน')],
+        text: [h.plate, h.province, d?.name, plate(t)],
+      };
+    }),
+  }),
+  trailers: () => ({
+    head: ['ทะเบียน', 'จังหวัด', 'พขร.', 'ต่อกับหัว', 'สถานะ'],
+    rows: data.trailers.map((t) => {
+      const d = driverOfHead(t.head_id);
+      const h = headById(t.head_id);
+      return {
+        id: t.id, off: !t.active,
+        cells: [`<b>${esc(t.plate)}</b>`, esc(t.province || ''), d ? esc(d.name) : free, esc(plate(h) || '–'), status(t.active, 'ใช้งาน', 'ปิดใช้งาน')],
+        text: [t.plate, t.province, d?.name, plate(h)],
+      };
+    }),
+  }),
+  partners: () => ({
+    head: ['รหัส', 'ชื่อคนขับรถ', 'ทะเบียนรถ (หัว - หาง)', 'โทรศัพท์', 'หมายเหตุ', 'สถานะ'],
+    rows: partners().map((p) => ({
+      id: p.id, off: !p.active,
+      cells: [esc(p.code), `<b>${esc(p.name)}</b>`, esc(p.plate_text || '–'), esc(p.phone || '–'), `<span class="muted">${esc(p.note || '')}</span>`,
+        status(p.active, 'ใช้งาน', 'ปิดใช้งาน')],
+      text: [p.code, p.name, p.plate_text, p.phone, p.note],
+    })),
+  }),
+  unavail: () => {
+    const byId = Object.fromEntries(data.drivers.map((d) => [d.id, d]));
+    return {
+      head: ['คนขับ', 'ตั้งแต่', 'ถึง', 'เหตุผล', 'หมายเหตุ'],
+      rows: data.unavail.map((u) => {
+        const d = byId[u.driver_id];
+        return {
+          id: u.id,
+          cells: [`${esc(d?.code || '')} · <b>${esc(d?.name || '')}</b>`, fmtDate(u.date_from), fmtDate(u.date_to),
+            `<span class="badge warn">${esc(u.reason)}</span>`, esc(u.note || '')],
+          text: [d?.code, d?.name, u.reason, u.note],
+        };
+      }),
+    };
+  },
+};
+
+function open(k) {
+  topic = k;
+  editing = null;
+  q = '';
+  const url = new URL(location.href);
+  if (k === 'drivers') url.searchParams.delete('topic'); else url.searchParams.set('topic', k);
+  history.replaceState(null, '', url);
+  for (const b of side.querySelectorAll('[role="tab"]')) b.setAttribute('aria-selected', String(b.dataset.topic === k));
+  const t = topicOf(k);
+  panel.innerHTML = `
+    <div class="hd">
+      <div class="grow"><h2>${esc(t.title)}</h2><p class="muted">${esc(t.desc)}</p></div>
+      <input class="in" type="search" id="q" aria-label="ค้นหาในหัวข้อนี้" placeholder="ค้นหา">
+      <button class="btn primary" type="button" id="add"${editable(k) ? '' : ' hidden'}>+ ${esc(t.add)}</button>
+    </div>
+    <form id="editor" class="bd" autocomplete="off" hidden></form>
+    <div class="tbl-wrap"><table class="tbl"><thead id="head"></thead><tbody id="rows"></tbody></table></div>`;
+  render();
 }
 
 function render() {
-  const company = drivers.filter((d) => d.kind === 'company');
-  const partners = drivers.filter((d) => d.kind === 'partner');
-  const driverOfHead = (hid) => company.find((d) => d.head_id === hid);
-  const trailerOfHead = (hid) => trailers.find((t) => t.head_id === hid);
-  const headById = Object.fromEntries(heads.map((h) => [h.id, h]));
-  const plate = (x) => (x ? `${x.plate} ${x.province || ''}`.trim() : '–');
-
-  const headOpts = (cur) => heads.map((h) => {
-    const o = driverOfHead(h.id);
-    return `<option value="${h.id}"${h.id === cur ? ' selected' : ''}>${esc(plate(h))} · ${esc(o ? o.name : 'ว่าง')}</option>`;
-  }).join('');
-  const trailOpts = (cur) => trailers.map((t) => {
-    const o = t.head_id ? driverOfHead(t.head_id) : null;
-    return `<option value="${t.id}"${t.id === cur ? ' selected' : ''}>${esc(plate(t))} · ${esc(o ? o.name : 'ว่าง')}</option>`;
-  }).join('');
-
-  document.getElementById('drivers').innerHTML = company.map((d, i) => {
-    const out = d.employment === 'resigned';
-    const tr = d.head_id ? trailerOfHead(d.head_id) : null;
-    return `<tr data-id="${d.id}" class="${out ? 'off' : ''}">
-      <td>${i + 1}</td>
-      <td><span class="badge navy">รถบริษัทฯ</span></td>
-      <td><b>${esc(d.name)}</b></td>
-      <td>${esc(d.phone || '–')}</td>
-      <td><button type="button" class="btn sm" data-act="toggle"${dis} style="${out ? '' : 'background: var(--ok-bg); color: var(--ok); border-color: #A7F3D0'}">${out ? 'ลาออกแล้ว' : 'เป็นพนักงาน'}</button></td>
-      <td style="background: #F8FBFF"><select class="in" data-act="head" aria-label="หัวลากของ ${esc(d.name)}"${dis}><option value="">— ไม่ผูก —</option>${headOpts(d.head_id)}</select></td>
-      <td style="background: #F8FBFF"><select class="in" data-act="trail" aria-label="หางของ ${esc(d.name)}"${canEdit && d.head_id ? '' : ' disabled'}><option value="">— ไม่ผูก —</option>${trailOpts(tr?.id)}</select></td>
-    </tr>`;
-  }).join('');
-
-  const who = (d) => (d ? esc(d.name) : '<span class="badge warn">ว่าง</span>');
-  document.getElementById('heads').innerHTML = heads.map((h) => {
-    const d = driverOfHead(h.id);
-    return `<tr><td><b>${esc(h.plate)}</b></td><td class="muted">${esc(h.province || '')}</td><td>${who(d)}</td><td>${esc(plate(trailerOfHead(h.id)))}</td></tr>`;
-  }).join('');
-  document.getElementById('trails').innerHTML = trailers.map((t) => {
-    const d = t.head_id ? driverOfHead(t.head_id) : null;
-    return `<tr><td><b>${esc(t.plate)}</b></td><td class="muted">${esc(t.province || '')}</td><td>${who(d)}</td><td>${esc(plate(headById[t.head_id]))}</td></tr>`;
-  }).join('');
-
-  document.getElementById('partners').innerHTML = partners.map((p) => `
-    <tr data-id="${p.id}" class="${p.active ? '' : 'off'}">
-      <td>${esc(p.code)}</td>
-      <td><input class="in" data-f="name" value="${esc(p.name)}" aria-label="ชื่อ ${esc(p.code)}"${dis}></td>
-      <td><input class="in" data-f="plate_text" value="${esc(p.plate_text)}" aria-label="ทะเบียน ${esc(p.code)}"${dis}></td>
-      <td><input class="in" data-f="phone" value="${esc(p.phone)}" aria-label="โทร ${esc(p.code)}"${dis}></td>
-      <td><label class="row" style="gap: 6px"><input type="checkbox" data-f="active"${p.active ? ' checked' : ''}${dis}> ใช้งาน</label></td>
-      <td>${canEdit ? '<button class="btn sm" data-act="save-partner">บันทึก</button>' : ''}</td>
-    </tr>`).join('');
-
-  const active = company.filter((d) => d.employment === 'employed').length;
-  const complete = company.filter((d) => d.employment === 'employed' && d.head_id && trailerOfHead(d.head_id)).length;
-  const card = (label, value, sub, color) => `<div class="card" style="padding: 12px 14px; display: flex; flex-direction: column; gap: 2px">
-    <span class="muted" style="font-size: 12px">${label}</span><span style="font-size: 24px; font-weight: 700; color: ${color}">${value}</span>
-    <span class="muted" style="font-size: 12px">${sub}</span></div>`;
-  document.getElementById('summary').innerHTML = [
-    card('พขร. รถบริษัท', `${company.length} คน`, `เป็นพนักงาน ${active} · ลาออก ${company.length - active}`, '#0F172A'),
-    card('หัวลาก', `${heads.length} คัน`, `ว่าง ${heads.filter((h) => !driverOfHead(h.id)).length}`, '#1E3A8A'),
-    card('หางกึ่งพ่วง', `${trailers.length} คัน`, `ว่าง ${trailers.filter((t) => !t.head_id).length}`, '#1E3A8A'),
-    card('ชุดพร้อมวิ่ง (คน + หัว + หาง)', `${complete} ชุด`, `รถร่วม ${partners.filter((p) => p.active).length} คัน`, '#047857'),
-  ].join('');
-
-  document.getElementById('unav-driver').innerHTML = drivers.filter((d) => d.active && d.employment === 'employed')
-    .map((d) => `<option value="${d.id}">${esc(d.code)} · ${esc(d.name)}</option>`).join('');
+  const body = document.getElementById('rows');
+  if (!body) return;
+  const { head, rows } = TABLES[topic]();
+  const s = q.trim().toLowerCase();
+  const show = rows.filter((r) => !s || r.text.some((v) => String(v ?? '').toLowerCase().includes(s)));
+  const can = editable(topic);
+  const act = topic === 'unavail' ? '<button class="btn sm danger" type="button" data-act="delete">ลบ</button>'
+    : '<button class="btn sm" type="button" data-act="edit">แก้ไข</button>';
+  document.getElementById('head').innerHTML = `<tr>${head.map((h) => `<th>${h}</th>`).join('')}<th></th></tr>`;
+  body.innerHTML = show.length
+    ? show.map((r) => `<tr data-id="${r.id}" class="${r.off ? 'off' : ''}">${r.cells.map((c) => `<td>${c}</td>`).join('')}
+        <td class="act">${can ? act : ''}</td></tr>`).join('')
+    : `<tr><td colspan="${head.length + 1}" class="empty">${s ? 'ไม่พบรายการที่ค้นหา' : 'ยังไม่มีรายการ'}</td></tr>`;
 }
 
-async function act(fn, okMsg = 'บันทึกแล้ว') {
-  try {
-    await fn();
-    toast(okMsg, 'ok');
-  } catch (e) {
-    toastError(e);
+// ---------- ฟอร์มเพิ่ม / แก้ไข ----------
+const field = (id, label, input) => `<div class="field"><label for="${id}">${label}</label>${input}</div>`;
+const text = (id, name, label, value, extra = '') => field(id, label, `<input id="${id}" name="${name}" value="${esc(value ?? '')}"${extra}>`);
+const activeBox = (row) => (row.id ? `<div class="field"><label class="row" style="gap: 6px; height: 36px"><input type="checkbox" name="active"${row.active ? ' checked' : ''}> ใช้งาน</label></div>` : '');
+const option = (v, label, sel) => `<option value="${v}"${v === sel ? ' selected' : ''}>${esc(label)}</option>`;
+
+function headOptions(cur, me) {
+  return option('', '— ไม่ผูก —', cur || '') + data.heads.filter((h) => h.active || h.id === cur).map((h) => {
+    const o = driverOfHead(h.id);
+    return option(h.id, `${plate(h)} · ${o ? (o.id === me ? 'ผูกอยู่' : o.name) : 'ว่าง'}`, cur);
+  }).join('');
+}
+function trailerOptions(cur, headId) {
+  return option('', '— ไม่ผูก —', cur || '') + data.trailers.filter((t) => t.active || t.id === cur).map((t) => {
+    const o = t.head_id ? driverOfHead(t.head_id) : null;
+    const who = t.head_id === headId ? 'ผูกอยู่' : o ? o.name : t.head_id ? `ต่อกับ ${headById(t.head_id)?.plate}` : 'ว่าง';
+    return option(t.id, `${plate(t)} · ${who}`, cur);
+  }).join('');
+}
+
+const FORMS = {
+  drivers: (r) => text('f-name', 'name', 'ชื่อคนขับรถ', r.name, ' required')
+    + text('f-phone', 'phone', 'โทรศัพท์', r.phone)
+    + field('f-emp', 'สถานะ', `<select id="f-emp" name="employment">${option('employed', 'เป็นพนักงาน', r.employment || 'employed')}${option('resigned', 'ลาออกแล้ว', r.employment)}</select>`)
+    + field('f-head', 'หัวลาก', `<select id="f-head" name="head_id">${headOptions(r.head_id, r.id)}</select>`)
+    + field('f-trail', 'หางกึ่งพ่วง', `<select id="f-trail" name="trailer_id"${r.head_id ? '' : ' disabled'}>${trailerOptions(trailerOfHead(r.head_id)?.id, r.head_id)}</select>`)
+    + '<p class="hint muted">ลาออกแล้ว = ปลดหัวลากให้คนอื่นใช้ต่อ · หางผูกกับหัวลาก ถ้าสลับหัว หางจะตามหัวไปด้วย</p>',
+  heads: (r) => text('f-plate', 'plate', 'ทะเบียน', r.plate, ' required') + text('f-prov', 'province', 'จังหวัด', r.province) + activeBox(r),
+  trailers: (r) => text('f-plate', 'plate', 'ทะเบียน', r.plate, ' required') + text('f-prov', 'province', 'จังหวัด', r.province) + activeBox(r),
+  partners: (r) => text('f-name', 'name', 'ชื่อคนขับรถ', r.name, ' required')
+    + text('f-plate', 'plate_text', 'ทะเบียนรถ (หัว - หาง)', r.plate_text, ' placeholder="70-0000 กรุงเทพฯ - 70-0001"')
+    + text('f-phone', 'phone', 'โทรศัพท์', r.phone) + text('f-note', 'note', 'หมายเหตุ', r.note) + activeBox(r),
+  unavail: () => field('f-drv', 'คนขับ', `<select id="f-drv" name="driver_id" required>${data.drivers.filter((d) => d.active && d.employment === 'employed')
+    .map((d) => option(d.id, `${d.code} · ${d.name}`)).join('')}</select>`)
+    + field('f-from', 'ตั้งแต่', `<input id="f-from" name="date_from" type="date" required value="${todayBkk()}">`)
+    + field('f-to', 'ถึง', `<input id="f-to" name="date_to" type="date" required value="${todayBkk()}">`)
+    + field('f-reason', 'เหตุผล', '<select id="f-reason" name="reason"><option>ลา</option><option>ซ่อมรถ</option><option>อื่นๆ</option></select>')
+    + text('f-note', 'note', 'หมายเหตุ', ''),
+};
+
+function showEditor(row) {
+  editing = row;
+  const f = document.getElementById('editor');
+  f.innerHTML = `<div class="form-grid">${FORMS[topic](row)}<div class="actions"><button class="btn primary" type="submit">บันทึก</button>
+    <button class="btn" type="button" id="cancel">ยกเลิก</button></div></div>`;
+  f.hidden = false;
+  f.querySelector('input, select')?.focus();
+}
+
+function closeEditor() {
+  editing = null;
+  const f = document.getElementById('editor');
+  f.hidden = true;
+  f.innerHTML = '';
+}
+
+const val = (f, n) => f[n].value.trim() || null;
+const nextCode = (prefix) => {
+  const nums = data.drivers.filter((d) => new RegExp(`^${prefix}\\d+$`).test(d.code)).map((d) => Number(d.code.slice(1)));
+  return `${prefix}${String((nums.length ? Math.max(...nums) : 0) + 1).padStart(2, '0')}`;
+};
+const check = (r) => {
+  if (r.error) throw /duplicate/i.test(r.error.message) ? new Error('มีทะเบียนนี้อยู่แล้ว') : r.error;
+  return r;
+};
+
+async function saveDriver(f, row) {
+  const resign = f.employment.value === 'resigned';
+  const headId = resign ? null : f.head_id.value || null;
+  const rec = { name: val(f, 'name'), phone: val(f, 'phone'), employment: f.employment.value };
+  let id = row.id;
+  if (id) check(await sb.from('drivers').update(rec).eq('id', id));
+  else id = check(await sb.from('drivers').insert({ ...rec, code: nextCode('C'), kind: 'company' }).select('id').single()).data.id;
+  if (headId !== (row.head_id || null)) await rpc('fleet_set_head', { p_driver: id, p_head: headId });
+  if (headId && !f.trailer_id.disabled) {
+    const want = f.trailer_id.value || null;
+    if (want !== (trailerOfHead(headId)?.id || null)) await rpc('fleet_set_trailer', { p_head: headId, p_trailer: want });
   }
+}
+
+async function save(f) {
+  if (!f.reportValidity()) return;
+  const row = editing;
+  const isNew = !row.id;
+  const upsert = async (table, rec) => check(isNew ? await sb.from(table).insert(rec) : await sb.from(table).update(rec).eq('id', row.id));
+  if (topic === 'drivers') await saveDriver(f, row);
+  else if (topic === 'heads' || topic === 'trailers') {
+    await upsert(topic, { plate: val(f, 'plate'), province: val(f, 'province'), ...(isNew ? {} : { active: f.active.checked }) });
+  } else if (topic === 'partners') {
+    const rec = { name: val(f, 'name'), plate_text: val(f, 'plate_text'), phone: val(f, 'phone'), note: val(f, 'note') };
+    await upsert('drivers', isNew ? { ...rec, code: nextCode('P'), kind: 'partner' } : { ...rec, active: f.active.checked });
+  } else {
+    if (f.date_to.value < f.date_from.value) throw new Error('วันสิ้นสุดต้องไม่ก่อนวันเริ่ม');
+    await upsert('driver_unavailability', {
+      driver_id: f.driver_id.value, date_from: f.date_from.value, date_to: f.date_to.value, reason: f.reason.value, note: val(f, 'note'),
+    });
+  }
+  toast(isNew ? 'เพิ่มแล้ว' : 'บันทึกแล้ว', 'ok');
+  closeEditor();
   await load();
 }
 
-document.getElementById('drivers').addEventListener('click', (e) => {
-  const b = e.target.closest('button[data-act="toggle"]');
-  if (!b || !canEdit) return;
-  const d = drivers.find((x) => x.id === b.closest('tr').dataset.id);
-  const resign = d.employment === 'employed';
-  act(async () => {
-    // ลาออก = ปลดหัวลากออกให้คนอื่นใช้ต่อ
-    if (resign && d.head_id) await rpc('fleet_set_head', { p_driver: d.id, p_head: null });
-    const { error } = await sb.from('drivers').update({ employment: resign ? 'resigned' : 'employed' }).eq('id', d.id);
-    if (error) throw error;
-  });
+// ---------- เหตุการณ์ ----------
+side.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-topic]');
+  if (b && b.dataset.topic !== topic) open(b.dataset.topic);
 });
-
-document.getElementById('drivers').addEventListener('change', (e) => {
-  const s = e.target.closest('select[data-act]');
-  if (!s || !canEdit) return;
-  const d = drivers.find((x) => x.id === s.closest('tr').dataset.id);
-  const v = s.value || null;
-  if (s.dataset.act === 'head') act(() => rpc('fleet_set_head', { p_driver: d.id, p_head: v }));
-  else act(() => rpc('fleet_set_trailer', { p_head: d.head_id, p_trailer: v }));
+panel.addEventListener('input', (e) => { if (e.target.id === 'q') { q = e.target.value; render(); } });
+panel.addEventListener('change', (e) => {
+  const f = e.target.form;
+  if (!f || f.id !== 'editor') return;
+  if (e.target.name === 'head_id' || e.target.name === 'employment') {
+    // หางเลือกได้เมื่อผูกหัวลากแล้ว · รายการหางตั้งต้นตามหัวที่เลือก
+    const headId = f.employment.value === 'resigned' ? '' : f.head_id.value;
+    f.trailer_id.disabled = !headId;
+    f.trailer_id.innerHTML = trailerOptions(trailerOfHead(headId)?.id, headId);
+  }
+  if (e.target.name === 'date_from' && f.date_to.value < f.date_from.value) f.date_to.value = f.date_from.value;
 });
-
-document.getElementById('partners').addEventListener('click', (e) => {
-  const b = e.target.closest('button[data-act="save-partner"]');
+panel.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = e.target.querySelector('[type="submit"]');
+  btn.disabled = true;
+  try { await save(e.target); } catch (err) { toastError(err); btn.disabled = false; }
+});
+panel.addEventListener('click', async (e) => {
+  if (e.target.id === 'add') return showEditor({});
+  if (e.target.id === 'cancel') return closeEditor();
+  const b = e.target.closest('button[data-act]');
   if (!b) return;
-  const tr = b.closest('tr');
-  const v = (f) => tr.querySelector(`[data-f="${f}"]`);
-  act(async () => {
-    const { error } = await sb.from('drivers').update({
-      name: v('name').value.trim(), plate_text: v('plate_text').value.trim() || null, phone: v('phone').value.trim() || null,
-      active: v('active').checked,
-    }).eq('id', tr.dataset.id);
-    if (error) throw error;
-  });
-});
-
-document.getElementById('partner-form').addEventListener('submit', (e) => {
-  e.preventDefault();
-  const f = e.currentTarget;
-  if (!f.reportValidity()) return;
-  const nums = drivers.filter((d) => /^P\d+$/.test(d.code)).map((d) => Number(d.code.slice(1)));
-  const code = `P${String((nums.length ? Math.max(...nums) : 0) + 1).padStart(2, '0')}`;
-  act(async () => {
-    const { error } = await sb.from('drivers').insert({
-      code, kind: 'partner', name: f.name.value.trim(), plate_text: f.plate_text.value.trim() || null, phone: f.phone.value.trim() || null,
-    });
-    if (error) throw error;
-    f.reset();
-  }, `เพิ่มรถร่วม ${code} แล้ว`);
-});
-
-// ---------- วันไม่ว่าง ----------
-async function loadUnavail() {
-  const { data, error } = await sb.from('driver_unavailability').select('*').gte('date_to', todayBkk()).order('date_from');
+  const id = b.closest('tr').dataset.id;
+  if (b.dataset.act === 'edit') {
+    const list = topic === 'heads' ? data.heads : topic === 'trailers' ? data.trailers : data.drivers;
+    return showEditor(list.find((x) => x.id === id));
+  }
+  if (!(await confirmDialog('ลบวันไม่ว่างนี้?'))) return;
+  const { error } = await sb.from('driver_unavailability').delete().eq('id', id);
   if (error) return toastError(error);
-  const byId = Object.fromEntries(drivers.map((d) => [d.id, d]));
-  document.getElementById('unavail').innerHTML = data.length ? data.map((u) => `
-    <tr data-id="${u.id}">
-      <td>${esc(byId[u.driver_id]?.code || '')} · <b>${esc(byId[u.driver_id]?.name || '')}</b></td>
-      <td>${fmtDate(u.date_from)}</td><td>${fmtDate(u.date_to)}</td>
-      <td><span class="badge warn">${esc(u.reason)}</span></td><td>${esc(u.note || '')}</td>
-      <td>${canUnavail ? '<button class="btn sm danger" data-act="del">ลบ</button>' : ''}</td>
-    </tr>`).join('') : '<tr><td colspan="6" class="muted">ไม่มีวันไม่ว่างที่กำลังจะถึง</td></tr>';
-}
-
-const uf = document.getElementById('unavail-form');
-uf.date_from.value = todayBkk();
-uf.date_to.value = todayBkk();
-uf.date_from.addEventListener('change', () => { if (uf.date_to.value < uf.date_from.value) uf.date_to.value = uf.date_from.value; });
-uf.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  if (!uf.reportValidity()) return;
-  if (uf.date_to.value < uf.date_from.value) return toastError(new Error('วันสิ้นสุดต้องไม่ก่อนวันเริ่ม'));
-  const { error } = await sb.from('driver_unavailability').insert({
-    driver_id: uf.driver_id.value, date_from: uf.date_from.value, date_to: uf.date_to.value,
-    reason: uf.reason.value, note: uf.note.value.trim() || null,
-  });
-  if (error) return toastError(error);
-  uf.note.value = '';
-  toast('บันทึกวันไม่ว่างแล้ว', 'ok');
-  loadUnavail();
+  toast('ลบแล้ว', 'ok');
+  await load();
 });
 
-document.getElementById('unavail').addEventListener('click', async (e) => {
-  const b = e.target.closest('button[data-act="del"]');
-  if (!b || !(await confirmDialog('ลบวันไม่ว่างนี้?'))) return;
-  const { error } = await sb.from('driver_unavailability').delete().eq('id', b.closest('tr').dataset.id);
-  if (error) return toastError(error);
-  loadUnavail();
-});
-
+// โหลดข้อมูลก่อนเปิดหัวข้อ ฟอร์มจะได้มีรายชื่อคนขับ / ทะเบียนครบ
 await load();
+open(topic);
