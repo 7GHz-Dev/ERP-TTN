@@ -58,7 +58,7 @@ export const passwordOf = (username) => users.get(username)?.password;
 
 export const idOf = (username) => users.get(username)?.id;
 
-// ลบข้อมูลที่ผู้ใช้ t_* สร้าง + แถว KOLA ทดสอบ (source_ref TEST-) + ผู้ใช้ t_*
+// ลบข้อมูลที่ผู้ใช้ t_* สร้าง + แถว KOLA ทดสอบ (source_ref TEST-) + รอบการส่งทดสอบ (id TEST-) + ผู้ใช้ t_*
 // $1 = uuid[] ของผู้ใช้ทดสอบ · ตารางที่ยังไม่มีถูกข้าม · ลำดับสำคัญเพราะมี foreign key
 const CLEANUP = [
   `delete from public.readiness_items where round_id in (select id from public.readiness_rounds where sent_by = any($1))`,
@@ -70,6 +70,7 @@ const CLEANUP = [
   `delete from public.plan_days d where not exists (select 1 from public.jobs j where j.effective_date = d.plan_date
      and not (coalesce(j.created_by = any($1), false) or coalesce(j.source_ref, '') like 'TEST-%'))`,
   `delete from public.jobs where created_by = any($1) or source_ref like 'TEST-%'`,
+  `delete from public.kola_plan_rounds where id like 'TEST-%'`,
   `delete from public.revenue_profiles where created_by = any($1)`,
   `delete from public.driver_unavailability where created_by = any($1)`,
   `delete from public.lookups where label like 'TEST %'`,

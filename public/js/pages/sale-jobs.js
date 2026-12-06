@@ -14,6 +14,22 @@ const FILTERS = [
   ['kola', 'จาก KOLA', (j) => j.source === 'KOLA'],
 ];
 const BADGE = { wait_info: 'warn', draft: 'info', checked: 'ok', sent: 'navy', cancelled: 'err' };
+// รอบการส่งแพลนจาก ERP KOLA ที่รอรับทราบ (kola_plan_rounds · supabase/migrations/2026120715_kola_rounds.sql)
+const ROUND_ACTION = { add: ['เพิ่ม', 'ok'], edit: ['แก้', 'info'], move: ['ย้ายวัน', 'warn'], remove: ['ลด', 'err'] };
+const ROUND_FIELD = { bl: 'เลข BL', containers: 'ตู้', eta: 'ETA', port: 'ท่า', customer: 'ชิปเปอร์', vessel: 'สายเรือ', vesselName: 'เรือ', sheetCustomer: 'PIC', weightKg: 'น้ำหนัก' };
+const dm = (iso) => (/^\d{4}-\d{2}-\d{2}/.test(iso || '') ? `${Number(iso.slice(8, 10))}/${Number(iso.slice(5, 7))}` : '–');
+const roundWhen = (iso) => new Date(iso).toLocaleString('th-TH-u-ca-gregory', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' });
+function roundOpText(op) {
+  const out = [op.action === 'move' ? `จาก ${dm(op.fromDate)} → ${dm(op.transportDate)}` : `${op.action === 'remove' ? 'เดิมลาก' : 'ลาก'} ${dm(op.transportDate)}`];
+  if (op.action !== 'remove') out.push(`${(op.rows || []).length} ตู้`);
+  if (op.prevBl) out.push(`เลข BL เดิม ${op.prevBl}`);
+  for (const [k, v] of Object.entries(op.fields || {})) {
+    if (!ROUND_FIELD[k] || k === 'bl') continue;
+    out.push(k === 'containers' ? `ตู้ ${v[0] ? v[0].split(', ').length : 0} → ${v[1] ? v[1].split(', ').length : 0}`
+      : k === 'eta' ? `ETA ${dm(v[0])} → ${dm(v[1])}` : `${ROUND_FIELD[k]} ${v[0] || '–'} → ${v[1] || '–'}`);
+  }
+  return out.join(' · ');
+}
 const kg = (n) => (n == null ? '–' : Number(n).toLocaleString('en-US'));
 
 export async function mount(root, ctx) {
@@ -22,6 +38,7 @@ export async function mount(root, ctx) {
   const lk = ctx.lookups;
   let jobs = [];
   let filter = 'all';
+  let rounds = [];   // รอบจาก ERP KOLA ที่รอรับทราบ (เฉพาะฝั่ง Sale KOLA)
 
   root.innerHTML = `
     <div class="page-head" style="margin-bottom: 16px">
@@ -31,6 +48,7 @@ export async function mount(root, ctx) {
         <button class="btn primary" type="button" id="open" aria-haspopup="dialog">+ เปิดงานใหม่</button>
       </div>
     </div>
+    <section class="card" id="kola-rounds" style="margin-bottom: 16px" hidden></section>
     <section class="card">
       <div class="hd"><h2 class="grow">ข้อมูลงาน</h2><div class="filters" role="group" aria-label="กรอง" id="filters"></div></div>
       <div class="tbl-wrap">
@@ -49,6 +67,53 @@ export async function mount(root, ctx) {
     if (error) return toastError(error);
     jobs = data;
     render();
+    await loadRounds();
+  }
+
+  // ---------- แพลนจาก ERP KOLA รอรับทราบ ----------
+  // KOLA เป็นหลัก: การเพิ่ม / แก้ / ย้ายวัน / ลดแพลนมาเป็นรอบ งานในหน้านี้ยังไม่เปลี่ยนจนกว่าจะกดรับทราบ
+  async function loadRounds() {
+    if (ctx.desk !== 'kola') return;
+    const { data, error } = await sb.from('kola_plan_rounds').select('id, sent_at, sent_by, ops').eq('status', 'pending').order('sent_at');
+    if (error) return;   // ยังไม่ได้รัน migration kola_rounds — ไม่แสดงแถบ
+    rounds = data;
+    renderRounds();
+  }
+
+  function renderRounds(done = null) {
+    const box = root.querySelector('#kola-rounds');
+    const total = rounds.reduce((n, r) => n + (r.ops || []).length, 0);
+    box.hidden = !rounds.length && !done;
+    box.innerHTML = `${done ? `<div class="bd"><div class="banner ok"><b>รับทราบแล้ว ${done.length} รอบ — ปรับงานตาม ERP KOLA แล้ว</b>
+        <ul style="margin: 6px 0 0; padding-left: 18px">${done.map((d) => `<li>${esc(d.summary)}</li>`).join('')}</ul></div></div>` : ''}
+      ${rounds.length ? `<div class="hd"><h2 class="grow">แพลนจาก ERP KOLA รอรับทราบ · ${rounds.length} รอบ · ${total} รายการ</h2>
+        <button class="btn primary" type="button" id="round-ack" ${canEdit ? '' : 'hidden'}>รับทราบและปรับแพลน</button></div>
+      <div class="bd">
+        <div class="banner warn" style="margin-bottom: 10px">งานในหน้านี้ยังไม่เปลี่ยนจนกว่าจะกดรับทราบ — กดแล้วระบบปรับงานจาก KOLA ตามทุกรอบด้านล่าง (เรียงตามเวลาที่ KOLA ส่ง):
+          เพิ่ม / แก้ / ย้ายวันตามที่ KOLA ส่ง · BL หรือตู้ที่ KOLA ลดออก = ยกเลิกงาน (งานที่ส่งบัญชีแล้วไม่ยกเลิก)</div>
+        ${rounds.map((r) => `<div style="margin-top: 10px"><b>${esc(roundWhen(r.sent_at))}</b> <span class="muted">· ส่งโดย ${esc(r.sent_by || 'KOLA')} · ${(r.ops || []).length} รายการ</span>
+          <ul style="margin: 4px 0 0; padding-left: 0; list-style: none">${(r.ops || []).map((op) => `<li style="margin: 4px 0">
+            <span class="badge ${(ROUND_ACTION[op.action] || [])[1] || ''}">${esc((ROUND_ACTION[op.action] || [op.action])[0])}</span>
+            ${op.test ? '<span class="badge err">ทดสอบ</span>' : ''} <b>${esc(op.bl)}</b>${op.customer ? ` · ${esc(op.customer)}` : ''}
+            <span class="muted">· ${esc(roundOpText(op))}</span></li>`).join('')}</ul></div>`).join('')}
+      </div>` : ''}`;
+    box.querySelector('#round-ack')?.addEventListener('click', ackRounds);
+  }
+
+  async function ackRounds(e) {
+    const total = rounds.reduce((n, r) => n + (r.ops || []).length, 0);
+    if (!(await confirmDialog(`รับทราบแพลนจาก ERP KOLA ${rounds.length} รอบ (${total} รายการ) แล้วปรับงานตามนี้?`))) return;
+    e.target.disabled = true;
+    try {
+      const res = await rpc('kola_round_ack', { p_ids: rounds.map((r) => r.id) });   // เฉพาะรอบที่เห็นบนหน้าจอ
+      toast(`รับทราบแล้ว ${(res?.done || []).length} รอบ`, 'ok');
+      rounds = [];
+      const { data, error } = await sb.from('jobs').select('*').eq('desk', ctx.desk).order('created_at', { ascending: false }).limit(1000);
+      if (!error) { jobs = data; render(); }
+      await loadRounds();
+      renderRounds(res?.done || []);
+      ctx.refreshCounts();
+    } catch (err) { e.target.disabled = false; toastError(err); }
   }
 
   function render() {

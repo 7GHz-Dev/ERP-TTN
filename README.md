@@ -53,7 +53,7 @@ npm run db:apply -- supabase/migrations/*.sql supabase/seed.sql   # รันต
 npm run create-user -- --username admin --role admin --name "ผู้ดูแลระบบ"   # ถามรหัสผ่านแบบซ่อน
 ```
 
-ลำดับ migration: `core` → `jobs` → `kola` → `fleet` → `revenue` → `invoices` → `plan` → `storage` → `fleet_bind` → `desks` → `fleet_sync` → `partner_payees` → `kola_defaults` → `kola_pic_weight` (แต่ละไฟล์รันใน transaction)
+ลำดับ migration: `core` → `jobs` → `kola` → `fleet` → `revenue` → `invoices` → `plan` → `storage` → `fleet_bind` → `desks` → `fleet_sync` → `partner_payees` → `kola_defaults` → `kola_pic_weight` → `kola_rounds` (แต่ละไฟล์รันใน transaction)
 ใน Supabase: **Authentication → ปิด "Allow new users to sign up"** ผู้ใช้อื่นสร้างจากหน้า ตั้งค่า (ล็อกอินด้วยชื่อผู้ใช้ ระบบแปลงเป็น `<username>@users.ttn.internal`)
 
 ข้อมูลตั้งต้นใน [`supabase/seed.sql`](supabase/seed.sql): Service Type 8 แบบ, ลูกค้า/สถานที่ (MSFZ = แม่สอดฟรีโซน), รถบริษัท C01–C10, รถร่วม P01–P14 · รันซ้ำได้ (upsert)
@@ -80,6 +80,21 @@ ERP KOLA เรียก RPC `kola_receive_plan(p_key text, p_rows jsonb)` ด�
 - งานจาก KOLA ใช้ค่าเดียวกันเสมอ: Service Type `Import Cons` · Description `Used car` · Customer Name `KOLA SHIPPING` · Origin `LCH` (ท่าเรือแหลมฉบัง) — ส่งซ้ำเติมเฉพาะช่องที่ว่าง ไม่ทับค่าที่ Sale แก้เอง · งานที่ครบทุกช่องเป็น Draft ทันที (ค่าทั้ง 4 ต้องมีอยู่ในตั้งค่า ถ้าเปลี่ยนชื่อในตั้งค่าต้องแก้ในฟังก์ชันด้วย)
 - คอลัมน์ในชีต Transport Request ของ KOLA: `pic` (คอลัมน์ CUSTOMER) → Person in Charge (PIC) · `weight_doc_kg` (คอลัมน์ WEIGHT = น้ำหนักรวมของ BL ใส่ซ้ำทุกตู้) → Cargo Weight (KG) ใช้น้ำหนักรวมไปก่อนที่หน้า Sale น้ำหนักจริงรายตู้แก้ที่ฝั่ง Fleet ภายหลัง · สองช่องนี้อัปเดตตาม KOLA เมื่อส่งซ้ำพร้อมค่าใหม่
 - ชื่อลูกค้าที่ KOLA ส่งมา (ถ้าไม่ใช่ KOLA SHIPPING) และปลายทางที่ไม่ตรงกับรายการในตั้งค่า เก็บข้อความเดิมไว้ให้ Sale ดูประกอบ
+
+
+### รอบการส่งจาก KOLA ที่รอรับทราบ
+
+ตั้งแต่ 7 ธ.ค. 69 ERP KOLA เป็นหลักของแพลนลากตู้: KOLA กดส่ง 1 ครั้ง = 1 รอบ (เพิ่ม · แก้ · ย้ายวัน · ลด) ส่งมา "รอ" ที่ตาราง `kola_plan_rounds` — งานยังไม่เปลี่ยนจนกว่า **Sale KOLA / admin กด "รับทราบและปรับแพลน"** ที่หน้า Sale KOLA (แถบ "แพลนจาก ERP KOLA รอรับทราบ") ([`2026120715_kola_rounds.sql`](supabase/migrations/2026120715_kola_rounds.sql))
+
+- `kola_receive_round(p_key, p_round)` — KOLA ส่งรอบ `{ id, sent_at, sent_by, ops[] }` · ส่งซ้ำ id เดิมได้ · ตรวจรูปแบบทุกแถวตั้งแต่ตอนรับ · คืน `{ status: pending | acked }`
+- `kola_round_status(p_key, p_ids)` — KOLA ถามว่ารอบไหนรับทราบแล้ว (ใคร · เมื่อไร · สรุปสิ่งที่ปรับ)
+- `kola_round_ack(p_ids)` — ผู้ใช้ที่ล็อกอิน (sale_kola / admin) รับทราบรอบที่เห็นบนหน้าจอ ทำตามลำดับเวลาที่ KOLA ส่ง ใน transaction เดียว:
+  - เพิ่ม / แก้ / ย้ายวัน = ตู้ละแถวด้วยกติกาเดียวกับ `kola_receive_plan` (`kola_apply_rows` ใช้ร่วมกัน) · ตู้ของ BL นั้นที่ KOLA ไม่ได้ส่งมาแล้ว = ยกเลิกงาน
+  - ลด = ยกเลิกงานจาก KOLA ทุกตู้ของ BL · งานที่ส่งบัญชีแล้วไม่ยกเลิก (รายงานกลับใน summary)
+  - งานที่รอบของ KOLA เคยยกเลิก (`jobs.kola_cancelled_round`) แล้ว KOLA ส่งกลับมา = เปิดงานกลับ · งานที่ Sale ยกเลิกเองไม่เปิดกลับ (ขึ้นคำเตือนตามเดิม)
+  - ตู้เดิมที่รหัสอ้างอิงเปลี่ยน (แก้เลข BL / งานในชีตกลายเป็นงาน KOLA) ใช้งานเดิม ไม่เปิดงานซ้ำ
+- รอบของงานทดสอบ (`test: true` · `KTEST-`) ไม่แตะงานจากการสั่งลากจริง และกลับกัน
+- `kola_receive_plan` (ส่งตรง มีผลทันที) ยังใช้ได้เหมือนเดิม
 
 ## ไฟล์และการสำรองข้อมูล
 
