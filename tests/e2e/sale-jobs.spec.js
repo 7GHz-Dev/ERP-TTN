@@ -63,7 +63,11 @@ test('a KOLA container shows the badge; a cancelled job leaves the Draft filter'
   const r = await fetch(`${anonUrl}/rest/v1/rpc/kola_receive_plan`, {
     method: 'POST',
     headers: { apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, 'content-type': 'application/json' },
-    body: JSON.stringify({ p_key: key, p_rows: [{ source_ref: `TEST-${tag}`, source_job_no: 'KJ-1', container_no: `KOLU${N}9`, plan_date: '2026-12-21', bl_no: `${BL}K`, customer: 'Unknown' }] }),
+    body: JSON.stringify({ p_key: key, p_rows: [
+      { source_ref: `TEST-${tag}`, source_job_no: 'KJ-1', container_no: `KOLU${N}9`, plan_date: '2026-12-21', bl_no: `${BL}K`, customer: 'Unknown' },
+      // แถวจากเมนู "ทดสอบส่งแพลน → ERP TTN" ของ KOLA (test: true)
+      { source_ref: `TEST-${tag}-T`, source_job_no: 'KJ-2', container_no: `KOLU${N}8`, plan_date: '2026-12-21', bl_no: `${BL}K`, customer: 'Unknown', test: true },
+    ] }),
   });
   expect(r.status).toBe(200);
   void admin;
@@ -73,6 +77,9 @@ test('a KOLA container shows the badge; a cancelled job leaves the Draft filter'
   await page.goto('/sale');
   await page.getByRole('button', { name: /^จาก KOLA/ }).click();
   await expect(page.locator('tr[data-job]', { hasText: `KOLU${N}9` })).toContainText('จาก KOLA');
+  // งานที่ KOLA ส่งมาทดสอบติดป้าย "ทดสอบ" · งานจริงไม่ติด
+  await expect(page.locator('tr[data-job]', { hasText: `KOLU${N}8` }).locator('.badge', { hasText: 'ทดสอบ' })).toBeVisible();
+  await expect(page.locator('tr[data-job]', { hasText: `KOLU${N}9` }).locator('.badge', { hasText: 'ทดสอบ' })).toHaveCount(0);
   await logout(page);
 
   await loginAs(page, 'sale');

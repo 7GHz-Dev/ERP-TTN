@@ -87,7 +87,7 @@ export async function mount(root, ctx) {
     const place = (code) => esc(code || '–');
     return `<tr data-job="${j.id}">
       <td><div class="jobno">${esc(j.job_no)} <span class="badge ${BADGE[j.status]}">${STATUS_LABEL[j.status]}</span>
-        ${j.source === 'KOLA' ? '<span class="badge warn">จาก KOLA</span>' : ''}</div>
+        ${j.source === 'KOLA' ? '<span class="badge warn">จาก KOLA</span>' : ''}${j.source_data?.test ? ' <span class="badge err" title="KOLA ส่งมาจากเมนูทดสอบส่งแพลน ไม่ใช่การสั่งลากจริง">ทดสอบ</span>' : ''}</div>
         <div class="box">${esc(j.container_no || (j.kind === 'SV' ? 'งานบริการ' : '(ยังไม่มีเลขตู้)'))}</div>
         ${j.status === 'wait_info' && miss.length ? `<div class="box" style="color: var(--warn)">ขาด: ${esc(miss.join(', '))}</div>` : ''}</td>
       <td>${esc(j.description || '–')}</td><td>${esc(j.pic || '–')}</td><td>${fmtDate(j.eta) || '–'}</td><td>${fmtDate(j.effective_date) || '–'}</td>
@@ -140,7 +140,7 @@ export async function mount(root, ctx) {
           <button class="btn sm" type="button" data-close aria-label="ปิด">✕</button>
         </header>
         <div class="body">
-          ${job?.source === 'KOLA' ? `<div class="banner warn" style="margin-bottom: 12px">งานจาก KOLA · เลขงาน KOLA ${esc(job.source_job_no || '')}
+          ${job?.source === 'KOLA' ? `<div class="banner warn" style="margin-bottom: 12px">${raw.test ? '<b>งานทดสอบ</b> (KOLA ส่งจากเมนูทดสอบส่งแพลน ไม่ใช่การสั่งลากจริง) · ' : ''}งานจาก KOLA · เลขงาน KOLA ${esc(job.source_job_no || '')}
             ${raw.customer_raw ? ` · ลูกค้าในข้อมูล KOLA: <b>${esc(raw.customer_raw)}</b>` : ''}${raw.destination_raw ? ` · ปลายทางใน KOLA: <b>${esc(raw.destination_raw)}</b>` : ''}
             ${raw.job_type ? ` · ประเภทงาน: <b>${esc(raw.job_type)}</b>` : ''}</div>` : ''}
           <form class="g2" id="job-form" autocomplete="off" onsubmit="return false">
