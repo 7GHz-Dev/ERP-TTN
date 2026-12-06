@@ -22,7 +22,7 @@ describe('kola_receive_plan', () => {
   });
   afterAll(cleanup);
 
-  it('inserts new containers as TR jobs waiting for info', async () => {
+  it('inserts new containers as TR jobs with the fixed KOLA values', async () => {
     const r = await call([row(1), row(2, { customer: 'Unknown Co', destination: 'Nowhere' })]);
     expect(r.error).toBeNull();
     expect(r.data).toEqual({ inserted: 2, updated: 0, locked: 0 });
@@ -30,10 +30,14 @@ describe('kola_receive_plan', () => {
     expect(jobs).toHaveLength(2);
     const [a, b] = jobs;
     expect(a.job_no).toMatch(/^TR\d{8}$/);
-    expect(a.status).toBe('wait_info');
+    // งานจาก KOLA ใช้ค่าเดียวกันเสมอ: Import Cons / Used car / KOLA SHIPPING / LCH
+    expect(a).toMatchObject({ service_type: 'Import Cons', description: 'Used car', customer: 'KOLA SHIPPING', origin: 'LCH' });
+    expect(b).toMatchObject({ service_type: 'Import Cons', description: 'Used car', customer: 'KOLA SHIPPING', origin: 'LCH' });
+    expect(a.status).toBe('draft'); // ครบทุกช่องที่ต้องมีแล้ว
+    expect(b.status).toBe('wait_info'); // ยังขาดปลายทาง
     expect(a.kind).toBe('TR');
-    expect(a.customer).toBe('KOLA SHIPPING');
     expect(a.destination).toBe('MSFZ');
+    expect(a.source_data.customer_raw).toBeUndefined();
     expect(a.bl_no).toBe('TESTBL1');
     expect(a.container_no).toBe('TEST0000001');
     expect(Number(a.cargo_weight_kg)).toBe(12500);
@@ -42,7 +46,6 @@ describe('kola_receive_plan', () => {
     expect(a.shipping_line).toBe('ONE');
     expect(a.source_job_no).toBe('KJ-1');
     expect(a.d).toBe('2026-12-20');
-    expect(b.customer).toBeNull();
     expect(b.destination).toBeNull();
     expect(b.source_data.customer_raw).toBe('Unknown Co');
     expect(b.source_data.destination_raw).toBe('Nowhere');
@@ -52,6 +55,25 @@ describe('kola_receive_plan', () => {
   it('same payload again updates', async () => {
     const r = await call([row(1), row(2, { customer: 'Unknown Co', destination: 'Nowhere' })]);
     expect(r.data).toEqual({ inserted: 0, updated: 2, locked: 0 });
+  });
+
+  it('a resend fills the fixed values that are empty, keeps what Sale changed, and moves a complete job to Draft', async () => {
+    const ref = `TEST-${tag}-5`;
+    await call([row(5, { customer: '', destination: 'Nowhere' })]);
+    const [j] = await sql(`select id, status, customer from public.jobs where source_ref = $1`, [ref]);
+    expect(j).toMatchObject({ status: 'wait_info', customer: 'KOLA SHIPPING' });
+    // Sale เปลี่ยน Service Type เอง · ลบ Origin · เติมปลายทาง
+    await sql(`update public.jobs set service_type = 'Import Reefer', origin = null, destination = 'MSFZ' where id = $1`, [j.id]);
+    expect((await call([row(5, { customer: '', destination: 'Nowhere' })])).data).toEqual({ inserted: 0, updated: 1, locked: 0 });
+    const [k] = await sql(`select status, service_type, description, customer, origin, destination from public.jobs where id = $1`, [j.id]);
+    expect(k).toEqual({ status: 'draft', service_type: 'Import Reefer', description: 'Used car', customer: 'KOLA SHIPPING', origin: 'LCH', destination: 'MSFZ' });
+  });
+
+  it('a resend does not pull a checked job back to Draft', async () => {
+    const [j] = await sql(`select id from public.jobs where source_ref = $1`, [`TEST-${tag}-5`]);
+    await sql(`update public.jobs set status = 'checked' where id = $1`, [j.id]);
+    await call([row(5)]);
+    expect((await sql(`select status from public.jobs where id = $1`, [j.id]))[0].status).toBe('checked');
   });
 
   it('kola resend locked: cancelled or confirmed-plan jobs keep their date and are not reopened', async () => {

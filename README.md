@@ -16,7 +16,7 @@
 |---|---|---|
 | สร้างรูปแบบรายได้ `/revenue` | ราคาตามเงื่อนไข ลูกค้า + ต้นทาง + ปลายทาง + Service Type + Description, รายการรายได้ (VAT/WHT), Credit Term, แนบใบเสนอราคา PDF · ใช้งานได้ 1 รูปแบบต่อเงื่อนไข | sale, admin |
 | Sale `/sale` | แยก 2 ฝั่งตามที่มาของงาน: **Sale KOLA** (งานที่ ERP KOLA ส่งมา) และ **Sale งานทั่วไป** (งานที่เปิดเอง) แต่ละคนเห็นและแก้ได้เฉพาะฝั่งตัวเอง · admin สลับดูได้ | sale_kola / sale |
-| แท็บ 1 ใส่ข้อมูลงาน | เปิดงาน TR (ลากตู้ 1 ตู้ = 1 Job) / SV (งานบริการ), วางเลขตู้หลายตู้ (เฉพาะงานทั่วไป) · ฝั่ง KOLA เติมข้อมูลที่ขาดของงาน KOLA | ฝั่งของงาน |
+| แท็บ 1 ใส่ข้อมูลงาน | เปิดงาน TR (ลากตู้ 1 ตู้ = 1 Job) / SV (งานบริการ), Container No. กับ Cargo Weight (KG) คนละช่อง เพิ่มทีละตู้หรือวางหลายตู้จาก Excel (เฉพาะงานทั่วไป) · ฝั่ง KOLA เติมข้อมูลที่ขาดของงาน KOLA | ฝั่งของงาน |
 | แท็บ 2 สร้าง Draft ใบแจ้งหนี้ | ดึงราคาจากรูปแบบรายได้ แก้รายการได้ แสดง ก่อน VAT · VAT · รวม VAT · WHT · สุทธิ → "ตรวจแล้ว" | ฝั่งของงาน |
 | แท็บ 3 รวมชุดส่งบัญชี | เลือก Job ที่ตรวจแล้ว (และ/หรือใบแจ้งหนี้ที่ยืนยันแล้วเพื่อรวมใหม่) → ขอรวมเป็น 1 ใบ ส่งบัญชี + Fleet พร้อมกัน · ใบหนึ่งรวมได้เฉพาะงานฝั่งเดียวกัน | ฝั่งของงาน |
 | แท็บ 4 ใบแจ้งหนี้ | ติดตามสถานะ เปิด PDF และ "ส่งลูกค้า" เมื่อบัญชียืนยันแล้ว | ฝั่งของงาน |
@@ -53,7 +53,7 @@ npm run db:apply -- supabase/migrations/*.sql supabase/seed.sql   # รันต
 npm run create-user -- --username admin --role admin --name "ผู้ดูแลระบบ"   # ถามรหัสผ่านแบบซ่อน
 ```
 
-ลำดับ migration: `core` → `jobs` → `kola` → `fleet` → `revenue` → `invoices` → `plan` → `storage` → `fleet_bind` → `desks` → `fleet_sync` → `partner_payees` (แต่ละไฟล์รันใน transaction)
+ลำดับ migration: `core` → `jobs` → `kola` → `fleet` → `revenue` → `invoices` → `plan` → `storage` → `fleet_bind` → `desks` → `fleet_sync` → `partner_payees` → `kola_defaults` (แต่ละไฟล์รันใน transaction)
 ใน Supabase: **Authentication → ปิด "Allow new users to sign up"** ผู้ใช้อื่นสร้างจากหน้า ตั้งค่า (ล็อกอินด้วยชื่อผู้ใช้ ระบบแปลงเป็น `<username>@users.ttn.internal`)
 
 ข้อมูลตั้งต้นใน [`supabase/seed.sql`](supabase/seed.sql): Service Type 8 แบบ, ลูกค้า/สถานที่ (MSFZ = แม่สอดฟรีโซน), รถบริษัท C01–C10, รถร่วม P01–P14 · รันซ้ำได้ (upsert)
@@ -77,7 +77,8 @@ ERP KOLA เรียก RPC `kola_receive_plan(p_key text, p_rows jsonb)` ด�
 - 1 แถว = 1 ตู้ · ต้องมี `source_ref`, `container_no`, `plan_date` · สูงสุด 500 แถวต่อครั้ง
 - คืนค่า `{inserted, updated, locked}` · คีย์ผิดได้ error code `28000`
 - ส่งซ้ำ: อัปเดตข้อมูลประกอบ แต่ไม่ทับช่องที่ Sale แก้เอง · เปลี่ยนวันได้เฉพาะ Job ที่ยังไม่อยู่ในแพลนที่ยืนยันแล้ว (นับเป็น `locked`)
-- ลูกค้า/ปลายทางที่ไม่ตรงกับรายการในตั้งค่า เก็บข้อความเดิมไว้ให้ Sale เลือก
+- งานจาก KOLA ใช้ค่าเดียวกันเสมอ: Service Type `Import Cons` · Description `Used car` · Customer Name `KOLA SHIPPING` · Origin `LCH` (ท่าเรือแหลมฉบัง) — ส่งซ้ำเติมเฉพาะช่องที่ว่าง ไม่ทับค่าที่ Sale แก้เอง · งานที่ครบทุกช่องเป็น Draft ทันที (ค่าทั้ง 4 ต้องมีอยู่ในตั้งค่า ถ้าเปลี่ยนชื่อในตั้งค่าต้องแก้ในฟังก์ชันด้วย)
+- ชื่อลูกค้าที่ KOLA ส่งมา (ถ้าไม่ใช่ KOLA SHIPPING) และปลายทางที่ไม่ตรงกับรายการในตั้งค่า เก็บข้อความเดิมไว้ให้ Sale ดูประกอบ
 
 ## ไฟล์และการสำรองข้อมูล
 

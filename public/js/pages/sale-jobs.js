@@ -2,7 +2,7 @@
 import { sb, rpc } from '../sb.js';
 import { esc, el, toast, toastError, confirmDialog } from '../ui.js';
 import { fmtDate, todayBkk } from '../lib/dates.js';
-import { STATUS_LABEL, missingFields, parsePastedContainers } from '../lib/jobs.js';
+import { STATUS_LABEL, missingFields, parsePastedContainers, boxesFromRows } from '../lib/jobs.js';
 
 const FILTERS = [
   ['all', 'ทั้งหมด', () => true],
@@ -157,9 +157,16 @@ export async function mount(root, ctx) {
             ${f('destination', 'Destination', `<select id="f-destination">${opt(lk.place, j.destination, place)}</select>`)}
             ${f('pod', 'Port of discharge (POD)', `<input id="f-pod" value="${esc(j.pod)}">`)}
             ${f('shipping_agent', 'Shipping (ชิปปิ้ง)', `<input id="f-shipping_agent" value="${esc(j.shipping_agent)}">`)}
-            <div class="field s2" data-tr-only>
-              <label for="f-containers">${job ? 'Container No. + Cargo Weight (KG)' : 'Container No. + Cargo Weight (KG) · บรรทัดละตู้ · 1 ตู้ = 1 Job'} <span class="src imp">Import dept.</span></label>
-              <textarea id="f-containers" rows="4" placeholder="ABCU1000048  27,040">${job ? esc([j.container_no, j.cargo_weight_kg].filter((x) => x != null && x !== '').join('  ')) : ''}</textarea>
+            <div class="field s2 boxes" data-tr-only>
+              <div class="box-row">
+                <label for="f-container_no">Container No. <span class="src imp">Import dept.</span></label>
+                <label for="f-cargo_weight_kg">Cargo Weight (KG) <span class="src imp">Import dept.</span></label>
+              </div>
+              <div id="f-boxes"></div>
+              <div class="row" ${job ? 'hidden' : ''}>
+                <button class="btn sm" type="button" data-add-box>+ เพิ่มตู้</button>
+                <span class="muted" style="font-size: 12px">1 ตู้ = 1 Job · วางหลายบรรทัดจาก Excel ที่ช่อง Container No. ได้ (เลขตู้ + น้ำหนัก)</span>
+              </div>
             </div>
             <div class="field s2" data-sv-only hidden>
               <label for="f-weight">Cargo Weight (KG)</label><input id="f-weight" inputmode="decimal" value="${esc(j.cargo_weight_kg)}">
@@ -182,6 +189,45 @@ export async function mount(root, ctx) {
       back.querySelector('[data-sv-only]').hidden = k !== 'SV';
     };
     setKind(kind);
+
+    // ตู้: Container No. กับ Cargo Weight (KG) คนละช่อง · 1 แถว = 1 ตู้ (แก้งานมีแถวเดียว)
+    const boxesEl = $('boxes');
+    const readBoxes = () => [...boxesEl.querySelectorAll('.box-row')].map((r) => ({
+      container_no: r.querySelector('.bx-no').value, cargo_weight_kg: r.querySelector('.bx-kg').value }));
+    const drawBoxes = (rows) => {
+      const list = rows.length ? rows : [{}];
+      boxesEl.innerHTML = list.map((b, i) => `<div class="box-row">
+        <input class="bx-no" ${i ? `aria-label="Container No. ตู้ที่ ${i + 1}"` : 'id="f-container_no"'} value="${esc(b.container_no)}" placeholder="ABCU1000048" autocapitalize="characters">
+        <div class="bx-w"><input class="bx-kg" ${i ? `aria-label="Cargo Weight (KG) ตู้ที่ ${i + 1}"` : 'id="f-cargo_weight_kg"'} inputmode="decimal" value="${esc(b.cargo_weight_kg)}" placeholder="27,040">
+          <button class="btn sm" type="button" data-del-box aria-label="ลบตู้แถวที่ ${i + 1}" ${list.length > 1 ? '' : 'hidden'}>✕</button></div>
+      </div>`).join('');
+    };
+    const pasteBoxes = (text, at = 0) => {
+      const got = parsePastedContainers(text);
+      if (!got.length) return;
+      if (job && got.length > 1) return toastError(new Error('แก้ไขได้ทีละ 1 ตู้'));
+      const rows = readBoxes();
+      rows.splice(at, 1, ...got);
+      drawBoxes(rows);
+    };
+    drawBoxes(job ? [{ container_no: j.container_no, cargo_weight_kg: j.cargo_weight_kg }] : []);
+    boxesEl.addEventListener('paste', (e) => {
+      const inp = e.target.closest('.bx-no');
+      const text = e.clipboardData?.getData('text') || '';
+      const got = parsePastedContainers(text);
+      if (!inp || (got.length < 2 && got[0]?.cargo_weight_kg == null)) return; // เลขตู้เดียว วางตามปกติ
+      e.preventDefault();
+      pasteBoxes(text, [...boxesEl.querySelectorAll('.bx-no')].indexOf(inp));
+    });
+    back.addEventListener('click', (e) => {
+      if (e.target.closest('[data-add-box]')) {
+        drawBoxes([...readBoxes(), {}]);
+        boxesEl.querySelector('.box-row:last-child .bx-no').focus();
+      }
+      const del = e.target.closest('[data-del-box]');
+      if (del) drawBoxes(readBoxes().filter((_, i) => i !== [...boxesEl.children].indexOf(del.closest('.box-row'))));
+    });
+
     const close = () => { back.remove(); document.removeEventListener('keydown', onKey); };
     const onKey = (e) => { if (e.key === 'Escape') close(); };
     document.addEventListener('keydown', onKey);
@@ -191,9 +237,11 @@ export async function mount(root, ctx) {
       if (k) setKind(k.dataset.kind);
     });
     if (pasteFirst) {
-      const ta = $('containers');
-      ta.focus();
-      navigator.clipboard?.readText?.().then((t) => { if (t) ta.value = t; }).catch(() => toast('กด Ctrl+V เพื่อวางเลขตู้จาก Excel'));
+      $('container_no').focus();
+      const ask = () => toast('กด Ctrl+V ที่ช่อง Container No. เพื่อวางเลขตู้จาก Excel');
+      if (navigator.clipboard?.readText) {
+        navigator.clipboard.readText().then((t) => { if (t.trim()) pasteBoxes(t); else ask(); }).catch(ask);
+      } else ask();
     } else {
       $('service_type').focus();
     }
@@ -204,9 +252,10 @@ export async function mount(root, ctx) {
       const base = {};
       for (const k of ['service_type', 'description', 'customer', 'pic', 'bl_no', 'eta', 'effective_date', 'shipping_line',
         'origin', 'destination', 'pod', 'shipping_agent', 'customer_requirement']) base[k] = $(k).value.trim();
-      const boxes = kind === 'TR' ? parsePastedContainers($('containers').value) : [];
-      if (job && boxes.length > 1) return toastError(new Error('แก้ไขได้ทีละ 1 ตู้'));
-      for (const bx of boxes) if (!/^[A-Z]{4}\d{6,7}$/.test(bx.container_no)) {
+      let boxes = [];
+      try { if (kind === 'TR') boxes = boxesFromRows(readBoxes()); } catch (err) { return toastError(err); }
+      if (boxes.length > 1 && boxes.some((bx) => !bx.container_no)) return toastError(new Error('มีแถวที่ใส่น้ำหนักแต่ยังไม่มี Container No.'));
+      for (const bx of boxes) if (bx.container_no && !/^[A-Z]{4}\d{6,7}$/.test(bx.container_no)) {
         if (!(await confirmDialog(`เลขตู้ "${bx.container_no}" ดูไม่เหมือนรูปแบบปกติ (4 ตัวอักษร + 7 ตัวเลข) บันทึกต่อไหม?`))) return;
         break;
       }

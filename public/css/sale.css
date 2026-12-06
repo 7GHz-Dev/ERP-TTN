@@ -19,3 +19,11 @@ tr.kola-warn td { background: var(--warn-bg); color: var(--warn); font-size: 12p
 .src.ttn { background: var(--info-bg); color: var(--primary); }
 .src.imp { background: #F4EEFC; color: #6B3FA0; }
 @media (max-width: 720px) { .g2 { grid-template-columns: 1fr; } }
+
+/* ฟอร์มงาน: ตู้ 1 แถว = Container No. + Cargo Weight (KG) คนละช่อง */
+.boxes .box-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.boxes #f-boxes { display: flex; flex-direction: column; gap: 6px; }
+.boxes .bx-w { display: flex; gap: 6px; align-items: center; }
+.boxes .bx-w input { flex: 1; min-width: 0; }
+.boxes .bx-no { text-transform: uppercase; }
+.boxes .bx-no::placeholder { text-transform: none; }

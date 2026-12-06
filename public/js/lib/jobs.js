@@ -37,6 +37,21 @@ export function requestLabel(r) {
   return REQUEST_LABEL[r.status].replace('{invoice_no}', r.merged_into_no || '');
 }
 
+// แถวตู้จากฟอร์มงาน (Container No. กับ Cargo Weight (KG) คนละช่อง) → [{container_no, cargo_weight_kg}] · ข้ามแถวว่าง
+export function boxesFromRows(rows) {
+  const out = [];
+  for (const [i, r] of rows.entries()) {
+    const container_no = String(r.container_no ?? '').trim().toUpperCase();
+    const text = String(r.cargo_weight_kg ?? '').replace(/,/g, '').trim();
+    if (!container_no && !text) continue;
+    const kg = text === '' ? null : Number(text);
+    if (kg !== null && !(Number.isFinite(kg) && kg >= 0)) throw new Error(`Cargo Weight (KG) ของตู้แถวที่ ${i + 1} ต้องเป็นตัวเลข`);
+    out.push({ container_no, cargo_weight_kg: kg });
+  }
+  return out;
+}
+
+// ข้อความที่วางจาก Excel: บรรทัดละตู้ · เลขตู้ แล้วตามด้วยน้ำหนัก (ถ้ามี)
 export function parsePastedContainers(text) {
   const out = [];
   for (const line of String(text || '').split(/\r?\n/)) {

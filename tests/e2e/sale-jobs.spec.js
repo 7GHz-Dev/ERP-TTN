@@ -29,14 +29,21 @@ async function fill(form, { bl, description = 'Used car', containers }) {
   await form.getByLabel('Effective Date').fill('2026-12-20');
   await form.getByLabel('Origin').selectOption('LCH');
   await form.getByLabel('Destination').selectOption('MSFZ');
-  await form.getByLabel(/Container No\./).fill(containers);
+  // Container No. และ Cargo Weight (KG) เป็นคนละช่อง · ตู้ถัดไปกด "+ เพิ่มตู้"
+  for (const [i, [no, weight]] of containers.entries()) {
+    if (i) await form.getByRole('button', { name: '+ เพิ่มตู้' }).click();
+    await boxNo(form, i).fill(no);
+    if (weight) await boxKg(form, i).fill(weight);
+  }
 }
+const boxNo = (form, i) => form.getByRole('textbox', { name: i ? `Container No. ตู้ที่ ${i + 1}` : 'Container No.' }).first();
+const boxKg = (form, i) => form.getByRole('textbox', { name: i ? `Cargo Weight (KG) ตู้ที่ ${i + 1}` : 'Cargo Weight (KG)' }).first();
 
 test('sale opens a TR with two containers → two Draft jobs under one BL', async ({ page }) => {
   await loginAs(page, 'sale');
   await page.goto('/sale');
   const form = await openForm(page);
-  await fill(form, { bl: BL, containers: `TSTU${N}1  27,040\nTSTU${N}2\t27040` });
+  await fill(form, { bl: BL, containers: [[`TSTU${N}1`, '27,040'], [`TSTU${N}2`, '27040']] });
   await form.getByRole('button', { name: 'บันทึกงาน', exact: true }).click();
   await expect(form).toBeHidden();
   const group = page.locator('tbody[data-bl]', { hasText: BL });
@@ -51,9 +58,34 @@ test('a job without Description waits for info', async ({ page }) => {
   await loginAs(page, 'sale');
   await page.goto('/sale');
   const form = await openForm(page);
-  await fill(form, { bl: `${BL}W`, description: '', containers: `TSTU${N}3` });
+  await fill(form, { bl: `${BL}W`, description: '', containers: [[`TSTU${N}3`]] });
   await form.getByRole('button', { name: 'บันทึกงาน', exact: true }).click();
   await expect(page.locator('tbody[data-bl]', { hasText: `${BL}W` }).locator('tr[data-job]')).toContainText('รอข้อมูล');
+});
+
+test('rows pasted from Excel land in separate Container No. and Cargo Weight fields', async ({ page }) => {
+  await loginAs(page, 'sale');
+  await page.goto('/sale');
+  const form = await openForm(page);
+  await boxNo(form, 0).evaluate((input, text) => {
+    const dt = new DataTransfer();
+    dt.setData('text/plain', text);
+    input.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  }, `tstu${N}5\t27,040\r\nTSTU${N}6\r\nTSTU${N}7\t9500.5\r\n`);
+  await expect(boxNo(form, 0)).toHaveValue(`TSTU${N}5`);
+  await expect(boxKg(form, 0)).toHaveValue('27040');
+  await expect(boxNo(form, 1)).toHaveValue(`TSTU${N}6`);
+  await expect(boxKg(form, 1)).toHaveValue('');
+  await expect(boxNo(form, 2)).toHaveValue(`TSTU${N}7`);
+  await expect(boxKg(form, 2)).toHaveValue('9500.5');
+  // ลบแถวกลาง · น้ำหนักที่ไม่ใช่ตัวเลขบันทึกไม่ได้
+  await form.getByRole('button', { name: 'ลบตู้แถวที่ 2' }).click();
+  await expect(boxNo(form, 1)).toHaveValue(`TSTU${N}7`);
+  await boxKg(form, 1).fill('เก้าพัน');
+  await form.getByRole('button', { name: 'บันทึกงาน', exact: true }).click();
+  await expect(page.getByText('Cargo Weight (KG) ของตู้แถวที่ 2 ต้องเป็นตัวเลข')).toBeVisible();
+  await expect(form).toBeVisible();
+  expect(await sql(`select 1 from public.jobs where container_no = $1`, [`TSTU${N}5`])).toEqual([]);
 });
 
 test('a KOLA container shows the badge; a cancelled job leaves the Draft filter', async ({ page }) => {
@@ -77,6 +109,22 @@ test('a KOLA container shows the badge; a cancelled job leaves the Draft filter'
   await page.goto('/sale');
   await page.getByRole('button', { name: /^จาก KOLA/ }).click();
   await expect(page.locator('tr[data-job]', { hasText: `KOLU${N}9` })).toContainText('จาก KOLA');
+  // งานจาก KOLA มาพร้อม Import Cons / Used car / KOLA SHIPPING / LCH · เลขตู้กับน้ำหนักแก้คนละช่อง
+  await expect(page.locator('tr[data-job]', { hasText: `KOLU${N}9` })).toContainText('Used car');
+  await page.locator('tr[data-job]', { hasText: `KOLU${N}9` }).getByRole('button', { name: 'แก้ไข' }).click();
+  const edit = page.getByRole('dialog', { name: /แก้ไขงาน/ });
+  await expect(edit.getByLabel('Service Type')).toHaveValue('Import Cons');
+  await expect(edit.getByLabel('Description')).toHaveValue('Used car');
+  await expect(edit.getByLabel('Customer Name')).toHaveValue('KOLA SHIPPING');
+  await expect(edit.getByLabel('Origin')).toHaveValue('LCH');
+  await expect(boxNo(edit, 0)).toHaveValue(`KOLU${N}9`);
+  await expect(boxKg(edit, 0)).toHaveValue('');
+  await expect(edit.getByRole('button', { name: '+ เพิ่มตู้' })).toBeHidden();
+  await boxKg(edit, 0).fill('12,345');
+  await edit.getByRole('button', { name: 'บันทึกงาน', exact: true }).click();
+  await expect(edit).toBeHidden();
+  expect(await sql(`select container_no, cargo_weight_kg::float w, service_type, origin from public.jobs where source_ref = $1`, [`TEST-${tag}`]))
+    .toEqual([{ container_no: `KOLU${N}9`, w: 12345, service_type: 'Import Cons', origin: 'LCH' }]);
   // งานที่ KOLA ส่งมาทดสอบติดป้าย "ทดสอบ" · งานจริงไม่ติด
   await expect(page.locator('tr[data-job]', { hasText: `KOLU${N}8` }).locator('.badge', { hasText: 'ทดสอบ' })).toBeVisible();
   await expect(page.locator('tr[data-job]', { hasText: `KOLU${N}9` }).locator('.badge', { hasText: 'ทดสอบ' })).toHaveCount(0);
