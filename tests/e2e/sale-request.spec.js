@@ -37,7 +37,14 @@ test('2 TR + 1 SV → one request; jobs sent; the TR jobs reach the Fleet plan, 
   // รายการขอใบแจ้งหนี้แสดง % VAT และ % WHT เช่น 7% · 0% · 1% 3%
   await expect(page.getByRole('columnheader', { name: '% VAT' })).toBeVisible();
   await expect(page.getByRole('columnheader', { name: '% WHT' })).toBeVisible();
+  // % VAT อยู่ก่อน VAT · % WHT อยู่ก่อน WHT
+  await expect(page.locator('table:has(#jobs) thead th')).toHaveText(['เลือก', 'Job No. / Container No.', 'ลูกค้า', 'BL / Booking No.', 'สินค้า', 'วันรับตู้',
+    'Credit Term', 'ส่ง Fleet', 'ก่อน VAT', '% VAT', 'VAT', 'รวม VAT', '% WHT', 'WHT', 'สุทธิ', '']);
   const first = page.locator('#jobs tr', { hasText: jobs.tr1.job_no });
+  // แถว: ก่อน VAT · % VAT · VAT · รวม VAT · % WHT · WHT · สุทธิ (ราคา 1,000 ต่อ Job)
+  await expect(first.locator('td').nth(8)).toHaveText('1,000.00');
+  await expect(first.locator('td').nth(9)).toHaveAttribute('data-rate', 'vat');
+  await expect(first.locator('td').nth(12)).toHaveAttribute('data-rate', 'wht');
   await expect(first.locator('[data-rate="vat"]')).toHaveText(/^\d+%( \d+%)*$/);
   await expect(first.locator('[data-rate="wht"]')).toHaveText(/^\d+%( \d+%)*$/);
   // ชุดที่เลือก = ใบแจ้งหนี้ฉบับร่าง 1 ใบ ดูในลิ้นชักด้านขวา (ดูอย่างเดียว)

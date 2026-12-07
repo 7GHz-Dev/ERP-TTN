@@ -28,8 +28,8 @@ export async function mount(root, ctx) {
         <label class="row" style="gap: 6px" ${canEdit ? '' : 'hidden'}><input type="checkbox" id="all"> เลือกทั้งหมด</label></div>
       <div class="tbl-wrap"><table class="tbl" style="min-width: 1120px">
         <thead><tr><th>เลือก</th><th>Job No. / Container No.</th><th>ลูกค้า</th><th>BL / Booking No.</th><th>สินค้า</th><th>วันรับตู้</th>
-          <th>Credit Term</th><th>ส่ง Fleet</th><th>% VAT</th><th>% WHT</th><th class="num">ก่อน VAT</th><th class="num">VAT</th><th class="num">รวม VAT</th>
-          <th class="num">WHT</th><th class="num">สุทธิ</th><th></th></tr></thead>
+          <th>Credit Term</th><th>ส่ง Fleet</th><th class="num">ก่อน VAT</th><th class="num">% VAT</th><th class="num">VAT</th><th class="num">รวม VAT</th>
+          <th class="num">% WHT</th><th class="num">WHT</th><th class="num">สุทธิ</th><th></th></tr></thead>
         <tbody id="jobs"></tbody></table></div>
     </section>
     <section class="card" style="margin-bottom: 16px">
@@ -81,15 +81,20 @@ export async function mount(root, ctx) {
 
   function render() {
     $('#ready-h').textContent = `ตรวจ Draft แล้ว · รอรวมชุด ${jobs.length} Job`;
-    const amt = (t) => ['excl', 'vat', 'incl', 'wht', 'net'].map((k) => `<td class="num">${fmtMoney(t[k])}</td>`).join('');
+    // ก่อน VAT · % VAT · VAT · รวม VAT · % WHT · WHT · สุทธิ — อัตราอยู่หน้าจำนวนเงินของตัวเอง
+    const amounts = (j) => {
+      const t = sumAmounts(j.job_lines);
+      const money = (k) => `<td class="num">${fmtMoney(t[k])}</td>`;
+      const rate = (k) => `<td class="num" data-rate="${k}">${rateText(j.job_lines, `${k}_rate`)}</td>`;
+      return money('excl') + rate('vat') + money('vat') + money('incl') + rate('wht') + money('wht') + money('net');
+    };
     $('#jobs').innerHTML = jobs.length ? jobs.map((j) => `<tr>
       <td>${canEdit ? `<input type="checkbox" data-j="${j.id}" aria-label="เลือก ${esc(j.job_no)}"${pickJ.has(j.id) ? ' checked' : ''}>` : ''}</td>
       <td><div class="jobno">${esc(j.job_no)}</div><div class="box">${esc(j.container_no || 'งานบริการ')}</div></td>
       <td>${esc(j.customer)}</td><td>${esc(j.bl_no || '')}</td><td>${esc(j.description || '')}</td><td>${fmtDate(j.effective_date)}</td>
       <td>${j.credit_days ?? '–'} วัน</td>
       <td>${j.kind === 'TR' ? '<span class="badge info">ขอรถ</span>' : '<span class="muted">–</span>'}</td>
-      <td data-rate="vat">${rateText(j.job_lines, 'vat_rate')}</td><td data-rate="wht">${rateText(j.job_lines, 'wht_rate')}</td>
-      ${amt(sumAmounts(j.job_lines))}
+      ${amounts(j)}
       <td>${canEdit ? `<button class="btn sm" type="button" data-back="${j.id}">ดึงกลับไปแก้</button>` : ''}</td></tr>`).join('')
       : '<tr><td colspan="16" class="muted">ยังไม่มี Job ที่ตรวจแล้ว · ตรวจ Draft ที่แท็บ 2 ก่อน</td></tr>';
     $('#invoices').innerHTML = invoices.length ? invoices.map((r) => `<tr>
