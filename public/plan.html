@@ -12,12 +12,27 @@
   .chip b { font-variant-numeric: tabular-nums; }
   .grp td { background: #FAFBFC; font-weight: 600; }
   #notice:empty { display: none; }
-  .cb { display: flex; gap: 4px; align-items: center; min-width: 260px; }
+  .cb { display: flex; gap: 4px; align-items: center; min-width: 300px; }
   .cb input { flex: 1; }
   td.drv { position: sticky; right: 0; background: #fff; box-shadow: -6px 0 6px -6px rgba(0,0,0,.15); }
   #dd { position: fixed; z-index: 50; background: #fff; border: 1px solid var(--line, #d8dee8); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.15);
-        max-height: 320px; overflow: auto; margin: 0; padding: 4px; list-style: none; min-width: 320px; }
-  #dd li { padding: 6px 10px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+        max-height: 360px; overflow: auto; margin: 0; padding: 4px; list-style: none; min-width: 340px; }
+  #dd li { padding: 8px 10px; border-radius: 6px; cursor: pointer; font-size: 13px; line-height: 1.5; }
+  /* รายชื่อคนขับ: ชื่อ + ป้ายประเภทรถ / ทะเบียนหัวลาก - หาง / เบอร์โทร · สถานะ */
+  #dd .o-name { display: flex; gap: 8px; align-items: center; font-size: 14px; }
+  #dd .o-plate, #dd .o-tel { color: #374151; }
+  #dd .o-plate:empty, #dd .o-tel:empty { display: none; }
+  #dd .free { color: var(--ok, #13734B); font-weight: 500; }
+  .badge.partner { background: var(--warn-bg, #FFF4DE); color: var(--warn, #8A5300); border: 1px solid #E7B55A; }
+  .picked { display: flex; gap: 6px; align-items: center; margin-top: 4px; font-size: 12px; color: #4B5563; }
+  .picked .grow { flex: 1; min-width: 0; }
+  .picked .nw { white-space: nowrap; }
+  .grp td.drv { background: #FAFBFC; text-align: right; }
+  /* หน้าต่างเช็ค พขร. รถบริษัท ทับหน้าแพลน */
+  .modal-back { position: fixed; inset: 0; z-index: 60; background: rgba(17, 24, 39, .4); display: flex; align-items: flex-start; justify-content: center; padding: 32px 16px; overflow: auto; }
+  .modal { position: relative; width: min(1100px, 100%); background: #F3F4F6; border-radius: 14px; box-shadow: 0 16px 48px rgba(17, 24, 39, .28); padding: 20px; }
+  .modal-x { position: absolute; top: 12px; right: 12px; }
+  .modal .page-head { padding-right: 44px; }
   #dd li[aria-selected="true"], #dd li:hover { background: #eef2fb; }
   #dd li.sep { cursor: default; color: #667; font-size: 11px; background: none; }
   .foot { position: sticky; bottom: 12px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; box-shadow: 0 4px 16px rgba(17,24,39,.06); display: flex; gap: 8px; align-items: center; }

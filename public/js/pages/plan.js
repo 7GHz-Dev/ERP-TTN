@@ -1,10 +1,12 @@
 // STEP 1 · Transport plan: Job TR ที่ Sale ส่งแล้วของวันรับตู้ที่เลือก จัดกลุ่มตาม BL → จับคู่คนขับ → บันทึกร่าง / ยืนยันส่งงาน / แก้ไข
-// ชิป "รถว่าง N คัน" ของวันที่เลือกและอีก 2 วัน (สูตรใน lib/freeTrucks.js) · ?view=check เปิดหน้าเช็คความพร้อม พขร.
+// ชิป "รถว่าง N คัน" ของวันที่เลือกและอีก 2 วัน (สูตรใน lib/freeTrucks.js) · ปุ่ม "เช็คพขร. รถบริษัท" เปิดหน้าเช็คความพร้อมเป็นหน้าต่างทับหน้าแพลน
+// (?view=check ยังเปิดเป็นหน้าเต็มได้) · บันทึกแพลนแล้วคัดลอกข้อความส่ง SHIPME (ทั้ง BL) / ส่งให้ พขร. รายคน (สูตรใน lib/planText.js)
 import { initPage } from '../shell.js';
 import { sb, rpc } from '../sb.js';
-import { esc, toast, toastError, confirmDialog } from '../ui.js';
+import { esc, el, toast, toastError, confirmDialog } from '../ui.js';
 import { todayBkk, addDays, fmtDate } from '../lib/dates.js';
 import { freeCompanyDrivers } from '../lib/freeTrucks.js';
+import { platesOf, shipmeText, driverText } from '../lib/planText.js';
 
 const { user } = await initPage({ page: 'plan' });
 const root = document.getElementById('root');
@@ -41,7 +43,7 @@ async function mountPlan() {
   root.innerHTML = `
     <div class="page-head" style="margin-bottom: 12px">
       <div class="t"><small>STEP ที่ 1 · งานลากตู้ที่ Sale ส่งแล้ว จับคู่คนขับตามวันรับตู้ · ยืนยันแล้วล็อกแพลนของวันนั้น</small><h1>Transport plan</h1></div>
-      <a class="btn orange" id="to-check" href="#">เช็คพขร. รถบริษัท</a>
+      <button class="btn orange" type="button" id="to-check">เช็คพขร. รถบริษัท</button>
     </div>
     <div class="datebar">
       <button class="btn sm" type="button" id="prev" aria-label="วันก่อนหน้า">‹</button>
@@ -68,9 +70,26 @@ async function mountPlan() {
   const dd = $('#dd');
 
   const locked = () => planDay?.status === 'confirmed' || !canEdit;
-  const plateOf = (d) => (d.heads ? `${d.heads.plate}${d.heads.province ? ` ${d.heads.province}` : ''}` : d.plate_text || '');
-  const labelOf = (d) => [`${d.code} ${d.name}`, plateOf(d)].filter(Boolean).join(' · ');
+  const labelOf = (d) => `${d.code} ${d.name.trim()}`; // ทะเบียนและเบอร์โทรอยู่บรรทัดใต้ช่อง
   const driverById = (id) => drivers.find((d) => d.id === id);
+  const kindBadge = (d) => (d.kind === 'partner' ? '<span class="badge partner">รถร่วม</span>' : '<span class="badge navy">รถบริษัทฯ</span>');
+  // คัดลอกได้เมื่อคนขับของแถวนั้นบันทึกแล้ว (ที่เลือกบนจอ = ที่บันทึกไว้)
+  const saved = (x) => (x.driver_id || null) === (assign.get(x.id) || null);
+  function groupsOf() {
+    const groups = [];
+    for (const x of jobs) {
+      const k = x.bl_no || `— ${x.job_no}`;
+      let g = groups.find((y) => y.k === k);
+      if (!g) groups.push((g = { k, list: [] }));
+      g.list.push(x);
+    }
+    return groups;
+  }
+  // กลุ่ม BL ในรูปที่ lib/planText.js ใช้ · คนขับ = ที่บันทึกแล้ว
+  const textGroup = (g) => ({
+    bl: g.list[0].bl_no, port: g.list[0].pod, destination: g.list[0].destination,
+    rows: g.list.map((x) => ({ job_id: x.id, container_no: x.container_no, driver: x.driver_id ? driverById(x.driver_id) : null })),
+  });
 
   async function load() {
     const from = addDays(day, -1);
@@ -81,7 +100,7 @@ async function mountPlan() {
       sb.from('jobs').select('driver_id, effective_date').eq('kind', 'TR').eq('status', 'sent').not('driver_id', 'is', null)
         .gte('effective_date', from).lte('effective_date', to),
       sb.from('plan_days').select('plan_date, status').gte('plan_date', from).lte('plan_date', to),
-      sb.from('drivers').select('*, heads(plate, province)').order('code'),
+      sb.from('drivers').select('*, heads(plate, province, trailers(plate, province))').order('code'),
       sb.from('driver_unavailability').select('driver_id, date_from, date_to').lte('date_from', addDays(day, 2)).gte('date_to', day),
       sb.from('readiness_rounds').select('id, plan_date, sent_at, readiness_items(driver_id, result)').gte('plan_date', day).lte('plan_date', addDays(day, 2))
         .order('sent_at', { ascending: false }),
@@ -114,23 +133,18 @@ async function mountPlan() {
 
   function render() {
     $('#date').value = day;
-    $('#to-check').href = `/plan?view=check&date=${day}`;
     const t = todayBkk();
     const name = (d) => (d === t ? 'วันนี้' : d === addDays(t, 1) ? 'พรุ่งนี้' : d === addDays(t, 2) ? 'มะรืน' : `${dow(d)} ${fmtDate(d).slice(0, 5)}`);
     $('#chips').innerHTML = [0, 1, 2].map((i) => addDays(day, i)).map((d) =>
       `<button type="button" class="chip" data-chip="${d}" aria-pressed="${d === day}">${name(d)} · รถว่าง <b>${freeOn(d).length}</b> คัน</button>`).join('');
 
-    const groups = [];
-    for (const x of jobs) {
-      const k = x.bl_no || `— ${x.job_no}`;
-      let g = groups.find((y) => y.k === k);
-      if (!g) groups.push((g = { k, list: [] }));
-      g.list.push(x);
-    }
+    const groups = groupsOf();
     const dis = locked() ? ' disabled' : '';
     $('#rows').innerHTML = groups.length ? groups.map((g) => {
       const f = g.list[0];
-      return `<tr class="grp" data-bl="${esc(g.k)}"><td colspan="12">${esc(g.k)} · ${esc(f.customer || '')} · PIC ${esc(f.pic || '–')} · ${g.list.length} ตู้</td></tr>` +
+      const canCopy = g.list.every(saved) && g.list.some((x) => x.driver_id);
+      return `<tr class="grp" data-bl="${esc(g.k)}"><td colspan="11">${esc(g.k)} · ${esc(f.customer || '')} · PIC ${esc(f.pic || '–')} · ${g.list.length} ตู้</td>
+          <td class="drv"><button class="btn sm" type="button" data-copy-bl="${esc(g.k)}"${canCopy ? '' : ' disabled title="จับคู่คนขับและบันทึกแพลนก่อน แล้วจึงคัดลอก"'}>คัดลอกส่ง SHIPME</button></td></tr>` +
         g.list.map((x) => {
           const dId = assign.get(x.id);
           const d = dId ? driverById(dId) : null;
@@ -146,7 +160,8 @@ async function mountPlan() {
               <input class="in" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="dd" aria-label="คนขับ ${esc(x.job_no)}"
                 placeholder="ค้นหาชื่อ / ทะเบียน / เบอร์" value="${esc(d ? labelOf(d) : '')}"${dis}>
               <button class="btn sm" type="button" data-clear aria-label="ล้างคนขับ ${esc(x.job_no)}"${dis || (d ? '' : ' disabled')}>×</button>
-            </div></td></tr>`;
+            </div>${d ? `<div class="picked">${kindBadge(d)}<span class="grow">${esc(platesOf(d))}${d.phone ? ` · <span class="nw">${esc(d.phone.trim())}</span>` : ''}</span>
+              <button class="btn sm" type="button" data-copy-job="${x.id}" aria-label="คัดลอกข้อความให้ พขร. ${esc(x.job_no)}"${saved(x) ? '' : ' disabled title="บันทึกแพลนก่อน แล้วจึงคัดลอก"'}>คัดลอกให้ พขร.</button></div>` : ''}</td></tr>`;
         }).join('');
     }).join('') : `<tr><td colspan="12" class="muted">ไม่มีงานลากตู้ที่ส่งแล้วสำหรับวันรับตู้ ${fmtDate(day)}</td></tr>`;
 
@@ -175,7 +190,7 @@ async function mountPlan() {
     const list = [...free.map((d) => ({ d, tag: 'company' })), ...partners.map((d) => ({ d, tag: 'partner' }))];
     if (cur && !list.some((o) => o.d.id === cur)) list.unshift({ d: driverById(cur), tag: 'current' });
     const s = q.trim().toLowerCase().replace(/[\s-]/g, '');
-    return list.filter((o) => o.d && (!s || [o.d.code, o.d.name, plateOf(o.d), o.d.phone].join(' ').toLowerCase().replace(/[\s-]/g, '').includes(s)));
+    return list.filter((o) => o.d && (!s || [o.d.code, o.d.name, platesOf(o.d), o.d.phone].join(' ').toLowerCase().replace(/[\s-]/g, '').includes(s)));
   }
 
   function openList(input) {
@@ -186,11 +201,15 @@ async function mountPlan() {
     dd.innerHTML = list.length ? list.map((o) => {
       const head = o.tag !== section ? `<li class="sep" role="presentation">${o.tag === 'partner' ? 'รถร่วม' : o.tag === 'company' ? 'รถบริษัทที่ว่าง' : 'คนขับปัจจุบัน'}</li>` : '';
       section = o.tag;
-      const tail = o.tag === 'company' ? 'ว่าง' : o.tag === 'partner' ? 'รถร่วม' : 'จับคู่อยู่';
-      return `${head}<li role="option" data-driver="${o.d.id}" aria-selected="${o.d.id === assign.get(openFor)}">${esc(labelOf(o.d))}${o.d.phone ? ` · ${esc(o.d.phone)}` : ''} · ${tail}</li>`;
+      // ชื่อ + ป้ายประเภทรถ / ทะเบียนหัวลาก - หาง / เบอร์โทร · สถานะ
+      const state = o.tag === 'company' ? '<span class="free">ว่าง</span>' : o.tag === 'current' ? '<span class="muted">จับคู่อยู่</span>' : '';
+      const tel = [o.d.phone ? esc(o.d.phone.trim()) : '', state].filter(Boolean).join(' · ');
+      return `${head}<li role="option" data-driver="${o.d.id}" aria-selected="${o.d.id === assign.get(openFor)}">
+        <div class="o-name"><b>${esc(o.d.name.trim())}</b> ${kindBadge(o.d)}</div>
+        <div class="o-plate">${esc(platesOf(o.d))}</div><div class="o-tel">${tel}</div></li>`;
     }).join('') : '<li class="sep" role="presentation">ไม่พบคนขับที่ว่าง</li>';
     const r = input.getBoundingClientRect();
-    Object.assign(dd.style, { top: `${Math.min(r.bottom + 4, window.innerHeight - 200)}px`, left: `${Math.max(8, Math.min(r.left, window.innerWidth - 340))}px` });
+    Object.assign(dd.style, { top: `${Math.min(r.bottom + 4, window.innerHeight - 240)}px`, left: `${Math.max(8, Math.min(r.left, window.innerWidth - 360))}px` });
     dd.hidden = false;
     input.setAttribute('aria-expanded', 'true');
   }
@@ -239,6 +258,68 @@ async function mountPlan() {
     if (e.target.matches('[data-svc]')) { svc.set(e.target.closest('tr').dataset.job, e.target.value); dirty = true; }
   });
 
+  // ----- คัดลอกข้อความ -----
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      // เบราว์เซอร์ที่ไม่ให้ใช้ clipboard API: คัดลอกผ่านช่องข้อความชั่วคราว
+      const ta = el('<textarea style="position: fixed; opacity: 0"></textarea>');
+      ta.value = text;
+      document.body.append(ta);
+      ta.select();
+      const done = document.execCommand('copy');
+      ta.remove();
+      if (!done) throw new Error('เบราว์เซอร์ไม่อนุญาตให้คัดลอก');
+    }
+  }
+  async function copyBl(key) {
+    const g = groupsOf().find((y) => y.k === key);
+    if (!g) return;
+    const tg = textGroup(g);
+    const missing = tg.rows.filter((r) => !r.driver).length;
+    await copyText(shipmeText(tg));
+    toast(`คัดลอกข้อความส่ง SHIPME แล้ว · ${key} · ${tg.rows.length} ตู้${missing ? ` · ยังไม่มีคนขับ ${missing} ตู้` : ''}`, 'ok');
+  }
+  async function copyJob(jobId) {
+    const g = groupsOf().find((y) => y.list.some((x) => x.id === jobId));
+    if (!g) return;
+    const tg = textGroup(g);
+    const row = tg.rows.find((r) => r.job_id === jobId);
+    if (!row?.driver) return;
+    await copyText(driverText(tg, row));
+    toast(`คัดลอกข้อความของ ${row.driver.name.trim()} แล้ว · ${row.container_no || ''}`, 'ok');
+  }
+
+  // ----- เช็ค พขร. รถบริษัท: หน้าต่างทับหน้าแพลน (ไม่เปลี่ยนหน้า ไม่เปิดแท็บใหม่) -----
+  let checkOpen = false;
+  async function openCheck() {
+    if (checkOpen) return;
+    checkOpen = true;
+    const back = el(`<div class="modal-back"><section class="modal" role="dialog" aria-modal="true" aria-label="เช็คความพร้อม พขร. รถบริษัท">
+      <button class="btn sm modal-x" type="button" data-close aria-label="ปิดหน้าต่าง">✕</button><div class="modal-body"></div></section></div>`);
+    document.body.append(back);
+    let view = null;
+    const close = async () => {
+      if (view?.dirty() && !(await confirmDialog('มีรายการที่ยังไม่ได้ส่ง ปิดหน้าต่างโดยไม่ส่ง?'))) return;
+      view?.destroy();
+      back.remove();
+      document.removeEventListener('keydown', onKey);
+      checkOpen = false;
+      if (!dirty) await load(); // ผลเช็คล่าสุดมีผลกับรถว่างและรายชื่อคนขับ
+    };
+    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    document.addEventListener('keydown', onKey);
+    back.addEventListener('click', (e) => { if (e.target === back || e.target.closest('[data-close]')) close(); });
+    back.querySelector('[data-close]').focus();
+    try {
+      const mod = await import('./readiness.js');
+      view = await mod.mount(back.querySelector('.modal-body'), { user, date: day, embedded: true });
+    } catch (err) {
+      toastError(err);
+    }
+  }
+
   // ----- ปุ่ม -----
   async function changeDay(d) {
     if (dirty && !(await confirmDialog('มีการแก้ไขที่ยังไม่บันทึก เปลี่ยนวันโดยไม่บันทึก?'))) return render();
@@ -254,6 +335,9 @@ async function mountPlan() {
     if (!t) return;
     if (t.dataset.chip) return changeDay(t.dataset.chip);
     if (t.matches('[data-clear]')) return setDriver(t.closest('tr').dataset.job, null);
+    if (t.id === 'to-check') return openCheck();
+    if (t.dataset.copyBl != null) return copyBl(t.dataset.copyBl).catch(toastError);
+    if (t.dataset.copyJob) return copyJob(t.dataset.copyJob).catch(toastError);
     if (t.id === 'prev') return changeDay(addDays(day, -1));
     if (t.id === 'next') return changeDay(addDays(day, 1));
     if (t.id === 'today') return changeDay(todayBkk());

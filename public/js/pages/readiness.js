@@ -1,14 +1,16 @@
-// เช็คความพร้อม พขร. รถบริษัท (โหลดจาก plan.js เมื่อ ?view=check)
+// เช็คความพร้อม พขร. รถบริษัท (โหลดจาก plan.js: ปุ่ม "เช็คพขร. รถบริษัท" เปิดเป็นหน้าต่างทับหน้าแพลน (embedded) · ?view=check เปิดเป็นหน้าเต็ม)
 // มุมมองไลอ้อน (planner): ติ๊กคนที่ว่างของวัน D → "ส่งให้สตางค์เช็ค" · มุมมองสตางค์ (readiness): พร้อม/ไม่พร้อม + หมายเหตุ + ว่างตั้งแต่ → "ส่งผลยืนยันให้ไลอ้อน"
 // คนที่ "ไม่พร้อม" ในรอบล่าสุดของวัน D ถูกตัดออกจากรถว่างและรายชื่อคนขับในแพลนของวันนั้น
 import { sb, rpc } from '../sb.js';
 import { esc, toast, toastError } from '../ui.js';
 import { addDays, fmtDate, todayBkk } from '../lib/dates.js';
 import { busyReason } from '../lib/freeTrucks.js';
+import { platesOf } from '../lib/planText.js';
 
 const RESULT = { ready: ['พร้อม', 'ok'], not_ready: ['ไม่พร้อม', 'err'] };
 
-export async function mount(root, { user, date }) {
+// embedded = อยู่ในหน้าต่างของหน้าแพลน: ไม่มีปุ่มกลับ ไม่เปลี่ยนที่อยู่ของหน้า · คืน { destroy, dirty } ให้ผู้เปิดใช้ตอนปิด
+export async function mount(root, { user, date, embedded = false }) {
   const isSenior = ['planner', 'admin'].includes(user.role);
   const isFleet = ['readiness', 'admin'].includes(user.role);
   let view = isSenior ? 'senior' : 'fleet';
@@ -23,7 +25,7 @@ export async function mount(root, { user, date }) {
   root.innerHTML = `
     <div class="page-head" style="margin-bottom: 12px">
       <div class="t"><small>STEP ที่ 1 · ไลอ้อนเลือกคนที่ว่าง → สตางค์ตอบ พร้อม/ไม่พร้อม → ผลขึ้นหน้าแพลนทันที</small><h1>เช็คความพร้อม พขร. รถบริษัท</h1></div>
-      <a class="btn" id="back" href="/plan">‹ กลับ Transport plan</a>
+      ${embedded ? '' : '<a class="btn" id="back" href="/plan">‹ กลับ Transport plan</a>'}
     </div>
     <div class="row" style="gap: 8px; margin-bottom: 12px">
       <div class="field"><label for="rd-date">วันรับตู้</label><input class="in" type="date" id="rd-date"></div>
@@ -40,7 +42,7 @@ export async function mount(root, { user, date }) {
     const from = addDays(day, -1);
     const to = addDays(day, 1);
     const [dv, near, pds, un, rr] = await Promise.all([
-      sb.from('drivers').select('*, heads(plate, province)').eq('kind', 'company').eq('employment', 'employed').eq('active', true).order('code'),
+      sb.from('drivers').select('*, heads(plate, province, trailers(plate, province))').eq('kind', 'company').eq('employment', 'employed').eq('active', true).order('code'),
       sb.from('jobs').select('driver_id, effective_date').eq('kind', 'TR').eq('status', 'sent').not('driver_id', 'is', null)
         .gte('effective_date', from).lte('effective_date', to),
       sb.from('plan_days').select('plan_date, status').gte('plan_date', from).lte('plan_date', to),
@@ -59,7 +61,7 @@ export async function mount(root, { user, date }) {
     render();
   }
 
-  const plate = (d) => (d.heads ? d.heads.plate : d.plate_text || '');
+  const plate = platesOf; // หัวลาก + จังหวัด - หาง + จังหวัด
   // เหตุผลที่ไม่ว่างของวัน D (ไม่นับผลเช็คความพร้อม เพราะไลอ้อนส่งเช็คซ้ำได้)
   function busyText(d) {
     const why = busyReason(d.id, day, { ...ctx, notReady: [] });
@@ -82,7 +84,7 @@ export async function mount(root, { user, date }) {
 
   function render() {
     $('#rd-date').value = day;
-    $('#back').href = `/plan?date=${day}`;
+    if (!embedded) $('#back').href = `/plan?date=${day}`;
     for (const b of root.querySelectorAll('[data-view]')) b.setAttribute('aria-selected', String(b.dataset.view === view));
     const when = round ? new Date(round.sent_at).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok', dateStyle: 'short', timeStyle: 'short' }) : '';
     const roundInfo = round
@@ -130,7 +132,12 @@ export async function mount(root, { user, date }) {
 
   root.addEventListener('change', (e) => {
     const t = e.target;
-    if (t.id === 'rd-date' && t.value) { day = t.value; picked.clear(); history.replaceState(null, '', `/plan?view=check&date=${day}`); return load(); }
+    if (t.id === 'rd-date' && t.value) {
+      day = t.value;
+      picked.clear();
+      if (!embedded) history.replaceState(null, '', `/plan?view=check&date=${day}`);
+      return load();
+    }
     if (t.dataset.pick) {
       t.checked ? picked.add(t.dataset.pick) : picked.delete(t.dataset.pick);
       const b = $('#send');
@@ -191,7 +198,7 @@ export async function mount(root, { user, date }) {
   });
 
   let timer;
-  sb.channel('readiness-page')
+  const channel = sb.channel('readiness-page')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'readiness_rounds' }, () => refresh())
     .on('postgres_changes', { event: '*', schema: 'public', table: 'readiness_items' }, () => refresh())
     .subscribe();
@@ -202,4 +209,8 @@ export async function mount(root, { user, date }) {
 
   if (!day) day = todayBkk();
   await load();
+  return {
+    destroy() { clearTimeout(timer); sb.removeChannel(channel); },
+    dirty: () => picked.size > 0 || dirty,
+  };
 }

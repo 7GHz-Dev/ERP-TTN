@@ -58,3 +58,99 @@ test('assigning C01 removes it from other rows; confirming takes it off this day
   await expect(page.locator('#plan-status')).toContainText('ร่าง');
   await expect(row(0).getByRole('combobox', { name: /^คนขับ/ })).toBeEnabled();
 });
+
+// ----- รายชื่อคนขับแบบชัดเจน · คัดลอกข้อความ · เช็ค พขร. เป็นหน้าต่าง -----
+const plates = (r) => [[r.h_plate, r.h_prov], [r.t_plate, r.t_prov]].map((p) => p.filter(Boolean).map((s) => s.trim()).join(' ')).filter(Boolean).join(' - ');
+const DRIVER_SQL = `select d.id, d.name, d.phone, d.plate_text, h.plate h_plate, h.province h_prov, t.plate t_plate, t.province t_prov
+  from public.drivers d left join public.heads h on h.id = d.head_id left join public.trailers t on t.head_id = h.id`;
+const lines = (...rows) => rows.join('\n');
+
+test('the driver list shows who is a company truck or a partner, with head - trailer plates, phone and free status', async ({ page }) => {
+  const [c] = await sql(`${DRIVER_SQL} where d.code = 'C01'`);
+  const [p] = await sql(`${DRIVER_SQL} where d.kind = 'partner' and d.active and d.plate_text is not null and d.phone is not null order by d.code limit 1`);
+  await loginAs(page, 'planner');
+  await page.goto(`/plan?date=${DAY}`);
+  // C01 จับคู่กับตู้แรกอยู่ (จากการทดสอบก่อนหน้า) จึงอยู่ในรายการของตู้แรกเท่านั้น
+  await page.locator(`tr[data-job="${jobs[0].id}"]`).getByRole('combobox', { name: /^คนขับ/ }).click();
+
+  const company = page.locator(`#dd [data-driver="${c.id}"]`);
+  await expect(company.locator('.o-name b')).toHaveText(c.name.trim());
+  await expect(company.locator('.badge')).toHaveText('รถบริษัทฯ');
+  await expect(company.locator('.o-plate')).toHaveText(plates(c));
+  await expect(company.locator('.o-tel')).toHaveText(`${c.phone.trim()} · ว่าง`);
+
+  await page.keyboard.press('Escape');
+  await page.locator(`tr[data-job="${jobs[1].id}"]`).getByRole('combobox', { name: /^คนขับ/ }).click();
+  const partner = page.locator(`#dd [data-driver="${p.id}"]`);
+  await expect(partner.locator('.badge')).toHaveText('รถร่วม');
+  await expect(partner.locator('.o-plate')).toHaveText(p.plate_text.trim());
+  await expect(partner.locator('.o-tel')).toHaveText(p.phone.trim());
+
+  // เลือกแล้ว ช่องคนขับของแถวบอกประเภทรถ ทะเบียน และเบอร์โทรด้วย
+  await partner.click();
+  const picked = page.locator(`tr[data-job="${jobs[1].id}"] .picked`);
+  await expect(picked.locator('.badge')).toHaveText('รถร่วม');
+  await expect(picked).toContainText(p.plate_text.trim());
+  await expect(picked).toContainText(p.phone.trim());
+});
+
+test('after the plan is saved, the BL copies as one SHIPME message and each container as a message for its driver', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const [c] = await sql(`${DRIVER_SQL} where d.code = 'C01'`);
+  const [p] = await sql(`${DRIVER_SQL} where d.kind = 'partner' and d.active and d.plate_text is not null and d.phone is not null order by d.code limit 1`);
+  await sql(`update public.jobs set pod = 'TEST PORT' where id = any($1)`, [jobs.map((j) => j.id)]);
+  const planner = await asRole('planner');
+  ok(await planner.rpc('plan_save', { p_date: DAY, p_rows: [
+    { job_id: jobs[0].id, driver_id: c.id, plan_service_type: 'Import Cons' },
+    { job_id: jobs[1].id, driver_id: p.id, plan_service_type: 'Import Cons' },
+  ] }));
+  const boxes = await sql(`select id, container_no from public.jobs where id = any($1) order by job_no`, [jobs.map((j) => j.id)]);
+  const head = ['ชุด 2 ตู้', `BL : TESTBL${tag}`, 'PORT : TEST PORT', 'ปลายทาง : MSFZ'];
+  const block = (box, d, plate) => [`เลขตู้ : ${box}`, `ชื่อ พขร : ${d.name.trim()}`, `ทะเบียน : ${plate}`, `โทรศัพท์ : ${d.phone.trim()}`];
+  // Windows เก็บตัวขึ้นบรรทัดใน clipboard เป็น CRLF
+  const clip = async () => (await page.evaluate(() => navigator.clipboard.readText())).split(String.fromCharCode(13)).join('');
+
+  await loginAs(page, 'planner');
+  await page.goto(`/plan?date=${DAY}`);
+  const group = page.locator(`[data-bl="TESTBL${tag}"]`);
+  await group.getByRole('button', { name: 'คัดลอกส่ง SHIPME' }).click();
+  await expect(page.locator('.toast.ok', { hasText: 'คัดลอกข้อความส่ง SHIPME แล้ว' })).toBeVisible();
+  expect(await clip()).toBe(lines(...head, '',
+    '1.', ...block(boxes[0].container_no, c, plates(c)), '',
+    '2.', ...block(boxes[1].container_no, p, p.plate_text.trim())));
+
+  const row = (i) => page.locator(`tr[data-job="${jobs[i].id}"]`);
+  await row(1).getByRole('button', { name: /^คัดลอกข้อความให้ พขร\./ }).click();
+  await expect(page.locator('.toast.ok', { hasText: `คัดลอกข้อความของ ${p.name.trim()} แล้ว` })).toBeVisible();
+  expect(await clip()).toBe(lines(...head, '', ...block(boxes[1].container_no, p, p.plate_text.trim())));
+
+  // แก้คนขับแล้วยังไม่บันทึก = คัดลอกไม่ได้จนกว่าจะบันทึก
+  await row(0).getByRole('button', { name: /^ล้างคนขับ/ }).click();
+  await expect(group.getByRole('button', { name: 'คัดลอกส่ง SHIPME' })).toBeDisabled();
+  await expect(row(1).getByRole('button', { name: /^คัดลอกข้อความให้ พขร\./ })).toBeEnabled();
+  await expect(row(0).getByRole('button', { name: /^คัดลอกข้อความให้ พขร\./ })).toHaveCount(0);
+});
+
+test('เช็คพขร. opens as a window over the plan: same page, no new tab', async ({ page, context }) => {
+  await loginAs(page, 'planner');
+  await page.goto(`/plan?date=${DAY}`);
+  await page.getByRole('button', { name: 'เช็คพขร. รถบริษัท' }).click();
+  const win = page.getByRole('dialog', { name: 'เช็คความพร้อม พขร. รถบริษัท' });
+  await expect(win.getByLabel('เลือก C01')).toBeVisible();
+  await expect(win.getByLabel('วันรับตู้')).toHaveValue(DAY);
+  expect(new URL(page.url()).search).toBe(`?date=${DAY}`);
+  expect(context.pages()).toHaveLength(1);
+  await expect(page.locator(`[data-bl="TESTBL${tag}"]`)).toBeVisible(); // หน้าแพลนยังอยู่ข้างหลัง
+  // เปลี่ยนวันในหน้าต่าง ไม่เปลี่ยนที่อยู่ของหน้า
+  await win.getByLabel('วันรับตู้').fill(NEXT);
+  await expect(win.locator('h2')).toContainText('11/06/2099');
+  expect(new URL(page.url()).search).toBe(`?date=${DAY}`);
+
+  await win.getByRole('button', { name: 'ปิดหน้าต่าง' }).click();
+  await expect(win).toBeHidden();
+  // เปิดซ้ำได้ และปิดด้วย Escape
+  await page.getByRole('button', { name: 'เช็คพขร. รถบริษัท' }).click();
+  await expect(win.getByLabel('เลือก C01')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(win).toBeHidden();
+});
