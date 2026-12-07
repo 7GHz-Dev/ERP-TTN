@@ -4,6 +4,8 @@ import { sb, rpc } from '../sb.js';
 import { esc, toast, toastError, fmtMoney, confirmDialog } from '../ui.js';
 import { sumAmounts, num } from '../lib/money.js';
 import { fmtDate } from '../lib/dates.js';
+import { rateText } from '../lib/invoiceDraft.js';
+import { openInvoicePreview } from '../invoicePreview.js';
 
 const CREDITS = [0, 7, 15, 30, 45, 60];
 
@@ -24,9 +26,9 @@ export async function mount(root, ctx) {
     <section class="card" style="margin-bottom: 16px">
       <div class="hd"><h2 class="grow" id="ready-h">ตรวจ Draft แล้ว · รอรวมชุด</h2>
         <label class="row" style="gap: 6px" ${canEdit ? '' : 'hidden'}><input type="checkbox" id="all"> เลือกทั้งหมด</label></div>
-      <div class="tbl-wrap"><table class="tbl" style="min-width: 1000px">
+      <div class="tbl-wrap"><table class="tbl" style="min-width: 1120px">
         <thead><tr><th>เลือก</th><th>Job No. / Container No.</th><th>ลูกค้า</th><th>BL / Booking No.</th><th>สินค้า</th><th>วันรับตู้</th>
-          <th>Credit Term</th><th>ส่ง Fleet</th><th class="num">ก่อน VAT</th><th class="num">VAT</th><th class="num">รวม VAT</th>
+          <th>Credit Term</th><th>ส่ง Fleet</th><th>% VAT</th><th>% WHT</th><th class="num">ก่อน VAT</th><th class="num">VAT</th><th class="num">รวม VAT</th>
           <th class="num">WHT</th><th class="num">สุทธิ</th><th></th></tr></thead>
         <tbody id="jobs"></tbody></table></div>
     </section>
@@ -41,6 +43,7 @@ export async function mount(root, ctx) {
       <div class="bd row" style="align-items: flex-end">
         <div class="field"><label for="credit">Credit Term ของใบนี้</label><select id="credit" class="in"></select></div>
         <div class="grow" id="summary" style="font-size: 13px"></div>
+        <button class="btn" type="button" id="preview" disabled>ดูใบแจ้งหนี้ฉบับร่าง (0)</button>
         <button class="btn orange" type="button" id="send" disabled>ขอรวมเป็น 1 ใบ · ส่งบัญชี + Fleet (0)</button>
       </div>
     </section>`;
@@ -85,9 +88,10 @@ export async function mount(root, ctx) {
       <td>${esc(j.customer)}</td><td>${esc(j.bl_no || '')}</td><td>${esc(j.description || '')}</td><td>${fmtDate(j.effective_date)}</td>
       <td>${j.credit_days ?? '–'} วัน</td>
       <td>${j.kind === 'TR' ? '<span class="badge info">ขอรถ</span>' : '<span class="muted">–</span>'}</td>
+      <td data-rate="vat">${rateText(j.job_lines, 'vat_rate')}</td><td data-rate="wht">${rateText(j.job_lines, 'wht_rate')}</td>
       ${amt(sumAmounts(j.job_lines))}
       <td>${canEdit ? `<button class="btn sm" type="button" data-back="${j.id}">ดึงกลับไปแก้</button>` : ''}</td></tr>`).join('')
-      : '<tr><td colspan="14" class="muted">ยังไม่มี Job ที่ตรวจแล้ว · ตรวจ Draft ที่แท็บ 2 ก่อน</td></tr>';
+      : '<tr><td colspan="16" class="muted">ยังไม่มี Job ที่ตรวจแล้ว · ตรวจ Draft ที่แท็บ 2 ก่อน</td></tr>';
     $('#invoices').innerHTML = invoices.length ? invoices.map((r) => `<tr>
       <td>${canEdit ? `<input type="checkbox" data-i="${r.id}" aria-label="เลือก ${esc(r.invoice_no)}"${pickI.has(r.id) ? ' checked' : ''}>` : ''}</td>
       <td><b>${esc(r.invoice_no || r.req_no)}</b></td><td>${esc(r.customer)}</td><td>${r.n ?? 0}</td><td>${r.credit_days ?? '–'} วัน</td>
@@ -117,7 +121,21 @@ export async function mount(root, ctx) {
     const send = $('#send');
     send.textContent = `ขอรวมเป็น 1 ใบ · ส่งบัญชี + Fleet (${n})`;
     send.disabled = !n || customers.length > 1;
+    const preview = $('#preview');
+    preview.textContent = `ดูใบแจ้งหนี้ฉบับร่าง (${sj.length})`;
+    preview.disabled = !sj.length;
   }
+
+  // Job ที่เลือก → ใบแจ้งหนี้ฉบับร่าง 1 ใบในลิ้นชักด้านขวา (ดูอย่างเดียว · ส่งด้วยปุ่มในหน้านี้)
+  $('#preview').addEventListener('click', () => {
+    const sj = jobs.filter((j) => pickJ.has(j.id));
+    const customers = [...new Set(sj.map((j) => j.customer || ''))];
+    const notes = [];
+    if (customers.length > 1) notes.push('รวมเป็นใบเดียวได้เฉพาะงานของลูกค้ารายเดียวกัน');
+    if (pickI.size) notes.push(`ฉบับร่างนี้แสดงเฉพาะ Job ที่เลือก · ยังไม่รวมรายการของใบแจ้งหนี้เดิม ${pickI.size} ใบที่จะรวมเข้ามา`);
+    openInvoicePreview({ jobs: sj, customer: customers.join(', '), creditDays: num(credit), seller: ctx.user.display_name || ctx.user.username, notes })
+      .catch(toastError);
+  });
 
   root.addEventListener('change', (e) => {
     const t = e.target;

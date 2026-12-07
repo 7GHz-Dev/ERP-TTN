@@ -34,6 +34,21 @@ test('2 TR + 1 SV → one request; jobs sent; the TR jobs reach the Fleet plan, 
   await page.goto('/sale?tab=request');
   for (const j of [jobs.tr1, jobs.tr2, jobs.sv]) await page.getByLabel(`เลือก ${j.job_no}`).check();
   await expect(page.locator('#summary')).toContainText('TR 2 ตู้');
+  // รายการขอใบแจ้งหนี้แสดง % VAT และ % WHT เช่น 7% · 0% · 1% 3%
+  await expect(page.getByRole('columnheader', { name: '% VAT' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: '% WHT' })).toBeVisible();
+  const first = page.locator('#jobs tr', { hasText: jobs.tr1.job_no });
+  await expect(first.locator('[data-rate="vat"]')).toHaveText(/^\d+%( \d+%)*$/);
+  await expect(first.locator('[data-rate="wht"]')).toHaveText(/^\d+%( \d+%)*$/);
+  // ชุดที่เลือก = ใบแจ้งหนี้ฉบับร่าง 1 ใบ ดูในลิ้นชักด้านขวา (ดูอย่างเดียว)
+  await page.getByRole('button', { name: 'ดูใบแจ้งหนี้ฉบับร่าง (3)' }).click();
+  const drawer = page.getByRole('dialog', { name: 'ใบแจ้งหนี้ฉบับร่าง (Draft) · 3 Job' });
+  await expect(drawer.locator('[data-inv="customer"]')).toContainText(CUSTOMER);
+  await expect(drawer.locator('[data-inv="incl"]')).toHaveText(/^[\d,]+\.\d\d บาท$/);
+  await expect(drawer.getByRole('button', { name: /ส่งบัญชี/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+
   await page.getByRole('button', { name: /ขอรวมเป็น 1 ใบ · ส่งบัญชี \+ Fleet \(3\)/ }).click();
   await expect(page.locator('.toast.ok')).toContainText(/RQ\d{9}/);
 
@@ -46,4 +61,15 @@ test('2 TR + 1 SV → one request; jobs sent; the TR jobs reach the Fleet plan, 
                           where r.customer = $1 group by r.id`, [CUSTOMER]);
   expect(rq).toMatchObject({ status: 'requested', n: 3 });
   await expect(page.getByLabel(`เลือก ${jobs.tr1.job_no}`)).toHaveCount(0);
+
+  // แท็บ 4: คำขอที่ส่งแล้วดูฉบับร่างได้ อ้างอิงเลขคำขอ และแสดง % VAT / % WHT
+  await page.getByRole('button', { name: 'ดูคำขอที่ส่งแล้ว ›' }).click();
+  const card = page.locator('[data-req]', { hasText: rq.req_no });
+  await expect(card.locator('[data-rates]')).toHaveText(/% VAT \d+%.* · % WHT \d+%/);
+  await card.getByRole('button', { name: 'ดูฉบับร่าง' }).click();
+  const sent = page.getByRole('dialog', { name: 'ใบแจ้งหนี้ฉบับร่าง (Draft) · 3 Job' });
+  await expect(sent.locator('[data-inv="ref"]')).toHaveText(rq.req_no);
+  await expect(sent.locator('[data-inv="no"]')).toHaveText('ออกโดยสำนักงานบัญชี');
+  await sent.getByRole('button', { name: 'ปิด', exact: true }).click();
+  await expect(sent).toBeHidden();
 });

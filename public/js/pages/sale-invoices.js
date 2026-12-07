@@ -6,6 +6,8 @@ import { esc, toast, toastError, fmtMoney, confirmDialog } from '../ui.js';
 import { sumAmounts } from '../lib/money.js';
 import { requestLabel } from '../lib/jobs.js';
 import { OFFICE_HEADERS, officeRows } from '../lib/officeExcel.js';
+import { rateText } from '../lib/invoiceDraft.js';
+import { openInvoicePreview } from '../invoicePreview.js';
 
 const XLSX_URL = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs';
 const STEPS = ['Sale ส่งคำขอ', 'บัญชีตรวจ', 'Excel → สำนักงานบัญชี', 'ได้เลข + PDF · บัญชียืนยัน', 'Sale ส่งลูกค้า · รับเงิน'];
@@ -68,6 +70,7 @@ export async function mount(root, ctx) {
     if (acc && r.status === 'numbered') act.push('<button class="btn sm primary" data-act="confirm">ยืนยัน</button>');
     if (acc && r.status === 'sent_customer') act.push('<button class="btn sm primary" data-act="paid">รับเงินแล้ว</button>');
     if (saleEdit && r.status === 'confirmed') act.push('<button class="btn sm orange" data-act="send">ส่งลูกค้า</button>');
+    if (jobs.length) act.push('<button class="btn sm" data-act="draft">ดูฉบับร่าง</button>');
     if (r.pdf_path) act.push('<button class="btn sm" data-act="pdf">เปิด PDF</button>');
     const upload = acc && ['at_office', 'numbered'].includes(r.status) ? `
       <div class="row" style="gap: 8px; margin-top: 8px">
@@ -90,6 +93,7 @@ export async function mount(root, ctx) {
       <div class="row" style="gap: 14px; margin-top: 6px; font-size: 13px; font-variant-numeric: tabular-nums">
         <span>ก่อน VAT <b>${fmtMoney(t.excl)}</b></span><span>VAT <b>${fmtMoney(t.vat)}</b></span><span>รวม VAT <b>${fmtMoney(t.incl)}</b></span>
         <span>WHT <b>${fmtMoney(t.wht)}</b></span><span>สุทธิ <b>${fmtMoney(t.net)}</b></span>
+        <span class="muted" data-rates>% VAT <b>${rateText(jobs.flatMap((j) => j.job_lines), 'vat_rate')}</b> · % WHT <b>${rateText(jobs.flatMap((j) => j.job_lines), 'wht_rate')}</b></span>
       </div>
       ${upload}
     </div>`;
@@ -140,6 +144,13 @@ export async function mount(root, ctx) {
     const cardEl = b.closest('[data-req]');
     const r = byId[cardEl.dataset.req];
     const a = b.dataset.act;
+    if (a === 'draft') {
+      // ฉบับร่างของคำขอนี้ (ใบจริง = PDF จากสำนักงานบัญชี) — ลิ้นชักด้านขวา
+      return openInvoicePreview({
+        jobs: jobsOf[r.id] || [], customer: r.customer, creditDays: r.credit_days ?? 0, docNo: r.invoice_no, refNo: r.req_no,
+        date: r.requested_at ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok' }).format(new Date(r.requested_at)) : undefined,
+      }).catch(toastError);
+    }
     if (a === 'approve') return run(() => rpc('request_approve', { p_id: r.id }), `ตรวจผ่าน ${r.req_no}`);
     if (a === 'return') {
       const reason = window.prompt(`เหตุผลที่ส่งคืน ${r.req_no} ให้ Sale แก้`);

@@ -1,9 +1,12 @@
 // Sale แท็บ 2: Draft ใบแจ้งหนี้ · 1 Job = 1 ร่าง · ราคาตั้งต้นจากรูปแบบรายได้ · ตรวจแล้ว → รอรวมชุด
+// เลือกหลายงาน (กรองวันที่ Effective · เลือกทั้งหมดที่แสดง) → ดูใบแจ้งหนี้ฉบับร่างในลิ้นชักด้านขวา → ส่งบัญชี + Fleet ทีเดียว
 import { sb, rpc } from '../sb.js';
-import { esc, toast, toastError, fmtMoney } from '../ui.js';
+import { esc, toast, toastError, fmtMoney, confirmDialog } from '../ui.js';
 import { lineAmounts, sumAmounts, num } from '../lib/money.js';
 import { matchProfile, profileWhyNot } from '../lib/profileMatch.js';
 import { fmtDate } from '../lib/dates.js';
+import { rateText, inEffectiveRange } from '../lib/invoiceDraft.js';
+import { openInvoicePreview } from '../invoicePreview.js';
 
 const PARTS = [['excl', 'ก่อน VAT'], ['vat', 'VAT'], ['incl', 'รวม VAT'], ['wht', 'หัก ณ ที่จ่าย'], ['net', 'ยอดสุทธิ']];
 const CREDITS = [0, 7, 15, 30, 45, 60];
@@ -16,6 +19,8 @@ export async function mount(root, ctx) {
   let cur = null; // { job, lines, credit, note, dirty }
   let search = '';
   let chip = '';
+  let effFrom = '';
+  let effTo = '';
   const picked = new Set();
 
   root.innerHTML = `
@@ -29,9 +34,17 @@ export async function mount(root, ctx) {
         <div class="hd" style="flex-direction: column; align-items: stretch">
           <input class="in" id="search" type="search" placeholder="ค้นหา Job No. / เลขตู้ / BL" aria-label="ค้นหา Draft">
           <div class="filters" id="chips" role="group" aria-label="Description"></div>
+          <div class="field"><span>วันที่ Effective (วันรับตู้)</span>
+            <div style="display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 6px; align-items: center">
+              <input type="date" id="eff-from" aria-label="วันที่ Effective ตั้งแต่"><span>–</span><input type="date" id="eff-to" aria-label="วันที่ Effective ถึง">
+            </div></div>
+          <label class="row" style="gap: 6px; font-size: 13px" ${canEdit ? '' : 'hidden'}><input type="checkbox" id="all" aria-label="เลือกทั้งหมดที่แสดง"> เลือกทั้งหมดที่แสดง <span class="muted" id="shown"></span></label>
         </div>
         <div id="list" style="max-height: 70vh; overflow: auto"></div>
-        <div class="bd" ${canEdit ? '' : 'hidden'}><button class="btn primary" type="button" id="bulk" disabled style="width: 100%; justify-content: center">ตรวจแล้ว · ย้ายไปรวมชุด (0)</button></div>
+        <div class="bd" style="display: flex; flex-direction: column; gap: 8px" ${canEdit ? '' : 'hidden'}>
+          <button class="btn orange" type="button" id="preview" disabled style="width: 100%; justify-content: center">ดูใบแจ้งหนี้ฉบับร่าง · ส่งทีเดียว (0)</button>
+          <button class="btn" type="button" id="bulk" disabled style="width: 100%; justify-content: center">ตรวจแล้ว · ย้ายไปรวมชุด (0)</button>
+        </div>
       </section>
       <section class="card" id="editor"><div class="bd muted">เลือกงานทางซ้าย</div></section>
     </div>`;
@@ -49,12 +62,24 @@ export async function mount(root, ctx) {
     renderList();
   }
 
+  // งานที่แสดงตามตัวกรอง (Description · ค้นหา · วันที่ Effective)
+  function visible() {
+    const q = search.trim().toLowerCase();
+    return drafts.filter((j) => (!chip || j.description === chip) && inEffectiveRange(j, effFrom, effTo)
+      && (!q || [j.job_no, j.container_no, j.bl_no].some((v) => String(v || '').toLowerCase().includes(q))));
+  }
+
+  // เปลี่ยนตัวกรอง: งานที่เลือกไว้แต่ไม่แสดงแล้วถูกเอาออก — ที่ส่งคือที่เห็นบนจอเท่านั้น
+  function refilter() {
+    const ids = new Set(visible().map((j) => j.id));
+    for (const id of [...picked]) if (!ids.has(id)) picked.delete(id);
+    renderList();
+  }
+
   function renderList() {
     const descs = [...new Set(drafts.map((j) => j.description).filter(Boolean))];
     $('#chips').innerHTML = ['', ...descs].map((d) => `<button type="button" data-chip="${esc(d)}" aria-pressed="${d === chip}">${esc(d || 'ทั้งหมด')}</button>`).join('');
-    const q = search.trim().toLowerCase();
-    const show = drafts.filter((j) => (!chip || j.description === chip)
-      && (!q || [j.job_no, j.container_no, j.bl_no].some((v) => String(v || '').toLowerCase().includes(q))));
+    const show = visible();
     $('#list').innerHTML = show.length ? show.map((j) => {
       const t = sumAmounts(j.job_lines);
       const m = matchProfile(j, profiles);
@@ -63,12 +88,18 @@ export async function mount(root, ctx) {
         <button type="button" data-open="${j.id}" style="all: unset; cursor: pointer; flex: 1; display: flex; flex-direction: column; gap: 2px">
           <span class="jobno">${esc(j.job_no)} <span class="box">${esc(j.container_no || '')}</span></span>
           <span class="box">${esc(j.customer || '')} · ${esc(j.description || '')} · BL ${esc(j.bl_no || '')}</span>
-          <span class="box">${j.job_lines.length ? `สุทธิ ${fmtMoney(t.net)}` : 'ยังไม่มีราคา'} · <span class="badge ${m ? 'ok' : 'warn'}">${m ? 'มีรูปแบบรายได้' : 'ไม่มีรูปแบบ'}</span></span>
+          <span class="box">รับตู้ ${fmtDate(j.effective_date) || '–'} · ${j.job_lines.length ? `สุทธิ ${fmtMoney(t.net)} · VAT ${rateText(j.job_lines, 'vat_rate')} · WHT ${rateText(j.job_lines, 'wht_rate')}` : 'ยังไม่มีราคา'}</span>
+          <span class="box"><span class="badge ${m ? 'ok' : 'warn'}">${m ? 'มีรูปแบบรายได้' : 'ไม่มีรูปแบบ'}</span></span>
         </button></div>`;
     }).join('') : '<div class="bd muted">ไม่มี Draft</div>';
     const bulk = $('#bulk');
     bulk.textContent = `ตรวจแล้ว · ย้ายไปรวมชุด (${picked.size})`;
     bulk.disabled = !picked.size;
+    const preview = $('#preview');
+    preview.textContent = `ดูใบแจ้งหนี้ฉบับร่าง · ส่งทีเดียว (${picked.size})`;
+    preview.disabled = !picked.size;
+    $('#all').checked = show.length > 0 && show.every((j) => picked.has(j.id));
+    $('#shown').textContent = `(${show.length})`;
   }
 
   async function open(id) {
@@ -220,7 +251,7 @@ export async function mount(root, ctx) {
     const o = e.target.closest('[data-open]');
     if (o) return open(o.dataset.open);
     const c = e.target.closest('[data-chip]');
-    if (c) { chip = c.dataset.chip; renderList(); }
+    if (c) { chip = c.dataset.chip; refilter(); }
   });
   $('#list').addEventListener('change', (e) => {
     const p = e.target.dataset.pick;
@@ -228,7 +259,13 @@ export async function mount(root, ctx) {
     if (e.target.checked) picked.add(p); else picked.delete(p);
     renderList();
   });
-  $('#search').addEventListener('input', (e) => { search = e.target.value; renderList(); });
+  $('#search').addEventListener('input', (e) => { search = e.target.value; refilter(); });
+  $('#eff-from').addEventListener('change', (e) => { effFrom = e.target.value; refilter(); });
+  $('#eff-to').addEventListener('change', (e) => { effTo = e.target.value; refilter(); });
+  $('#all').addEventListener('change', (e) => {
+    for (const j of visible()) (e.target.checked ? picked.add(j.id) : picked.delete(j.id));
+    renderList();
+  });
   $('#to-request').addEventListener('click', () => ctx.go('request'));
 
   async function save() {
@@ -266,6 +303,56 @@ export async function mount(root, ctx) {
       await loadAll();
       ctx.refreshCounts();
     } catch (e) { toastError(e); await loadAll(); }
+  });
+
+  // งานที่เลือก → ใบแจ้งหนี้ฉบับร่าง 1 ใบในลิ้นชักด้านขวา → ส่งทีเดียว (ตรวจแล้ว + ขอรวมเป็น 1 ใบ · ส่งบัญชี + Fleet)
+  $('#preview').addEventListener('click', async () => {
+    if (cur?.dirty) return toastError(new Error('มีการแก้ไขที่ยังไม่บันทึก · กด "บันทึกร่าง" ก่อนแล้วค่อยส่ง'));
+    const ids = [...picked];
+    const btn = $('#preview');
+    btn.disabled = true;
+    try {
+      // งานที่ยังไม่มีราคา → ใส่ราคาตามรูปแบบรายได้ก่อน ให้ฉบับร่างตรงกับที่จะส่ง
+      let applied = false;
+      for (const id of ids) {
+        const j = drafts.find((x) => x.id === id);
+        if (j && !j.job_lines.length) { await rpc('job_apply_profile', { p_job: id, p_profile: matchProfile(j, profiles)?.id ?? null }); applied = true; }
+      }
+      if (applied) await loadAll();
+      const list = drafts.filter((j) => picked.has(j.id));
+      if (!list.length) return;
+      const customers = [...new Set(list.map((j) => j.customer || ''))];
+      const credits = [...new Set(list.map((j) => j.credit_days).filter((c) => c != null))];
+      const notes = [];
+      if (customers.length > 1) notes.push(`รวมเป็นใบเดียวได้เฉพาะงานของลูกค้ารายเดียวกัน · ที่เลือกมี ${customers.length} ราย: ${customers.join(', ')}`);
+      if (credits.length > 1) notes.push(`Credit Term ใน Job ไม่ตรงกัน (${credits.map((c) => `${c} วัน`).join(', ')}) · ใบนี้ใช้ตามที่เลือกด้านล่าง`);
+      const sendIds = list.map((j) => j.id);
+      await openInvoicePreview({
+        jobs: list, customer: customers.join(', '), creditDays: credits[0] ?? 30, creditOptions: CREDITS,
+        seller: ctx.user.display_name || ctx.user.username, notes,
+        send: {
+          disabled: customers.length !== 1,
+          label: (n) => `ตรวจแล้ว · ขอรวมเป็น 1 ใบ · ส่งบัญชี + Fleet (${n})`,
+          run: async (credit) => {
+            const tr = list.filter((j) => j.kind === 'TR').length;
+            if (!(await confirmDialog(`ส่ง ${sendIds.length} Job เป็นใบแจ้งหนี้ 1 ใบให้บัญชีตรวจ${tr ? ` และส่งงาน TR ${tr} ตู้ให้ Fleet ขอรถ` : ''}?`))) return false;
+            await rpc('job_check', { p_ids: sendIds });
+            try {
+              const r = await rpc('request_invoice', { p_job_ids: sendIds, p_child_ids: [], p_credit_days: credit });
+              toast(`ส่งคำขอ ${r.req_no} ให้บัญชีแล้ว (${sendIds.length} Job)${tr ? ' · งาน TR ขึ้นแพลน Fleet แล้ว' : ''}`, 'ok');
+            } catch (e) {
+              // ตรวจแล้วสำเร็จแต่ส่งคำขอไม่ผ่าน: งานไปรออยู่ที่แท็บ 3 ไม่หาย
+              toastError(new Error(`ตรวจแล้ว ${sendIds.length} งาน แต่ส่งคำขอไม่สำเร็จ: ${e.message} · งานรออยู่ที่แท็บ 3 รวมชุดส่งบัญชี`));
+            }
+            picked.clear();
+            if (cur && sendIds.includes(cur.job.id)) { cur = null; $('#editor').innerHTML = '<div class="bd muted">เลือกงานทางซ้าย</div>'; }
+            await loadAll();
+            ctx.refreshCounts();
+            return true;
+          },
+        },
+      });
+    } catch (e) { toastError(e); await loadAll(); } finally { btn.disabled = !picked.size; }
   });
 
   await loadAll();

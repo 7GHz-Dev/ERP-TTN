@@ -1,0 +1,46 @@
+/* ตัวอย่างใบแจ้งหนี้ฉบับร่าง: ลิ้นชักด้านขวา + กระดาษแบบใบวางบิล/ใบแจ้งหนี้ (โหลดโดย js/invoicePreview.js) */
+.inv-back { position: fixed; inset: 0; background: rgba(17, 24, 39, .35); z-index: 60; display: flex; justify-content: flex-end; }
+.inv-drawer { width: min(920px, 100%); height: 100%; background: #F3F4F6; display: flex; flex-direction: column; box-shadow: -8px 0 24px rgba(17, 24, 39, .16); }
+.inv-drawer > header { padding: 12px 18px; background: #fff; border-bottom: 1px solid var(--line); display: flex; gap: 10px; align-items: center; }
+.inv-drawer > header h2 { margin: 0; font-size: 16px; flex: 1; }
+.inv-drawer > .inv-body { padding: 16px 18px; overflow: auto; flex: 1; display: flex; flex-direction: column; gap: 12px; }
+.inv-drawer > footer { padding: 12px 18px; background: #fff; border-top: 1px solid var(--line); display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+
+.inv-paper { --inv: #6B3FA0; position: relative; overflow: hidden; background: #fff; border: 1px solid var(--line); border-radius: 4px;
+  padding: 28px 30px 30px; font-size: 13px; line-height: 1.55; color: #111827; font-variant-numeric: tabular-nums; }
+.inv-mark { position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%) rotate(-24deg); font-size: 120px; font-weight: 800;
+  letter-spacing: 12px; color: rgba(107, 63, 160, .08); pointer-events: none; user-select: none; white-space: nowrap; }
+.inv-top { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 28px; position: relative; }
+.inv-logo { display: inline-flex; flex-direction: column; margin-bottom: 10px; line-height: 1; }
+.inv-logo b { font-size: 40px; font-style: italic; font-weight: 800; letter-spacing: -2px; color: #1B2B5E; }
+.inv-logo b i { color: #E4572E; font-style: italic; }
+.inv-logo span { font-size: 17px; font-weight: 800; color: #1B2B5E; margin-top: 4px; }
+.inv-logo span i { color: #E4572E; font-style: normal; }
+.inv-logo small { font-size: 8px; letter-spacing: 3px; color: #1B2B5E; margin-top: 2px; }
+.inv-paper p { margin: 0; }
+.inv-paper h3 { margin: 14px 0 2px; font-size: 13px; font-weight: 400; color: var(--inv); }
+.inv-meta h1 { margin: 6px 0 0; text-align: center; font-size: 24px; font-weight: 500; color: var(--inv); }
+.inv-meta .sub { text-align: center; color: var(--inv); font-size: 13px; padding-bottom: 8px; border-bottom: 1px solid #D1D5DB; }
+.inv-meta dl { margin: 0; padding: 10px 8px; display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 1px 12px; border-bottom: 1px solid #D1D5DB; }
+.inv-meta dl:last-child { border-bottom: 0; }
+.inv-meta dt { color: var(--inv); }
+.inv-meta dd { margin: 0; overflow-wrap: anywhere; }
+.inv-items { width: 100%; border-collapse: collapse; margin-top: 18px; position: relative; }
+.inv-items th { font-weight: 500; text-align: left; padding: 6px 8px; border-top: 1px solid #9CA3AF; border-bottom: 1px solid #9CA3AF; white-space: nowrap; }
+.inv-items td { padding: 6px 8px; border-bottom: 1px solid #E5E7EB; vertical-align: top; }
+.inv-items .num, .inv-sum .num { text-align: right; white-space: nowrap; }
+.inv-items .ctr { text-align: center; }
+.inv-sum { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 360px); gap: 20px; margin-top: 16px; align-items: end; position: relative; }
+.inv-sum dl { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) 150px; gap: 4px 12px; }
+.inv-sum dt { color: var(--inv); text-align: right; }
+.inv-sum dd { margin: 0; text-align: right; white-space: nowrap; }
+.inv-sum .gap { grid-column: 1 / -1; height: 8px; }
+.inv-sum .rule { grid-column: 1 / -1; border-top: 1px solid #9CA3AF; margin: 8px 0 4px; }
+.inv-jobs { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; font-size: 13px; }
+.inv-jobs summary { cursor: pointer; font-weight: 600; }
+.inv-jobs ul { margin: 8px 0 0; padding: 0; list-style: none; columns: 2; column-gap: 24px; font-variant-numeric: tabular-nums; }
+@media (max-width: 720px) {
+  .inv-top, .inv-sum { grid-template-columns: 1fr; }
+  .inv-jobs ul { columns: 1; }
+  .inv-paper { padding: 18px 14px; }
+}
