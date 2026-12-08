@@ -1,16 +1,20 @@
 // Sale แท็บ 1: ใส่ข้อมูลงาน · จัดกลุ่มตาม Bill of Lading · เปิดงาน TR/SV · วางเลขตู้จาก Excel · งานจาก KOLA
-// ชุดงาน (BL) หุบ/ขยายได้ · ติ๊กชุดงานแล้วส่งไปหน้า Draft ใบแจ้งหนี้ (แท็บ 2) — งาน Used car จาก KOLA ลัดไปเอง (lib/jobs.js inDraftStage)
+// ชุดงาน (BL) หุบ/ขยายได้ · ติ๊กชุดงาน (หรือเลือกทั้งหมด) แล้วส่งไปหน้า Draft ใบแจ้งหนี้ (แท็บ 2) — งาน Used car จาก KOLA ลัดไปเอง (lib/jobs.js inDraftStage)
+// แสดงเฉพาะงานที่ยังต้องทำในแท็บนี้ (lib/jobs.js inJobsTab) · งานที่ส่งไปแท็บ 2 แล้วและงานยกเลิกซ่อนไว้ เปิดดูได้ด้วย "ดูงานที่ส่งไปแล้ว / ยกเลิก"
 import { sb, rpc } from '../sb.js';
 import { KOLA_POKE_URL } from '../config.js';
 import { esc, el, toast, toastError, confirmDialog } from '../ui.js';
 import { fmtDate, todayBkk } from '../lib/dates.js';
-import { STATUS_LABEL, missingFields, parsePastedContainers, boxesFromRows, groupSummary, PLAN_CANCEL_LABEL } from '../lib/jobs.js';
+import { STATUS_LABEL, missingFields, parsePastedContainers, boxesFromRows, groupSummary, inJobsTab, PLAN_CANCEL_LABEL } from '../lib/jobs.js';
 
-const STATUS_ORDER = ['wait_info', 'draft', 'checked', 'sent', 'cancelled'];
+// ป้ายสถานะของแท็บ 1: งานที่ไปอยู่แท็บ 2 แล้ว (ร่างที่ส่งไปแล้ว / ตรวจแล้ว) ใช้ป้ายเดียว "ส่งไปแท็บ 2 แล้ว" — คำว่า "ตรวจแล้ว" เป็นเรื่องของแท็บ 2 ไม่แสดงที่นี่
+const STAGE_ORDER = ['wait_info', 'draft', 'moved', 'sent', 'cancelled'];
+const STAGE_LABEL = { ...STATUS_LABEL, moved: 'ส่งไปแท็บ 2 แล้ว' };
+const stageOf = (j) => (j.status === 'checked' || (j.status === 'draft' && !inJobsTab(j)) ? 'moved' : j.status);
 const COLS = 11;
 // ชุดงานที่ผู้ใช้กดหุบ/ขยายเอง (ฝั่ง|กลุ่ม → เปิดอยู่ไหม) — จำไว้ระหว่างสลับแท็บ · ชุดที่ไม่เคยกดใช้ค่าเริ่มต้นจาก groupSummary().open
 const openState = new Map();
-const BADGE = { wait_info: 'warn', draft: 'info', checked: 'ok', sent: 'navy', cancelled: 'err' };
+const BADGE = { wait_info: 'warn', draft: 'info', moved: 'ok', sent: 'navy', cancelled: 'err' };
 // รอบการส่งแพลนจาก ERP KOLA ที่รอรับทราบ (kola_plan_rounds · supabase/migrations/2026120715_kola_rounds.sql)
 const ROUND_ACTION = { add: ['เพิ่ม', 'ok'], edit: ['แก้', 'info'], move: ['ย้ายวัน', 'warn'], remove: ['ลด', 'err'] };
 const ROUND_FIELD = { bl: 'เลข BL', containers: 'ตู้', eta: 'ETA', port: 'ท่า', customer: 'ชิปเปอร์', vessel: 'สายเรือ', vesselName: 'เรือ', sheetCustomer: 'PIC', weightKg: 'น้ำหนัก' };
@@ -36,6 +40,7 @@ export async function mount(root, ctx) {
   let jobs = [];
   const picked = new Set();   // ชุดงาน (กลุ่ม BL) ที่ติ๊กไว้เพื่อส่งไปหน้า Draft ใบแจ้งหนี้
   let groups = new Map();
+  let showAll = false;        // ดูงานที่ส่งไปแท็บ 2 แล้ว / ยกเลิกด้วย
   let rounds = [];   // รอบจาก ERP KOLA ที่รอรับทราบ (เฉพาะฝั่ง Sale KOLA)
 
   root.innerHTML = `
@@ -47,13 +52,16 @@ export async function mount(root, ctx) {
       </div>
     </div>
     <section class="card" id="kola-rounds" style="margin-bottom: 16px" hidden></section>
-    <section class="card">
-      <div class="hd"><h2>ข้อมูลงาน</h2><span class="muted grow" id="jobs-sum" style="font-size: 12px"></span>
+    <section class="card jobs-card">
+      <div class="hd"><h2>ข้อมูลงาน</h2><span class="muted" id="jobs-sum" style="font-size: 12px"></span>
+        <label class="row pick-all" ${canEdit ? '' : 'hidden'}><input type="checkbox" id="pick-all" disabled> เลือกทั้งหมด</label>
+        <span class="grow"></span>
+        <label class="row show-all muted"><input type="checkbox" id="show-all"> ดูงานที่ส่งไปแล้ว / ยกเลิก <span id="hidden-n"></span></label>
         <button class="btn sm" type="button" id="open-all">ขยายทั้งหมด</button>
         <button class="btn sm" type="button" id="shut-all">หุบทั้งหมด</button>
         <button class="btn sm primary" type="button" id="to-draft" disabled ${canEdit ? '' : 'hidden'}>ส่งไปหน้า Draft ใบแจ้งหนี้ (0)</button></div>
       <div class="tbl-wrap jobs-wrap">
-        <table class="tbl jobs-tbl" style="min-width: 1120px">
+        <table class="tbl jobs-tbl" style="min-width: 1000px">
           <thead><tr><th>Job No. / Container No.</th><th>Description</th><th>ETA</th><th>Effective</th>
             <th>Cargo Weight (KG)</th><th>Shipping Line</th><th>Origin</th><th>Destination</th><th>POD</th>
             <th>Customer Requirement</th><th></th></tr></thead>
@@ -121,12 +129,21 @@ export async function mount(root, ctx) {
   const isOpen = (k) => (openState.has(gkey(k)) ? openState.get(gkey(k)) : groupSummary(groups.get(k) || []).open);
   const dates = (list) => list.map((d) => fmtDate(d)).join(', ');
 
+  const keyOf = (j) => `${j.kind}|${j.bl_no || ''}|${j.customer || ''}`;
+  const sendable = () => [...groups].filter(([, list]) => groupSummary(list).toSend.length).map(([k]) => k);
+
   function render() {
     for (const tb of table.querySelectorAll('tbody[data-bl]')) tb.remove();
-    table.querySelector('#empty').innerHTML = jobs.length ? '' : `<tr><td colspan="${COLS}" class="muted">ยังไม่มีงาน</td></tr>`;
+    // แท็บนี้แสดงเฉพาะงานที่ยังต้องทำที่นี่ · งานที่ส่งไปแท็บ 2 แล้ว (รวมตรวจแล้ว / ส่งบัญชีแล้ว) และงานยกเลิก ซ่อนไว้
+    const show = showAll ? jobs : jobs.filter(inJobsTab);
+    const hidden = jobs.length - jobs.filter(inJobsTab).length;
+    const moved = new Map();   // ชุดงาน → จำนวนงานที่ส่งไปแท็บ 2 แล้ว (ไม่นับงานยกเลิก)
+    for (const j of jobs) if (!inJobsTab(j) && j.status !== 'cancelled') moved.set(keyOf(j), (moved.get(keyOf(j)) || 0) + 1);
+    table.querySelector('#empty').innerHTML = show.length ? '' : `<tr><td colspan="${COLS}" class="muted" style="text-align: left; padding: 18px 16px">${
+      jobs.length ? 'ไม่มีงานค้างในแท็บนี้ · งานที่ส่งไปหน้า Draft ใบแจ้งหนี้แล้วอยู่ที่แท็บ 2' : 'ยังไม่มีงาน'}</td></tr>`;
     groups = new Map();
-    for (const j of jobs) {
-      const key = `${j.kind}|${j.bl_no || ''}|${j.customer || ''}`;
+    for (const j of show) {
+      const key = keyOf(j);
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(j);
     }
@@ -135,31 +152,35 @@ export async function mount(root, ctx) {
       list.sort((a, b) => a.job_no.localeCompare(b.job_no));
       const g = list[0];
       const sum = groupSummary(list);
+      const stages = {};
+      for (const j of list) stages[stageOf(j)] = (stages[stageOf(j)] || 0) + 1;
       const open = isOpen(key);
       const bl = g.bl_no || '(ยังไม่มี)';
       const customer = g.customer || g.source_data?.customer_raw || '(ยังไม่ระบุลูกค้า)';
       const shippers = sum.shippers.filter((x) => x.toLowerCase() !== customer.toLowerCase());
+      const gone = showAll ? 0 : moved.get(key) || 0;
       const tb = document.createElement('tbody');
       tb.dataset.bl = g.bl_no || '';
       tb.dataset.g = key;
       tb.classList.toggle('shut', !open);
-      // บรรทัดบน: Job type · BL · ลูกค้า · Shipper · PIC · จำนวนตู้ — บรรทัดล่าง: สถานะ · ขั้น Draft ใบแจ้งหนี้ · วันที่ · เส้นทาง
+      // บรรทัดบน: Service Type · BL · ลูกค้า · Shipper · PIC · จำนวนตู้ — บรรทัดล่าง: สถานะ · วันที่ · เส้นทาง
       tb.innerHTML = `<tr class="grp"><td colspan="${COLS}"><div class="grp-in">
         ${canEdit ? `<input type="checkbox" data-pick-g ${picked.has(key) ? 'checked' : ''} ${sum.toSend.length ? '' : 'disabled'}
           aria-label="เลือกชุดงาน BL ${esc(bl)} เพื่อส่งไปหน้า Draft ใบแจ้งหนี้"
-          title="${sum.toSend.length ? `ส่งไปหน้า Draft ใบแจ้งหนี้ได้ ${sum.toSend.length} งาน` : sum.inDraft ? 'อยู่หน้า Draft ใบแจ้งหนี้แล้ว' : 'ยังไม่มีงานสถานะ Draft ให้ส่ง'}">` : ''}
+          title="${sum.toSend.length ? `ส่งไปหน้า Draft ใบแจ้งหนี้ได้ ${sum.toSend.length} งาน` : 'ยังไม่มีงานสถานะ Draft ให้ส่ง (กรอกข้อมูลที่ขาดให้ครบก่อน)'}">` : ''}
         <button type="button" class="grp-tog" data-tog aria-expanded="${open}" aria-label="${open ? 'หุบ' : 'ขยาย'} BL ${esc(bl)}">${open ? '▾' : '▸'}</button>
         <div class="grow">
-          <div class="l1"><b>${g.kind === 'TR' ? 'TR · ขนส่ง' : 'SV · บริการ'}</b> · BL <b>${esc(bl)}</b> · ${esc(customer)}${shippers.length ? ` · <small>Shipper</small> ${esc(shippers.join(', '))}` : ''}
+          <div class="l1"><b>${esc(sum.services.join(', ') || '(ยังไม่ระบุ Service Type)')}</b> · BL <b>${esc(bl)}</b> · ${esc(customer)}${shippers.length ? ` · <small>Shipper</small> ${esc(shippers.join(', '))}` : ''}
             · <small>PIC</small> ${esc(sum.pics.join(', ') || '–')} · ${list.length} ${g.kind === 'TR' ? 'ตู้' : 'งาน'}</div>
-          <div class="l2">${STATUS_ORDER.filter((st) => sum.counts[st]).map((st) => `<span class="badge ${BADGE[st]}">${STATUS_LABEL[st]} ${sum.counts[st]}</span>`).join(' ')}
-            ${sum.inDraft ? `<span class="badge ok">อยู่หน้า Draft ใบแจ้งหนี้ ${sum.inDraft}</span>` : ''}${sum.toSend.length ? ` <span class="badge warn">ยังไม่ส่งไปหน้า Draft ${sum.toSend.length}</span>` : ''}
+          <div class="l2">${STAGE_ORDER.filter((st) => stages[st]).map((st) => `<span class="badge ${BADGE[st]}">${STAGE_LABEL[st]} ${stages[st]}</span>`).join(' ')}
+            ${gone ? `<span>· ส่งไปแท็บ 2 แล้ว ${gone} ${g.kind === 'TR' ? 'ตู้' : 'งาน'}</span>` : ''}
             ${sum.etas.length ? `<span>· ETA ${esc(dates(sum.etas))}</span>` : ''}${sum.effectives.length ? ` <span>· Effective ${esc(dates(sum.effectives))}</span>` : ''}${sum.routes.length ? ` <span>· ${esc(sum.routes.join(', '))}</span>` : ''}</div>
         </div></div></td></tr>`
         + list.map(row).join('');
       table.append(tb);
     }
-    root.querySelector('#jobs-sum').textContent = jobs.length ? `${groups.size} ชุดงาน · ${jobs.length} งาน` : '';
+    root.querySelector('#jobs-sum').textContent = show.length ? `${groups.size} ชุดงาน · ${show.length} งาน` : '';
+    root.querySelector('#hidden-n').textContent = hidden ? `(${hidden})` : '';
     renderPick();
   }
 
@@ -168,6 +189,11 @@ export async function mount(root, ctx) {
     const btn = root.querySelector('#to-draft');
     btn.textContent = `ส่งไปหน้า Draft ใบแจ้งหนี้ (${picked.size ? `${picked.size} ชุด · ${n} งาน` : '0'})`;
     btn.disabled = !picked.size;
+    const can = sendable();
+    const all = root.querySelector('#pick-all');
+    all.disabled = !can.length;
+    all.checked = can.length > 0 && can.every((k) => picked.has(k));
+    all.indeterminate = !all.checked && can.some((k) => picked.has(k));
   }
 
   function setOpen(tb, open) {
@@ -187,7 +213,7 @@ export async function mount(root, ctx) {
     ].join(' ') : '';
     const place = (code) => esc(code || '–');
     return `<tr data-job="${j.id}">
-      <td><div class="jobno">${esc(j.job_no)} <span class="badge ${BADGE[j.status]}">${STATUS_LABEL[j.status]}</span>
+      <td><div class="jobno">${esc(j.job_no)} <span class="badge ${BADGE[stageOf(j)]}">${STAGE_LABEL[stageOf(j)]}</span>
         ${j.source_data?.test ? '<span class="badge err" title="KOLA ส่งมาจากเมนูทดสอบส่งแพลน ไม่ใช่การสั่งลากจริง">ทดสอบ</span>' : ''}</div>
         <div class="cno">${esc(j.container_no || (j.kind === 'SV' ? 'งานบริการ' : '(ยังไม่มีเลขตู้)'))}</div>
         ${j.plan_cancel ? `<div><span class="badge err">${PLAN_CANCEL_LABEL[j.plan_cancel]}</span></div>` : ''}
@@ -199,6 +225,19 @@ export async function mount(root, ctx) {
     </tr>${j.kola_resent_after_cancel ? `<tr class="kola-warn"><td colspan="${COLS}">⚠ KOLA ส่งตู้ ${esc(j.container_no)} มาอีกครั้งหลังงานนี้ถูกยกเลิก · ระบบไม่เปิดงานกลับเอง ถ้าต้องทำต่อให้เปิดงานใหม่</td></tr>` : ''}`;
   }
 
+  // เลือกทั้งหมด = ทุกชุดงานที่มีงานพร้อมส่ง (สถานะ Draft) ตามที่แสดงอยู่
+  root.querySelector('#pick-all').addEventListener('change', (e) => {
+    picked.clear();
+    if (e.target.checked) for (const k of sendable()) picked.add(k);
+    for (const box of table.querySelectorAll('input[data-pick-g]')) box.checked = picked.has(box.closest('tbody').dataset.g);
+    renderPick();
+  });
+  root.querySelector('#show-all').addEventListener('change', (e) => { showAll = e.target.checked; render(); });
+  // แถบปุ่มของการ์ดตรึงใต้แถบบนของหน้า · หัวคอลัมน์ตรึงต่อใต้แถบปุ่ม — วัดความสูงแถบปุ่มไว้ให้ CSS (public/css/sale.css)
+  const card = root.querySelector('.jobs-card');
+  const bar = card.querySelector('.hd');
+  const ro = new ResizeObserver(() => card.style.setProperty('--bar-h', `${bar.offsetHeight}px`));
+  ro.observe(bar);
   root.querySelector('#open-all').addEventListener('click', () => { for (const tb of table.querySelectorAll('tbody[data-g]')) setOpen(tb, true); });
   root.querySelector('#shut-all').addEventListener('click', () => { for (const tb of table.querySelectorAll('tbody[data-g]')) setOpen(tb, false); });
 
@@ -419,5 +458,5 @@ export async function mount(root, ctx) {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'jobs' }, () => load())
     .subscribe();
   await load();
-  return { unmount: () => sb.removeChannel(ch) };
+  return { unmount: () => { sb.removeChannel(ch); ro.disconnect(); } };
 }

@@ -359,6 +359,7 @@ async function readBook(buf) {
   applyBtn.disabled = true;
   try {
     const XLSX = await import(XLSX_URL);
+    await ready;   // เทียบกับข้อมูลในระบบ — ถ้ายังโหลดไม่เสร็จ สรุปจะบอกผิดว่าทุกคนเป็นคนใหม่
     showPreview(readFleetBook(XLSX, XLSX.read(buf, { type: 'array' })));
   } catch (e) {
     sheet = null;
@@ -407,5 +408,6 @@ applyBtn.addEventListener('click', async () => {
 });
 
 // โหลดข้อมูลก่อนเปิดหัวข้อ ฟอร์มจะได้มีรายชื่อคนขับ / ทะเบียนครบ
-await load();
+const ready = load();
+await ready;
 open(topic);

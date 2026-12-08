@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { missingFields, parsePastedContainers, boxesFromRows, STATUS_LABEL, REQUEST_LABEL, requestLabel, inDraftStage, groupSummary } from '../../public/js/lib/jobs.js';
+import { missingFields, parsePastedContainers, boxesFromRows, STATUS_LABEL, REQUEST_LABEL, requestLabel, inDraftStage, inJobsTab, groupSummary } from '../../public/js/lib/jobs.js';
 
 const full = {
   kind: 'TR', customer: 'KOLA SHIPPING', service_type: 'Import Cons', description: 'Used car', bl_no: 'OOLU2300001100',
@@ -74,6 +74,17 @@ describe('inDraftStage', () => {
   });
 });
 
+describe('inJobsTab', () => {
+  it('tab 1 keeps only jobs still to be worked on there', () => {
+    expect(inJobsTab({ ...full, status: 'wait_info' })).toBe(true);
+    expect(inJobsTab({ ...full, status: 'draft' })).toBe(true);                                          // ข้อมูลครบ ยังไม่ได้ส่งไปแท็บ 2
+    expect(inJobsTab({ ...full, status: 'draft', to_draft_at: '2026-12-08T03:00:00Z' })).toBe(false);    // ส่งไปแท็บ 2 แล้ว
+    expect(inJobsTab({ ...full, status: 'draft', source: 'KOLA' })).toBe(false);                         // Used car จาก KOLA ลัดไปแท็บ 2
+    expect(inJobsTab({ ...full, status: 'wait_info', source: 'KOLA', destination: '' })).toBe(true);     // จาก KOLA แต่ข้อมูลยังไม่ครบ
+    for (const status of ['checked', 'sent', 'cancelled']) expect(inJobsTab({ ...full, status })).toBe(false);
+  });
+});
+
 describe('groupSummary', () => {
   const box = (over) => ({ ...full, status: 'draft', pic: 'PIC A', eta: '2026-12-06', ...over });
   it('lists shipper and PIC once, and splits Draft jobs into sent / not yet sent to the draft tab', () => {
@@ -83,6 +94,7 @@ describe('groupSummary', () => {
       box({ status: 'wait_info', description: '', pic: ' ' }),
     ]);
     expect(s.shippers).toEqual(['SHIPPER ONE']);
+    expect(s.services).toEqual(['Import Cons']);
     expect(s.pics).toEqual(['PIC A', 'PIC B']);
     expect(s.counts).toEqual({ draft: 2, wait_info: 1 });
     expect(s.toSend).toHaveLength(1);

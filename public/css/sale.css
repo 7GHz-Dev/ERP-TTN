@@ -5,15 +5,22 @@
 .filters button[aria-pressed="true"] { background: var(--navy); border-color: var(--navy); color: #fff; }
 tbody[data-bl] tr.grp td { background: #FAFBFC; font-size: 13px; color: var(--muted); }
 
-/* ตารางงานแท็บ 1: ทุกคอลัมน์อยู่กึ่งกลาง (คอลัมน์แรกชิดซ้าย) · หัวตารางตรึงตอนเลื่อน · ชุดงาน (BL) หุบ/ขยายได้ */
+/* ตารางงานแท็บ 1: ทุกคอลัมน์อยู่กึ่งกลาง (คอลัมน์แรกชิดซ้าย) · ชุดงาน (BL) หุบ/ขยายได้
+   ตอนเลื่อนลง: แถบปุ่มของการ์ด (เลือกทั้งหมด · ส่งไปหน้า Draft) ตรึงใต้แถบบนของหน้า (57px) · หัวคอลัมน์ตรึงต่อใต้แถบปุ่ม (--bar-h จาก sale-jobs.js) */
+.jobs-card > .hd { position: sticky; top: 57px; z-index: 6; background: #fff; border-radius: var(--radius) var(--radius) 0 0; }
+.jobs-card .pick-all, .jobs-card .show-all { gap: 6px; font-size: 13px; cursor: pointer; flex-wrap: nowrap; }
+.jobs-card .pick-all { margin-left: 8px; }
+.jobs-card .show-all { font-size: 12px; }
 table.jobs-tbl th, table.jobs-tbl td { text-align: center; }
 table.jobs-tbl th:first-child, table.jobs-tbl td:first-child { text-align: left; }
 table.jobs-tbl td.kg { font-variant-numeric: tabular-nums; }
 table.jobs-tbl thead th { position: sticky; top: 0; z-index: 5; background: #fff; border-bottom: 0; box-shadow: inset 0 -1px 0 var(--line); }
-.jobs-wrap { max-height: calc(100vh - 80px); overflow: auto; }
-@media (min-width: 1340px) {   /* จอกว้างพอ: ตารางไม่ต้องเลื่อนแนวนอน หัวตารางตรึงใต้แถบบนของหน้า */
+/* จอแคบ: ตารางเลื่อนแนวนอนได้ จึงเลื่อนในกรอบของตัวเอง (หัวคอลัมน์ตรึงที่ขอบบนของกรอบ) */
+/* เผื่อระยะขอบล่างของหน้า (24px) — ไม่งั้นเลื่อนหน้าจนสุดแล้วหัวคอลัมน์จะมุดใต้แถบปุ่มที่ตรึงอยู่ */
+.jobs-wrap { max-height: calc(100vh - 57px - var(--bar-h, 56px) - 40px); overflow: auto; }
+@media (min-width: 1100px) {   /* จอกว้างพอ: ตารางไม่ต้องเลื่อนแนวนอน เลื่อนทั้งหน้า หัวคอลัมน์ตรึงใต้แถบปุ่ม */
   .jobs-wrap { max-height: none; overflow: visible; }
-  table.jobs-tbl thead th { top: 57px; }
+  table.jobs-tbl thead th { top: calc(57px + var(--bar-h, 56px)); }
 }
 table.jobs-tbl tr.grp { cursor: pointer; }
 table.jobs-tbl tr.grp td { padding: 10px 12px; border-top: 1px solid var(--line); }

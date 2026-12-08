@@ -29,6 +29,12 @@ export function inDraftStage(job) {
     || (job.source === DRAFT_SHORTCUT.source && job.description === DRAFT_SHORTCUT.description);
 }
 
+// งานที่ยังต้องทำในแท็บ 1 (ใส่ข้อมูลงาน): รอข้อมูล หรือ Draft ที่ยังไม่ได้ส่งไปหน้า Draft ใบแจ้งหนี้
+// งานที่ส่งไปแท็บ 2 แล้ว / ตรวจแล้ว / ส่งบัญชีแล้ว / ยกเลิก ไม่แสดงในแท็บ 1 (ดูได้เมื่อเปิด "ดูงานที่ส่งไปแล้ว / ยกเลิก")
+export function inJobsTab(job) {
+  return job.status === 'wait_info' || (job.status === 'draft' && !inDraftStage(job));
+}
+
 // Shipper ของงาน: ที่ KOLA ส่งมา (shipper · ถ้าไม่มีใช้ชื่อลูกค้าในข้อมูล KOLA)
 export const shipperOf = (job) => String(job.source_data?.shipper || job.source_data?.customer_raw || '').trim();
 
@@ -52,6 +58,7 @@ export function groupSummary(list) {
     toSend,
     inDraft: drafts.length - toSend.length,
     open: list.some((j) => !['sent', 'cancelled'].includes(j.status)),
+    services: uniq(list.map((j) => j.service_type)),
     shippers: uniq(list.map(shipperOf)),
     pics: uniq(list.map((j) => j.pic)),
     etas: uniq(list.map((j) => j.eta)).sort(),
