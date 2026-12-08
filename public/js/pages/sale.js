@@ -3,6 +3,7 @@ import { initPage } from '../shell.js';
 import { sb } from '../sb.js';
 import { esc, toastError } from '../ui.js';
 import { DESKS, DESK_LABEL, deskOfRole, canEditDesk, pickDesk } from '../lib/desk.js';
+import { inDraftStage } from '../lib/jobs.js';
 
 const TABS = ['jobs', 'drafts', 'request', 'invoices', 'find'];
 const { user } = await initPage({ page: 'sale' });
@@ -35,9 +36,12 @@ document.getElementById('desk-note').textContent = desk === 'kola'
 const ctx = { user, desk, canEdit: canEditDesk(user.role, desk), lookups: await loadLookups().catch((e) => { toastError(e); return {}; }), go, refreshCounts };
 
 async function refreshCounts() {
-  const { data } = await sb.from('jobs').select('status').eq('desk', desk).in('status', ['draft', 'checked']);
+  const { data } = await sb.from('jobs').select('status, source, description, to_draft_at').eq('desk', desk).in('status', ['draft', 'checked']);
   const n = { drafts: 0, request: 0 };
-  for (const j of data || []) n[j.status === 'draft' ? 'drafts' : 'request'] += 1;
+  for (const j of data || []) {
+    if (j.status === 'checked') n.request += 1;
+    else if (inDraftStage(j)) n.drafts += 1;   // แท็บ 2 นับเฉพาะงานที่ส่งมาจากแท็บ 1 แล้ว
+  }
   for (const b of tabBtns) {
     b.querySelector('.count')?.remove();
     if (n[b.dataset.tab]) b.insertAdjacentHTML('beforeend', `<span class="count">(${n[b.dataset.tab]})</span>`);
@@ -45,7 +49,9 @@ async function refreshCounts() {
 }
 
 let current = null;
+let nav = 0;   // ลำดับการเปลี่ยนแท็บ — แท็บที่ยังโหลดไม่เสร็จตอนผู้ใช้กดแท็บอื่น ต้องไม่เขียนทับแท็บใหม่
 async function go(tab, params = {}) {
+  const me = ++nav;
   if (!TABS.includes(tab)) tab = 'jobs';
   const url = new URL(location.pathname, location.origin);
   if (tab !== 'jobs' || Object.keys(params).length) url.searchParams.set('tab', tab);
@@ -54,13 +60,18 @@ async function go(tab, params = {}) {
   history.replaceState(null, '', url);
   for (const b of tabBtns) b.setAttribute('aria-selected', String(b.dataset.tab === tab));
   current?.unmount?.();
-  root.innerHTML = '';
+  current = null;
+  // แต่ละแท็บวาดในกล่องของตัวเอง: แท็บเก่าที่โหลดช้าจะวาดลงกล่องที่ถูกถอดออกแล้ว ไม่กระทบแท็บใหม่
+  const host = document.createElement('div');
+  root.replaceChildren(host);
   try {
     const mod = await import(`./sale-${tab}.js`);
-    current = (await mod.mount(root, { ...ctx, params: { ...Object.fromEntries(url.searchParams), tab } })) || null;
+    const mounted = (await mod.mount(host, { ...ctx, params: { ...Object.fromEntries(url.searchParams), tab } })) || null;
+    if (me !== nav) return void mounted?.unmount?.();
+    current = mounted;
   } catch (e) {
-    current = null;
-    root.innerHTML = /Failed to fetch dynamically imported module|Importing a module script failed/.test(String(e?.message))
+    if (me !== nav) return;
+    host.innerHTML = /Failed to fetch dynamically imported module|Importing a module script failed/.test(String(e?.message))
       ? '<p class="muted">แท็บนี้กำลังสร้าง</p>' : `<div class="banner err">${esc(e?.message || e)}</div>`;
   }
   refreshCounts();

@@ -26,6 +26,9 @@ test.beforeAll(async () => {
     if (m.error) throw m.error;
     monthly.push(m.data);
   }
+  // แท็บ 2 แสดงเฉพาะงานที่ Sale ส่งมาจากแท็บ 1 แล้ว (ติ๊กชุดงาน → ส่งไปหน้า Draft ใบแจ้งหนี้)
+  const sent = await sale.rpc('jobs_to_draft', { p_ids: [jobId, ...monthly.map((m) => m.id)] });
+  if (sent.error) throw sent.error;
 });
 test.afterAll(cleanup);
 
@@ -71,7 +74,7 @@ test('filter by Effective date → select all shown → Draft invoice form in th
   await expect(page.locator('#list')).not.toContainText(monthly[2].job_no);
 
   await page.getByLabel('เลือกทั้งหมดที่แสดง').check();
-  await expect(page.getByRole('button', { name: 'ตรวจแล้ว · ย้ายไปรวมชุด (2)' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'ตรวจแล้ว · ส่ง Transport plan (2)' })).toBeEnabled();
   await page.getByRole('button', { name: 'ดูใบแจ้งหนี้ฉบับร่าง · ส่งทีเดียว (2)' }).click();
 
   // ฟอร์มแบบใบวางบิล/ใบแจ้งหนี้ แต่เป็นฉบับร่าง · 2 Job ราคาเดียวกัน = บรรทัดเดียว
@@ -84,7 +87,7 @@ test('filter by Effective date → select all shown → Draft invoice form in th
   await expect(paper.locator('[data-inv="no"]')).toHaveText('ออกโดยสำนักงานบัญชี');
   const line = paper.locator('[data-inv-line]');
   await expect(line).toHaveCount(1);
-  await expect(line.locator('td')).toHaveText(['1', 'ค่าขนส่ง', '2', 'งาน', '23,000.00', '', 'ยกเว้น', '1%', '46,000.00']);
+  await expect(line.locator('td')).toHaveText(['1', 'ค่าขนส่ง', '2', 'ตู้', '23,000.00', '', 'ยกเว้น', '1%', '46,000.00']);   // หน่วยตามรายการราคา (งาน TR = ตู้)
   await expect(paper.locator('[data-inv="incl"]')).toHaveText('46,000.00 บาท');
   await expect(paper.locator('[data-inv="wht"]')).toHaveText('460.00 บาท');
   await expect(paper.locator('[data-inv="net"]')).toHaveText('45,540.00 บาท');
@@ -129,6 +132,8 @@ test('the drawer closes without sending; jobs of two customers cannot be sent as
     if (j.error) throw j.error;
     made.push(j.data);
   }
+  const sent = await sale.rpc('jobs_to_draft', { p_ids: made.map((m) => m.id) });
+  if (sent.error) throw sent.error;
   await loginAs(page, 'sale');
   await page.goto('/sale?tab=drafts');
   await page.getByLabel('ค้นหา Draft').fill(BL_X);
@@ -145,4 +150,76 @@ test('the drawer closes without sending; jobs of two customers cannot be sent as
   // เอาตัวเลือกทั้งหมดออก = ไม่มีงานถูกเลือก
   await page.getByLabel('เลือกทั้งหมดที่แสดง').uncheck();
   await expect(page.getByRole('button', { name: 'ดูใบแจ้งหนี้ฉบับร่าง · ส่งทีเดียว (0)' })).toBeDisabled();
+});
+
+test('draft list layout, Shipper search, unit dropdown and copying prices to the other selected jobs', async ({ page }) => {
+  const sale = await asRole('sale');
+  const BL_C = `TESTBL${tag}C`;
+  const A = `TEST SHIPPER A ${tag}`;
+  const B = `TEST SHIPPER B ${tag}`;
+  const made = [];
+  for (const n of [1, 2, 3]) {
+    const j = await sale.rpc('job_create', { p: { kind: 'TR', customer: CUSTOMER, origin: 'LCH', destination: 'MSFZ', service_type: 'Import Cons', description: 'Used car',
+      bl_no: BL_C, pic: 'TEST PIC', effective_date: '2099-09-01', container_no: `TSTC${String(Date.now()).slice(-6)}${n}` } });
+    if (j.error) throw j.error;
+    made.push(j.data);
+    await sql(`update public.jobs set source_data = $1 where id = $2`, [JSON.stringify({ shipper: n === 3 ? B : A }), j.data.id]);
+  }
+  const sent = await sale.rpc('jobs_to_draft', { p_ids: made.map((m) => m.id) });
+  if (sent.error) throw sent.error;
+
+  await loginAs(page, 'sale');
+  await page.goto('/sale?tab=drafts');
+  await expect(page.locator('#shown')).toHaveText(/\(\d+\)/);
+  await page.getByLabel('ค้นหา Draft').fill(BL_C);
+  const items = page.locator('#list [data-open]');
+  await expect(items).toHaveCount(3);
+
+  // รายการ: Job No. เล็กจาง · รับตู้ตัวหนา / ลูกค้า / Shipper · PIC / BL · เลขตู้ตัวหนาใหญ่ / ยอดรวมภาษี
+  const first = page.locator(`#list [data-open="${made[0].id}"]`);
+  await first.click();
+  await expect(first).toHaveText(`${made[0].job_no} · รับตู้ 01/09/2099 ${CUSTOMER} ${A} · PIC TEST PIC BL ${BL_C} · ${made[0].container_no} ยอดรวมภาษี 23,000.00 VAT 0% · WHT 1%`);
+  const look = await first.evaluate((b) => ['.d-job', '.d-eff', '.d-cno'].map((c) => {
+    const cs = getComputedStyle(b.querySelector(c));
+    return [parseFloat(cs.fontSize), Number(cs.fontWeight)];
+  }));
+  expect(look[0][1]).toBeLessThan(look[1][1]);          // Job No. ไม่หนา · รับตู้หนา
+  expect(look[2][0]).toBeGreaterThan(look[0][0]);       // เลขตู้ใหญ่กว่า Job No.
+  expect(look[2][1]).toBeGreaterThanOrEqual(700);
+
+  // ค้นหา Shipper: พิมพ์แล้วกรองทันที · เลือกจากรายชื่อได้ · ล้างได้
+  const shipper = page.getByRole('combobox', { name: 'ค้นหา Shipper' });
+  await shipper.click();
+  await expect(page.getByRole('option', { name: new RegExp(`${A} · 2 งาน`) })).toBeVisible();
+  await shipper.fill(`shipper b ${tag.toLowerCase()}`);
+  await expect(page.locator('#shipper-dd [role="option"]')).toHaveCount(1);
+  await expect(items).toHaveCount(1);
+  await expect(items).toContainText(B);
+  await page.getByRole('button', { name: 'ล้าง Shipper' }).click();
+  await expect(items).toHaveCount(3);
+  await shipper.click();
+  await page.getByRole('option', { name: new RegExp(A) }).click();
+  await expect(shipper).toHaveValue(A);
+  await expect(items).toHaveCount(2);
+  await page.getByRole('button', { name: 'ล้าง Shipper' }).click();
+  await expect(items).toHaveCount(3);
+
+  // Unit = จำนวน + หน่วย (ตู้ / BL / ...) · บันทึกแล้วคัดลอกราคาชุดนี้ไปงานอื่นที่ติ๊กเลือก
+  const editor = page.locator('#editor');
+  const line = editor.locator('#lines tr').first();
+  await expect(line.getByLabel('หน่วย')).toHaveValue('ตู้');
+  await line.getByLabel('หน่วย').selectOption('BL');
+  await line.getByLabel('Unit Price').fill('1000');
+  const copy = editor.getByRole('button', { name: /^คัดลอกราคาชุดนี้ไปงานที่เลือก/ });
+  await expect(copy).toBeDisabled();
+  await page.getByLabel(`เลือก ${made[1].job_no}`).check();
+  await page.getByLabel(`เลือก ${made[2].job_no}`).check();
+  await expect(copy).toHaveText('คัดลอกราคาชุดนี้ไปงานที่เลือก (2)');
+  page.once('dialog', (d) => d.accept());
+  await copy.click();
+  await expect(page.locator('.toast.ok', { hasText: `คัดลอกราคาของ ${made[0].job_no} ไป 2 งานแล้ว` })).toBeVisible();
+  const lines = await sql(`select j.job_no, l.unit_label, l.unit_price::float price from public.job_lines l join public.jobs j on j.id = l.job_id
+    where j.bl_no = $1 order by j.job_no, l.sort`, [BL_C]);
+  expect(lines).toEqual(made.map((m) => ({ job_no: m.job_no, unit_label: 'BL', price: 1000 })));
+  await expect(page.locator(`#list [data-open="${made[2].id}"]`)).toContainText('ยอดรวมภาษี 1,000.00');
 });

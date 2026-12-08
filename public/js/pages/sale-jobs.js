@@ -1,19 +1,15 @@
 // Sale แท็บ 1: ใส่ข้อมูลงาน · จัดกลุ่มตาม Bill of Lading · เปิดงาน TR/SV · วางเลขตู้จาก Excel · งานจาก KOLA
+// ชุดงาน (BL) หุบ/ขยายได้ · ติ๊กชุดงานแล้วส่งไปหน้า Draft ใบแจ้งหนี้ (แท็บ 2) — งาน Used car จาก KOLA ลัดไปเอง (lib/jobs.js inDraftStage)
 import { sb, rpc } from '../sb.js';
 import { KOLA_POKE_URL } from '../config.js';
 import { esc, el, toast, toastError, confirmDialog } from '../ui.js';
 import { fmtDate, todayBkk } from '../lib/dates.js';
-import { STATUS_LABEL, missingFields, parsePastedContainers, boxesFromRows } from '../lib/jobs.js';
+import { STATUS_LABEL, missingFields, parsePastedContainers, boxesFromRows, groupSummary, PLAN_CANCEL_LABEL } from '../lib/jobs.js';
 
-const FILTERS = [
-  ['all', 'ทั้งหมด', () => true],
-  ['wait_info', 'รอข้อมูล', (j) => j.status === 'wait_info'],
-  ['draft', 'Draft', (j) => j.status === 'draft'],
-  ['checked', 'ตรวจแล้ว', (j) => j.status === 'checked'],
-  ['sent', 'ส่งแล้ว', (j) => j.status === 'sent'],
-  ['cancelled', 'ยกเลิก', (j) => j.status === 'cancelled'],
-  ['kola', 'จาก KOLA', (j) => j.source === 'KOLA'],
-];
+const STATUS_ORDER = ['wait_info', 'draft', 'checked', 'sent', 'cancelled'];
+const COLS = 11;
+// ชุดงานที่ผู้ใช้กดหุบ/ขยายเอง (ฝั่ง|กลุ่ม → เปิดอยู่ไหม) — จำไว้ระหว่างสลับแท็บ · ชุดที่ไม่เคยกดใช้ค่าเริ่มต้นจาก groupSummary().open
+const openState = new Map();
 const BADGE = { wait_info: 'warn', draft: 'info', checked: 'ok', sent: 'navy', cancelled: 'err' };
 // รอบการส่งแพลนจาก ERP KOLA ที่รอรับทราบ (kola_plan_rounds · supabase/migrations/2026120715_kola_rounds.sql)
 const ROUND_ACTION = { add: ['เพิ่ม', 'ok'], edit: ['แก้', 'info'], move: ['ย้ายวัน', 'warn'], remove: ['ลด', 'err'] };
@@ -38,7 +34,8 @@ export async function mount(root, ctx) {
   const canOpen = canEdit && ctx.desk === 'general'; // งานที่เปิดเองเป็นของ Sale งานทั่วไป
   const lk = ctx.lookups;
   let jobs = [];
-  let filter = 'all';
+  const picked = new Set();   // ชุดงาน (กลุ่ม BL) ที่ติ๊กไว้เพื่อส่งไปหน้า Draft ใบแจ้งหนี้
+  let groups = new Map();
   let rounds = [];   // รอบจาก ERP KOLA ที่รอรับทราบ (เฉพาะฝั่ง Sale KOLA)
 
   root.innerHTML = `
@@ -51,11 +48,14 @@ export async function mount(root, ctx) {
     </div>
     <section class="card" id="kola-rounds" style="margin-bottom: 16px" hidden></section>
     <section class="card">
-      <div class="hd"><h2 class="grow">ข้อมูลงาน</h2><div class="filters" role="group" aria-label="กรอง" id="filters"></div></div>
-      <div class="tbl-wrap">
-        <table class="tbl" style="min-width: 1200px">
-          <thead><tr><th>Job No. / Container No.</th><th>Description</th><th>PIC</th><th>ETA</th><th>Effective</th>
-            <th class="num">Cargo Weight (KG)</th><th>Shipping Line</th><th>Origin</th><th>Destination</th><th>POD</th>
+      <div class="hd"><h2>ข้อมูลงาน</h2><span class="muted grow" id="jobs-sum" style="font-size: 12px"></span>
+        <button class="btn sm" type="button" id="open-all">ขยายทั้งหมด</button>
+        <button class="btn sm" type="button" id="shut-all">หุบทั้งหมด</button>
+        <button class="btn sm primary" type="button" id="to-draft" disabled ${canEdit ? '' : 'hidden'}>ส่งไปหน้า Draft ใบแจ้งหนี้ (0)</button></div>
+      <div class="tbl-wrap jobs-wrap">
+        <table class="tbl jobs-tbl" style="min-width: 1120px">
+          <thead><tr><th>Job No. / Container No.</th><th>Description</th><th>ETA</th><th>Effective</th>
+            <th>Cargo Weight (KG)</th><th>Shipping Line</th><th>Origin</th><th>Destination</th><th>POD</th>
             <th>Customer Requirement</th><th></th></tr></thead>
           <tbody id="empty"></tbody>
         </table>
@@ -90,9 +90,7 @@ export async function mount(root, ctx) {
       ${rounds.length ? `<div class="hd"><h2 class="grow">แพลนจาก ERP KOLA รอรับทราบ · ${rounds.length} รอบ · ${total} รายการ</h2>
         <button class="btn primary" type="button" id="round-ack" ${canEdit ? '' : 'hidden'}>รับทราบและปรับแพลน</button></div>
       <div class="bd">
-        <div class="banner warn" style="margin-bottom: 10px">งานในหน้านี้ยังไม่เปลี่ยนจนกว่าจะกดรับทราบ — กดแล้วระบบปรับงานจาก KOLA ตามทุกรอบด้านล่าง (เรียงตามเวลาที่ KOLA ส่ง):
-          เพิ่ม / แก้ / ย้ายวันตามที่ KOLA ส่ง · BL หรือตู้ที่ KOLA ลดออก = ยกเลิกงาน (งานที่ส่งบัญชีแล้วไม่ยกเลิก)</div>
-        ${rounds.map((r) => `<div style="margin-top: 10px"><b>${esc(roundWhen(r.sent_at))}</b> <span class="muted">· ส่งโดย ${esc(r.sent_by || 'KOLA')} · ${(r.ops || []).length} รายการ</span>
+        ${rounds.map((r, i) => `<div style="margin-top: ${i ? 10 : 0}px"><b>${esc(roundWhen(r.sent_at))}</b> <span class="muted">· ส่งโดย ${esc(r.sent_by || 'KOLA')} · ${(r.ops || []).length} รายการ</span>
           <ul style="margin: 4px 0 0; padding-left: 0; list-style: none">${(r.ops || []).map((op) => `<li style="margin: 4px 0">
             <span class="badge ${(ROUND_ACTION[op.action] || [])[1] || ''}">${esc((ROUND_ACTION[op.action] || [op.action])[0])}</span>
             ${op.test ? '<span class="badge err">ทดสอบ</span>' : ''} <b>${esc(op.bl)}</b>${op.customer ? ` · ${esc(op.customer)}` : ''}
@@ -119,60 +117,114 @@ export async function mount(root, ctx) {
     } catch (err) { e.target.disabled = false; toastError(err); }
   }
 
+  const gkey = (k) => `${ctx.desk}|${k}`;
+  const isOpen = (k) => (openState.has(gkey(k)) ? openState.get(gkey(k)) : groupSummary(groups.get(k) || []).open);
+  const dates = (list) => list.map((d) => fmtDate(d)).join(', ');
+
   function render() {
-    root.querySelector('#filters').innerHTML = FILTERS.map(([k, label, f]) =>
-      `<button type="button" data-f="${k}" aria-pressed="${k === filter}">${label} · ${jobs.filter(f).length}</button>`).join('');
-    const show = jobs.filter(FILTERS.find((f) => f[0] === filter)[2]);
     for (const tb of table.querySelectorAll('tbody[data-bl]')) tb.remove();
-    table.querySelector('#empty').innerHTML = show.length ? '' : '<tr><td colspan="12" class="muted">ไม่มีงานในตัวกรองนี้</td></tr>';
-    const groups = new Map();
-    for (const j of show) {
+    table.querySelector('#empty').innerHTML = jobs.length ? '' : `<tr><td colspan="${COLS}" class="muted">ยังไม่มีงาน</td></tr>`;
+    groups = new Map();
+    for (const j of jobs) {
       const key = `${j.kind}|${j.bl_no || ''}|${j.customer || ''}`;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(j);
     }
-    for (const list of groups.values()) {
+    for (const k of [...picked]) if (!groupSummary(groups.get(k) || []).toSend.length) picked.delete(k);
+    for (const [key, list] of groups) {
       list.sort((a, b) => a.job_no.localeCompare(b.job_no));
       const g = list[0];
-      const counts = {};
-      for (const j of list) counts[j.status] = (counts[j.status] || 0) + 1;
+      const sum = groupSummary(list);
+      const open = isOpen(key);
+      const bl = g.bl_no || '(ยังไม่มี)';
+      const customer = g.customer || g.source_data?.customer_raw || '(ยังไม่ระบุลูกค้า)';
+      const shippers = sum.shippers.filter((x) => x.toLowerCase() !== customer.toLowerCase());
       const tb = document.createElement('tbody');
       tb.dataset.bl = g.bl_no || '';
-      tb.innerHTML = `<tr class="grp"><td colspan="12"><b>${g.kind === 'TR' ? 'TR · ขนส่ง' : 'SV · บริการ'}</b>
-        · BL ${esc(g.bl_no || '(ยังไม่มี)')} · ${esc(g.customer || g.source_data?.customer_raw || '(ยังไม่ระบุลูกค้า)')} · ${list.length} ${g.kind === 'TR' ? 'ตู้' : 'งาน'}
-        <span class="muted">· ${Object.entries(counts).map(([s, n]) => `${STATUS_LABEL[s]} ${n}`).join(' · ')}</span></td></tr>`
+      tb.dataset.g = key;
+      tb.classList.toggle('shut', !open);
+      // บรรทัดบน: Job type · BL · ลูกค้า · Shipper · PIC · จำนวนตู้ — บรรทัดล่าง: สถานะ · ขั้น Draft ใบแจ้งหนี้ · วันที่ · เส้นทาง
+      tb.innerHTML = `<tr class="grp"><td colspan="${COLS}"><div class="grp-in">
+        ${canEdit ? `<input type="checkbox" data-pick-g ${picked.has(key) ? 'checked' : ''} ${sum.toSend.length ? '' : 'disabled'}
+          aria-label="เลือกชุดงาน BL ${esc(bl)} เพื่อส่งไปหน้า Draft ใบแจ้งหนี้"
+          title="${sum.toSend.length ? `ส่งไปหน้า Draft ใบแจ้งหนี้ได้ ${sum.toSend.length} งาน` : sum.inDraft ? 'อยู่หน้า Draft ใบแจ้งหนี้แล้ว' : 'ยังไม่มีงานสถานะ Draft ให้ส่ง'}">` : ''}
+        <button type="button" class="grp-tog" data-tog aria-expanded="${open}" aria-label="${open ? 'หุบ' : 'ขยาย'} BL ${esc(bl)}">${open ? '▾' : '▸'}</button>
+        <div class="grow">
+          <div class="l1"><b>${g.kind === 'TR' ? 'TR · ขนส่ง' : 'SV · บริการ'}</b> · BL <b>${esc(bl)}</b> · ${esc(customer)}${shippers.length ? ` · <small>Shipper</small> ${esc(shippers.join(', '))}` : ''}
+            · <small>PIC</small> ${esc(sum.pics.join(', ') || '–')} · ${list.length} ${g.kind === 'TR' ? 'ตู้' : 'งาน'}</div>
+          <div class="l2">${STATUS_ORDER.filter((st) => sum.counts[st]).map((st) => `<span class="badge ${BADGE[st]}">${STATUS_LABEL[st]} ${sum.counts[st]}</span>`).join(' ')}
+            ${sum.inDraft ? `<span class="badge ok">อยู่หน้า Draft ใบแจ้งหนี้ ${sum.inDraft}</span>` : ''}${sum.toSend.length ? ` <span class="badge warn">ยังไม่ส่งไปหน้า Draft ${sum.toSend.length}</span>` : ''}
+            ${sum.etas.length ? `<span>· ETA ${esc(dates(sum.etas))}</span>` : ''}${sum.effectives.length ? ` <span>· Effective ${esc(dates(sum.effectives))}</span>` : ''}${sum.routes.length ? ` <span>· ${esc(sum.routes.join(', '))}</span>` : ''}</div>
+        </div></div></td></tr>`
         + list.map(row).join('');
       table.append(tb);
     }
+    root.querySelector('#jobs-sum').textContent = jobs.length ? `${groups.size} ชุดงาน · ${jobs.length} งาน` : '';
+    renderPick();
+  }
+
+  function renderPick() {
+    const n = [...picked].reduce((t, k) => t + groupSummary(groups.get(k) || []).toSend.length, 0);
+    const btn = root.querySelector('#to-draft');
+    btn.textContent = `ส่งไปหน้า Draft ใบแจ้งหนี้ (${picked.size ? `${picked.size} ชุด · ${n} งาน` : '0'})`;
+    btn.disabled = !picked.size;
+  }
+
+  function setOpen(tb, open) {
+    openState.set(gkey(tb.dataset.g), open);
+    tb.classList.toggle('shut', !open);
+    const b = tb.querySelector('[data-tog]');
+    b.textContent = open ? '▾' : '▸';
+    b.setAttribute('aria-expanded', String(open));
+    b.setAttribute('aria-label', `${open ? 'หุบ' : 'ขยาย'} BL ${tb.dataset.bl || '(ยังไม่มี)'}`);
   }
 
   function row(j) {
     const miss = missingFields(j);
     const actions = canEdit ? [
       ['wait_info', 'draft'].includes(j.status) ? `<button class="btn sm" data-act="edit">แก้ไข</button>` : '',
-      ['wait_info', 'draft', 'checked'].includes(j.status) ? `<button class="btn sm danger" data-act="cancel">ยกเลิกงาน</button>` : '',
+      ['wait_info', 'draft', 'checked'].includes(j.status) && j.plan_cancel !== 'requested' ? `<button class="btn sm danger" data-act="cancel">ยกเลิกงาน</button>` : '',
     ].join(' ') : '';
     const place = (code) => esc(code || '–');
     return `<tr data-job="${j.id}">
       <td><div class="jobno">${esc(j.job_no)} <span class="badge ${BADGE[j.status]}">${STATUS_LABEL[j.status]}</span>
-        ${j.source === 'KOLA' ? '<span class="badge warn">จาก KOLA</span>' : ''}${j.source_data?.test ? ' <span class="badge err" title="KOLA ส่งมาจากเมนูทดสอบส่งแพลน ไม่ใช่การสั่งลากจริง">ทดสอบ</span>' : ''}</div>
-        <div class="box">${esc(j.container_no || (j.kind === 'SV' ? 'งานบริการ' : '(ยังไม่มีเลขตู้)'))}</div>
+        ${j.source_data?.test ? '<span class="badge err" title="KOLA ส่งมาจากเมนูทดสอบส่งแพลน ไม่ใช่การสั่งลากจริง">ทดสอบ</span>' : ''}</div>
+        <div class="cno">${esc(j.container_no || (j.kind === 'SV' ? 'งานบริการ' : '(ยังไม่มีเลขตู้)'))}</div>
+        ${j.plan_cancel ? `<div><span class="badge err">${PLAN_CANCEL_LABEL[j.plan_cancel]}</span></div>` : ''}
         ${j.status === 'wait_info' && miss.length ? `<div class="box" style="color: var(--warn)">ขาด: ${esc(miss.join(', '))}</div>` : ''}</td>
-      <td>${esc(j.description || '–')}</td><td>${esc(j.pic || '–')}</td><td>${fmtDate(j.eta) || '–'}</td><td>${fmtDate(j.effective_date) || '–'}</td>
-      <td class="num">${kg(j.cargo_weight_kg)}</td><td>${esc(j.shipping_line || '–')}</td><td>${place(j.origin)}</td>
+      <td>${esc(j.description || '–')}</td><td>${fmtDate(j.eta) || '–'}</td><td>${fmtDate(j.effective_date) || '–'}</td>
+      <td class="kg">${kg(j.cargo_weight_kg)}</td><td>${esc(j.shipping_line || '–')}</td><td>${place(j.origin)}</td>
       <td>${place(j.destination || j.source_data?.destination_raw)}</td><td>${esc(j.pod || '–')}</td>
       <td style="max-width: 220px">${esc(j.customer_requirement || '')}</td><td style="white-space: nowrap">${actions}</td>
-    </tr>${j.kola_resent_after_cancel ? `<tr class="kola-warn"><td colspan="12">⚠ KOLA ส่งตู้ ${esc(j.container_no)} มาอีกครั้งหลังงานนี้ถูกยกเลิก · ระบบไม่เปิดงานกลับเอง ถ้าต้องทำต่อให้เปิดงานใหม่</td></tr>` : ''}`;
+    </tr>${j.kola_resent_after_cancel ? `<tr class="kola-warn"><td colspan="${COLS}">⚠ KOLA ส่งตู้ ${esc(j.container_no)} มาอีกครั้งหลังงานนี้ถูกยกเลิก · ระบบไม่เปิดงานกลับเอง ถ้าต้องทำต่อให้เปิดงานใหม่</td></tr>` : ''}`;
   }
 
-  root.querySelector('#filters').addEventListener('click', (e) => {
-    const b = e.target.closest('button[data-f]');
-    if (!b) return;
-    filter = b.dataset.f;
-    render();
+  root.querySelector('#open-all').addEventListener('click', () => { for (const tb of table.querySelectorAll('tbody[data-g]')) setOpen(tb, true); });
+  root.querySelector('#shut-all').addEventListener('click', () => { for (const tb of table.querySelectorAll('tbody[data-g]')) setOpen(tb, false); });
+
+  // ส่งชุดงานที่ติ๊กไปหน้า Draft ใบแจ้งหนี้ — เฉพาะงานสถานะ Draft ที่ยังไม่ได้ส่ง (งานรอข้อมูลในชุดเดียวกันค้างไว้ก่อน)
+  root.querySelector('#to-draft').addEventListener('click', async (e) => {
+    const ids = [...picked].flatMap((k) => groupSummary(groups.get(k) || []).toSend.map((j) => j.id));
+    if (!ids.length) return;
+    e.target.disabled = true;
+    try {
+      const n = await rpc('jobs_to_draft', { p_ids: ids });
+      picked.clear();
+      toast(`ส่ง ${n} งานไปหน้า Draft ใบแจ้งหนี้แล้ว · ทำต่อที่แท็บ 2`, 'ok');
+      await load();
+      ctx.refreshCounts();
+    } catch (err) { toastError(err); renderPick(); }
   });
 
   table.addEventListener('click', async (e) => {
+    const pick = e.target.closest('input[data-pick-g]');
+    if (pick) {
+      const k = pick.closest('tbody').dataset.g;
+      if (pick.checked) picked.add(k); else picked.delete(k);
+      return renderPick();
+    }
+    const head = e.target.closest('tr.grp');
+    if (head) return setOpen(head.parentElement, head.parentElement.classList.contains('shut'));
     const b = e.target.closest('button[data-act]');
     if (!b) return;
     const j = jobs.find((x) => x.id === b.closest('tr').dataset.job);
@@ -347,6 +399,7 @@ export async function mount(root, ctx) {
         if (b.dataset.save === 'draft') {
           const firstDraft = made.find((m) => m.status === 'draft');
           if (!firstDraft) return toastError(new Error('งานยังกรอกไม่ครบ จึงยังทำร่างใบแจ้งหนี้ไม่ได้'));
+          await rpc('jobs_to_draft', { p_ids: made.filter((m) => m.status === 'draft').map((m) => m.id) });
           ctx.go('drafts', { job: firstDraft.id });
         }
       } catch (err) {

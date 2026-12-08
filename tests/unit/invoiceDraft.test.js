@@ -53,6 +53,14 @@ describe('buildInvoiceDraft', () => {
     expect(d.words).toBe('หนึ่งล้านสี่แสนเก้าหมื่นห้าพันบาทถ้วน');
   });
 
+  it('lines keep their unit (ตู้ / BL); the same charge in different units stays on separate lines', () => {
+    const d = buildInvoiceDraft({ jobs: [
+      job(1, [line({ unit_label: 'ตู้' }), line({ sort: 2, revenue_type: 'ค่า D/O', unit_price: 1500, unit_label: 'BL' })]),
+      job(2, [line({ unit_label: 'ตู้' }), line({ sort: 2, revenue_type: 'ค่า D/O', unit_price: 1500, unit_label: 'ตู้' })]),
+    ], creditDays: 7, date: '2026-11-30' });
+    expect(d.lines.map((l) => [l.description, l.qty, l.unit])).toEqual([['ค่าบริการขนส่ง', 2, 'ตู้'], ['ค่า D/O', 1, 'BL'], ['ค่า D/O', 1, 'ตู้']]);
+  });
+
   it('different price, type or tax rate stay on their own lines, in first-seen order', () => {
     const d = buildInvoiceDraft({
       jobs: [

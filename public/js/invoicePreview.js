@@ -47,7 +47,7 @@ function paper({ d, customer, customerDetail, creditDays, docNo, refNo, seller }
       <thead><tr><th class="ctr">#</th><th>รายละเอียด</th><th class="num">จำนวน</th><th></th><th class="num">ราคาต่อหน่วย</th><th class="num">ส่วนลด</th>
         <th class="ctr">ภาษี</th><th class="ctr">หัก ณ ที่จ่าย</th><th class="num">มูลค่า</th></tr></thead>
       <tbody>${d.lines.length ? d.lines.map((l) => `<tr data-inv-line>
-        <td class="ctr">${l.no}</td><td>${esc(l.description)}</td><td class="num">${qty(l.qty)}</td><td>งาน</td>
+        <td class="ctr">${l.no}</td><td>${esc(l.description)}</td><td class="num">${qty(l.qty)}</td><td>${esc(l.unit || 'งาน')}</td>
         <td class="num">${fmtMoney(l.unitPrice)}</td><td class="num"></td>
         <td class="ctr">${l.vat_rate ? `${l.vat_rate}%` : 'ยกเว้น'}</td><td class="ctr">${l.wht_rate}%</td><td class="num">${fmtMoney(l.amount)}</td></tr>`).join('')
         : '<tr><td colspan="9" class="muted">ยังไม่มีรายการราคา</td></tr>'}</tbody>

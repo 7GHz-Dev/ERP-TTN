@@ -9,7 +9,7 @@ test('settings is a list of topics; each topic has the same add / edit / list la
   await page.goto('/settings');
   await expect(page.getByRole('heading', { name: 'ตั้งค่า', level: 1 })).toBeVisible();
   const topics = page.getByRole('tablist', { name: 'หัวข้อการตั้งค่า' }).getByRole('tab');
-  await expect(topics).toHaveText(['ผู้ใช้', 'ลูกค้า', 'สถานที่', 'Service Type', 'Description', 'สายเรือ', 'หัวข้อรายได้']);
+  await expect(topics).toHaveText(['ผู้ใช้', 'ลูกค้า', 'สถานที่', 'Service Type', 'Description', 'สายเรือ', 'หัวข้อรายได้', 'หน่วย (Unit)']);
   await expect(page.locator('#panel h2')).toHaveText('ผู้ใช้');
   // ไม่มีช่องกรอกค้างในตาราง แก้ผ่านปุ่ม "แก้ไข"
   await expect(page.locator('#rows input, #rows select')).toHaveCount(0);

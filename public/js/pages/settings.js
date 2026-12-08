@@ -17,6 +17,7 @@ const TOPICS = [
   { key: 'shipping_line', label: 'สายเรือ', desc: 'ตัวเลือกช่วยกรอกสายเรือ' },
   { grp: 'ราคา' },
   { key: 'revenue_type', label: 'หัวข้อรายได้', desc: 'หัวข้อรายการในร่างใบแจ้งหนี้และรูปแบบรายได้' },
+  { key: 'unit', label: 'หน่วย (Unit)', desc: 'หน่วยของรายการราคาในร่างใบแจ้งหนี้ เช่น ตู้ · BL' },
 ];
 const topicOf = (k) => TOPICS.find((t) => t.key === k);
 const roleOpts = (sel) => Object.entries(ROLE_LABEL).map(([v, l]) => `<option value="${v}"${v === sel ? ' selected' : ''}>${esc(l)}</option>`).join('');

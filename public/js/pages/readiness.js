@@ -43,7 +43,7 @@ export async function mount(root, { user, date, embedded = false }) {
     const to = addDays(day, 1);
     const [dv, near, pds, un, rr] = await Promise.all([
       sb.from('drivers').select('*, heads(plate, province, trailers(plate, province))').eq('kind', 'company').eq('employment', 'employed').eq('active', true).order('code'),
-      sb.from('jobs').select('driver_id, effective_date').eq('kind', 'TR').eq('status', 'sent').not('driver_id', 'is', null)
+      sb.from('jobs').select('driver_id, effective_date').eq('kind', 'TR').in('status', ['checked', 'sent']).not('driver_id', 'is', null)
         .gte('effective_date', from).lte('effective_date', to),
       sb.from('plan_days').select('plan_date, status').gte('plan_date', from).lte('plan_date', to),
       sb.from('driver_unavailability').select('driver_id, date_from, date_to, reason').lte('date_from', day).gte('date_to', day),

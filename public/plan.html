@@ -11,7 +11,9 @@
   .chip[aria-pressed="true"] { background: var(--navy, #1e2a4a); color: #fff; border-color: transparent; }
   .chip b { font-variant-numeric: tabular-nums; }
   .grp td { background: #FAFBFC; font-weight: 600; }
-  #notice:empty { display: none; }
+  #notice:empty, #cancel-notice:empty { display: none; }
+  tr.ask-cancel td { background: var(--err-bg, #FDECEC); }
+  tr.ask-cancel td.drv { background: var(--err-bg, #FDECEC); }
   .cb { display: flex; gap: 4px; align-items: center; min-width: 300px; }
   .cb input { flex: 1; }
   td.drv { position: sticky; right: 0; background: #fff; box-shadow: -6px 0 6px -6px rgba(0,0,0,.15); }

@@ -21,6 +21,45 @@ export const STATUS_LABEL = {
   wait_info: 'รอข้อมูล', draft: 'Draft', checked: 'ตรวจแล้ว', sent: 'ส่งแล้ว', cancelled: 'ยกเลิก',
 };
 
+// งานที่อยู่หน้า Draft ใบแจ้งหนี้ (แท็บ 2) แล้ว: Sale ติ๊กชุดงานในแท็บ 1 แล้วกดส่ง (to_draft_at)
+// ข้อยกเว้นตอนนี้: งานจาก ERP KOLA ที่ Description = Used car (มีรูปแบบรายได้แล้ว) ลัดไปแท็บ 2 เอง
+export const DRAFT_SHORTCUT = { source: 'KOLA', description: 'Used car' };
+export function inDraftStage(job) {
+  return Boolean(job.to_draft_at) || job.plan_cancel === 'fleet_done'
+    || (job.source === DRAFT_SHORTCUT.source && job.description === DRAFT_SHORTCUT.description);
+}
+
+// Shipper ของงาน: ที่ KOLA ส่งมา (shipper · ถ้าไม่มีใช้ชื่อลูกค้าในข้อมูล KOLA)
+export const shipperOf = (job) => String(job.source_data?.shipper || job.source_data?.customer_raw || '').trim();
+
+// คำขอยกเลิกแพลนจาก ERP KOLA: requested = รอ Fleet กดยกเลิกที่ Transport plan · fleet_done = รอ Sale ยืนยันที่แท็บ 2
+export const PLAN_CANCEL_LABEL = { requested: 'KOLA ขอยกเลิกแพลน · รอ Fleet', fleet_done: 'Fleet ยกเลิกแพลนแล้ว · รอ Sale ยืนยัน' };
+
+// เทียบข้อความค้นหาแบบไม่สนตัวพิมพ์ ช่องว่าง ขีด จุด (แบบเดียวกับช่องค้นหาคนขับใน Transport plan)
+export const searchKey = (s) => String(s ?? '').toLowerCase().replace(/[\s.,\-]/g, '');
+
+// สรุปชุดงาน (กลุ่ม BL) สำหรับหัวกลุ่มในแท็บ 1
+//   toSend = งานสถานะ Draft ที่ยังไม่ได้ส่งไปหน้า Draft ใบแจ้งหนี้ (ติ๊กส่งได้) · inDraft = งาน Draft ที่อยู่แท็บ 2 แล้ว
+//   open   = ค่าเริ่มต้นของการหุบ/ขยาย: ชุดที่ทุกงานส่งบัญชีแล้วหรือยกเลิกแล้ว หุบไว้
+export function groupSummary(list) {
+  const uniq = (vals) => [...new Set(vals.map((v) => String(v ?? '').trim()).filter(Boolean))];
+  const counts = {};
+  for (const j of list) counts[j.status] = (counts[j.status] || 0) + 1;
+  const drafts = list.filter((j) => j.status === 'draft');
+  const toSend = drafts.filter((j) => !inDraftStage(j));
+  return {
+    counts,
+    toSend,
+    inDraft: drafts.length - toSend.length,
+    open: list.some((j) => !['sent', 'cancelled'].includes(j.status)),
+    shippers: uniq(list.map(shipperOf)),
+    pics: uniq(list.map((j) => j.pic)),
+    etas: uniq(list.map((j) => j.eta)).sort(),
+    effectives: uniq(list.map((j) => j.effective_date)).sort(),
+    routes: uniq(list.map((j) => [j.origin, j.destination || j.source_data?.destination_raw].filter(Boolean).join(' → '))),
+  };
+}
+
 export const REQUEST_LABEL = {
   requested: 'รอบัญชีตรวจ',
   returned: 'ส่งคืน Sale',

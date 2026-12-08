@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { missingFields, parsePastedContainers, boxesFromRows, STATUS_LABEL, REQUEST_LABEL, requestLabel } from '../../public/js/lib/jobs.js';
+import { missingFields, parsePastedContainers, boxesFromRows, STATUS_LABEL, REQUEST_LABEL, requestLabel, inDraftStage, groupSummary } from '../../public/js/lib/jobs.js';
 
 const full = {
   kind: 'TR', customer: 'KOLA SHIPPING', service_type: 'Import Cons', description: 'Used car', bl_no: 'OOLU2300001100',
@@ -60,5 +60,44 @@ describe('labels', () => {
     expect(STATUS_LABEL.wait_info).toBe('รอข้อมูล');
     expect(REQUEST_LABEL.requested).toBe('รอบัญชีตรวจ');
     expect(requestLabel({ status: 'merged', merged_into_no: 'BL202611300003' })).toBe('ถูกรวมเข้า BL202611300003');
+  });
+});
+
+describe('inDraftStage', () => {
+  it('a job reaches the draft-invoice tab only after Sale sends it from tab 1', () => {
+    expect(inDraftStage({ ...full, status: 'draft' })).toBe(false);
+    expect(inDraftStage({ ...full, status: 'draft', to_draft_at: '2026-12-08T03:00:00Z' })).toBe(true);
+  });
+  it('Used car from KOLA skips straight to the draft-invoice tab; other KOLA products do not', () => {
+    expect(inDraftStage({ ...full, source: 'KOLA' })).toBe(true);
+    expect(inDraftStage({ ...full, source: 'KOLA', description: 'Household goods' })).toBe(false);
+  });
+});
+
+describe('groupSummary', () => {
+  const box = (over) => ({ ...full, status: 'draft', pic: 'PIC A', eta: '2026-12-06', ...over });
+  it('lists shipper and PIC once, and splits Draft jobs into sent / not yet sent to the draft tab', () => {
+    const s = groupSummary([
+      box({ source_data: { shipper: 'SHIPPER ONE' } }),
+      box({ source_data: { shipper: 'SHIPPER ONE' }, pic: 'PIC B', to_draft_at: '2026-12-08T03:00:00Z' }),
+      box({ status: 'wait_info', description: '', pic: ' ' }),
+    ]);
+    expect(s.shippers).toEqual(['SHIPPER ONE']);
+    expect(s.pics).toEqual(['PIC A', 'PIC B']);
+    expect(s.counts).toEqual({ draft: 2, wait_info: 1 });
+    expect(s.toSend).toHaveLength(1);
+    expect(s.inDraft).toBe(1);
+    expect(s.etas).toEqual(['2026-12-06']);
+    expect(s.routes).toEqual(['LCH → MSFZ']);
+    expect(s.open).toBe(true);
+  });
+  it('a group whose jobs are all sent or cancelled starts collapsed and has nothing to send', () => {
+    const s = groupSummary([box({ status: 'sent' }), box({ status: 'cancelled' })]);
+    expect(s.open).toBe(false);
+    expect(s.toSend).toEqual([]);
+    expect(s.inDraft).toBe(0);
+  });
+  it('falls back to the customer name KOLA sent when there is no shipper field', () => {
+    expect(groupSummary([box({ source_data: { customer_raw: 'RAW CO.' } })]).shippers).toEqual(['RAW CO.']);
   });
 });

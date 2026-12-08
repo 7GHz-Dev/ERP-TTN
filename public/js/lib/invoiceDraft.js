@@ -52,7 +52,7 @@ export function inEffectiveRange(job, from, to) {
   return (!from || d >= from) && (!to || d <= to);
 }
 
-// รวมรายการราคาของทุก Job: ประเภท + ราคาต่อหน่วย + VAT + WHT เดียวกัน = บรรทัดเดียว (จำนวน = ผลรวม Unit)
+// รวมรายการราคาของทุก Job: ประเภท + ราคาต่อหน่วย + VAT + WHT + หน่วย เดียวกัน = บรรทัดเดียว (จำนวน = ผลรวม Unit)
 // ยอดรวมคิดแบบเดียวกับหน้าอื่น (ปัดทีละรายการของ Job แล้วรวม)
 export function buildInvoiceDraft({ jobs, creditDays, date }) {
   const groups = new Map();
@@ -65,8 +65,8 @@ export function buildInvoiceDraft({ jobs, creditDays, date }) {
       const vat_rate = num(l.vat_rate);
       const wht_rate = num(l.wht_rate);
       const unitPrice = num(l.unit_price);
-      const key = [l.revenue_type, unitPrice, vat_rate, wht_rate].join('|');
-      const g = groups.get(key) || { description: l.revenue_type, qty: 0, unitPrice, vat_rate, wht_rate, amount: 0 };
+      const key = [l.revenue_type, unitPrice, vat_rate, wht_rate, l.unit_label || ''].join('|');
+      const g = groups.get(key) || { description: l.revenue_type, qty: 0, unit: l.unit_label || undefined, unitPrice, vat_rate, wht_rate, amount: 0 };
       g.qty = round2(g.qty + num(l.unit));
       g.amount = round2(g.amount + a.excl);
       groups.set(key, g);

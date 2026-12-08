@@ -50,8 +50,56 @@ test('sale opens a TR with two containers → two Draft jobs under one BL', asyn
   await expect(group.locator('tr[data-job]')).toHaveCount(2);
   await expect(group.locator('tr[data-job]').first()).toContainText(new RegExp(`TR${yymm()}\\d{4}`));
   await expect(group.locator('tr[data-job]', { hasText: 'Draft' })).toHaveCount(2);
-  const rows = await sql(`select status, cargo_weight_kg::float w from public.jobs where bl_no = $1`, [BL]);
-  expect(rows).toEqual([{ status: 'draft', w: 27040 }, { status: 'draft', w: 27040 }]);
+  const rows = await sql(`select status, cargo_weight_kg::float w, to_draft_at from public.jobs where bl_no = $1`, [BL]);
+  expect(rows).toEqual([{ status: 'draft', w: 27040, to_draft_at: null }, { status: 'draft', w: 27040, to_draft_at: null }]);
+
+  // ไม่มีปุ่มกรองและคอลัมน์ PIC แล้ว · หัวชุดงาน 2 บรรทัด: Job type · BL · ลูกค้า · PIC · จำนวนตู้ / สถานะ
+  await expect(page.locator('#filters')).toHaveCount(0);
+  await expect(page.locator('table.jobs-tbl thead th', { hasText: /^PIC$/ })).toHaveCount(0);
+  const head = group.locator('tr.grp');
+  await expect(head.locator('.l1')).toHaveText(`TR · ขนส่ง · BL ${BL} · ${CUSTOMER} · PIC – · 2 ตู้`);
+  await expect(head.locator('.l2')).toContainText('Draft 2');
+  await expect(head.locator('.l2')).toContainText('ยังไม่ส่งไปหน้า Draft 2');
+  // เลขตู้เด่นกว่า Job No.
+  const sizes = await group.locator('tr[data-job]').first().evaluate((tr) => ['.jobno', '.cno'].map((c) => {
+    const cs = getComputedStyle(tr.querySelector(c));
+    return [parseFloat(cs.fontSize), Number(cs.fontWeight)];
+  }));
+  expect(sizes[1][0]).toBeGreaterThan(sizes[0][0]);
+  expect(sizes[1][1]).toBeGreaterThan(sizes[0][1]);
+  // ทุกคอลัมน์อยู่กึ่งกลาง · หัวตารางตรึง
+  expect(await group.locator('tr[data-job]').first().locator('td').nth(4).evaluate((td) => getComputedStyle(td).textAlign)).toBe('center');
+  expect(await page.locator('table.jobs-tbl thead th').nth(4).evaluate((th) => [getComputedStyle(th).textAlign, getComputedStyle(th).position])).toEqual(['center', 'sticky']);
+
+  // หุบ / ขยายชุดงาน
+  await head.getByRole('button', { name: `หุบ BL ${BL}` }).click();
+  await expect(group.locator('tr[data-job]').first()).toBeHidden();
+  await page.getByRole('button', { name: 'ขยายทั้งหมด' }).click();
+  await expect(group.locator('tr[data-job]').first()).toBeVisible();
+  await page.getByRole('button', { name: 'หุบทั้งหมด' }).click();
+  await expect(group.locator('tr[data-job]').first()).toBeHidden();
+  await head.locator('.l1').click();
+  await expect(group.locator('tr[data-job]')).toHaveCount(2);
+  await expect(group.locator('tr[data-job]').first()).toBeVisible();
+
+  // ติ๊กชุดงานแล้วส่งไปหน้า Draft ใบแจ้งหนี้ → งานขึ้นแท็บ 2
+  await page.getByRole('tab', { name: /สร้าง Draft ใบแจ้งหนี้/ }).click();
+  await expect(page.locator('#shown')).toHaveText(/\(\d+\)/);   // รอแท็บ 2 โหลดเสร็จ
+  await page.getByLabel('ค้นหา Draft').fill(BL);
+  await expect(page.locator('#shown')).toHaveText('(0)');
+  await page.getByRole('tab', { name: /ใส่ข้อมูลงาน/ }).click();
+  const send = page.getByRole('button', { name: /^ส่งไปหน้า Draft ใบแจ้งหนี้/ });
+  await expect(send).toBeDisabled();
+  await group.getByLabel(`เลือกชุดงาน BL ${BL} เพื่อส่งไปหน้า Draft ใบแจ้งหนี้`).check();
+  await expect(group.locator('tr[data-job]').first()).toBeVisible();   // ติ๊กแล้วชุดงานไม่หุบ
+  await expect(send).toHaveText('ส่งไปหน้า Draft ใบแจ้งหนี้ (1 ชุด · 2 งาน)');
+  await send.click();
+  await expect(page.getByText('ส่ง 2 งานไปหน้า Draft ใบแจ้งหนี้แล้ว')).toBeVisible();
+  await expect(head.locator('.l2')).toContainText('อยู่หน้า Draft ใบแจ้งหนี้ 2');
+  await expect(group.getByLabel(`เลือกชุดงาน BL ${BL} เพื่อส่งไปหน้า Draft ใบแจ้งหนี้`)).toBeDisabled();
+  await page.getByRole('tab', { name: /สร้าง Draft ใบแจ้งหนี้/ }).click();
+  await page.getByLabel('ค้นหา Draft').fill(BL);
+  await expect(page.locator('#list [data-open]')).toHaveCount(2);
 });
 
 test('a job without Description waits for info', async ({ page }) => {
@@ -88,7 +136,7 @@ test('rows pasted from Excel land in separate Container No. and Cargo Weight fie
   expect(await sql(`select 1 from public.jobs where container_no = $1`, [`TSTU${N}5`])).toEqual([]);
 });
 
-test('a KOLA container shows the badge; a cancelled job leaves the Draft filter', async ({ page }) => {
+test('a KOLA container shows shipper and PIC in the group header; a cancelled job stays in its group', async ({ page }) => {
   const key = randomUUID();
   await sql(`insert into public.integration_keys (name, key_hash, note) values ('KOLA', $1, 'test')`, [createHash('sha256').update(key).digest('hex')]);
   const anonUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -96,9 +144,9 @@ test('a KOLA container shows the badge; a cancelled job leaves the Draft filter'
     method: 'POST',
     headers: { apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, 'content-type': 'application/json' },
     body: JSON.stringify({ p_key: key, p_rows: [
-      { source_ref: `TEST-${tag}`, source_job_no: 'KJ-1', container_no: `KOLU${N}9`, plan_date: '2026-12-21', bl_no: `${BL}K`, customer: 'Unknown' },
+      { source_ref: `TEST-${tag}`, source_job_no: 'KJ-1', container_no: `KOLU${N}9`, plan_date: '2026-12-21', bl_no: `${BL}K`, customer: 'Unknown', shipper: `TEST SHIPPER ${tag}`, pic: `TEST PIC ${tag}` },
       // แถวจากเมนู "ทดสอบส่งแพลน → ERP TTN" ของ KOLA (test: true)
-      { source_ref: `TEST-${tag}-T`, source_job_no: 'KJ-2', container_no: `KOLU${N}8`, plan_date: '2026-12-21', bl_no: `${BL}K`, customer: 'Unknown', test: true },
+      { source_ref: `TEST-${tag}-T`, source_job_no: 'KJ-2', container_no: `KOLU${N}8`, plan_date: '2026-12-21', bl_no: `${BL}K`, customer: 'Unknown', shipper: `TEST SHIPPER ${tag}`, pic: `TEST PIC ${tag}`, test: true },
     ] }),
   });
   expect(r.status).toBe(200);
@@ -107,8 +155,11 @@ test('a KOLA container shows the badge; a cancelled job leaves the Draft filter'
   // งาน KOLA อยู่ที่ Sale KOLA เท่านั้น
   await loginAs(page, 'sale_kola');
   await page.goto('/sale');
-  await page.getByRole('button', { name: /^จาก KOLA/ }).click();
-  await expect(page.locator('tr[data-job]', { hasText: `KOLU${N}9` })).toContainText('จาก KOLA');
+  await expect(page.locator('tr[data-job]', { hasText: `KOLU${N}9` })).toHaveCount(1);
+  await expect(page.locator('tr[data-job] .badge', { hasText: 'จาก KOLA' })).toHaveCount(0);   // ฝั่ง Sale KOLA ทุกงานมาจาก KOLA อยู่แล้ว ไม่ติดป้ายซ้ำ
+  // หัวชุดงาน: ลูกค้า · Shipper · PIC ที่ KOLA ส่งมา (ไม่มีคอลัมน์ PIC ในตารางแล้ว)
+  const kHead = page.locator('tbody[data-bl]', { hasText: `${BL}K` }).locator('tr.grp .l1');
+  await expect(kHead).toHaveText(`TR · ขนส่ง · BL ${BL}K · KOLA SHIPPING · Shipper TEST SHIPPER ${tag} · PIC TEST PIC ${tag} · 2 ตู้`);
   // งานจาก KOLA มาพร้อม Import Cons / Used car / KOLA SHIPPING / LCH · เลขตู้กับน้ำหนักแก้คนละช่อง
   await expect(page.locator('tr[data-job]', { hasText: `KOLU${N}9` })).toContainText('Used car');
   await page.locator('tr[data-job]', { hasText: `KOLU${N}9` }).getByRole('button', { name: 'แก้ไข' }).click();
@@ -135,12 +186,12 @@ test('a KOLA container shows the badge; a cancelled job leaves the Draft filter'
   await expect(page.locator('tr[data-job]', { hasText: `TSTU${N}1` })).toHaveCount(1);
   await expect(page.locator('tr[data-job]', { hasText: `KOLU${N}9` })).toHaveCount(0);
 
-  await page.getByRole('button', { name: /^Draft/ }).click();
   const row = page.locator('tr[data-job]', { hasText: `TSTU${N}1` });
   await expect(row).toHaveCount(1);
   page.once('dialog', (d) => d.accept());
   await row.getByRole('button', { name: 'ยกเลิกงาน' }).click();
-  await expect(page.locator('tr[data-job]', { hasText: `TSTU${N}1` })).toHaveCount(0);
-  await page.getByRole('button', { name: /^ยกเลิก ·/ }).click();
-  await expect(page.locator('tr[data-job]', { hasText: `TSTU${N}1` })).toContainText('ยกเลิก');
+  // ไม่มีตัวกรองแล้ว: งานที่ยกเลิกยังอยู่ในชุดงานเดิม ติดป้าย "ยกเลิก" และไม่มีปุ่มให้กดต่อ
+  await expect(row.locator('.badge', { hasText: 'ยกเลิก' })).toBeVisible();
+  await expect(row.getByRole('button')).toHaveCount(0);
+  await expect(row.locator('xpath=ancestor::tbody').locator('tr.grp .l2')).toContainText('ยกเลิก 1');
 });

@@ -89,8 +89,9 @@ export async function mount(root, ctx) {
       return money('excl') + rate('vat') + money('vat') + money('incl') + rate('wht') + money('wht') + money('net');
     };
     $('#jobs').innerHTML = jobs.length ? jobs.map((j) => `<tr>
-      <td>${canEdit ? `<input type="checkbox" data-j="${j.id}" aria-label="เลือก ${esc(j.job_no)}"${pickJ.has(j.id) ? ' checked' : ''}>` : ''}</td>
-      <td><div class="jobno">${esc(j.job_no)}</div><div class="box">${esc(j.container_no || 'งานบริการ')}</div></td>
+      <td>${canEdit ? `<input type="checkbox" data-j="${j.id}" aria-label="เลือก ${esc(j.job_no)}"${pickJ.has(j.id) ? ' checked' : ''}${j.plan_cancel ? ' disabled title="ERP KOLA ขอยกเลิกแพลนของงานนี้ · รอ Fleet ยกเลิกที่ Transport plan"' : ''}>` : ''}</td>
+      <td><div class="jobno">${esc(j.job_no)}</div><div class="box">${esc(j.container_no || 'งานบริการ')}</div>
+        ${j.plan_cancel ? '<div><span class="badge err">KOLA ขอยกเลิกแพลน · รอ Fleet</span></div>' : ''}</td>
       <td>${esc(j.customer)}</td><td>${esc(j.bl_no || '')}</td><td>${esc(j.description || '')}</td><td>${fmtDate(j.effective_date)}</td>
       <td>${j.credit_days ?? '–'} วัน</td>
       <td>${j.kind === 'TR' ? '<span class="badge info">ขอรถ</span>' : '<span class="muted">–</span>'}</td>
@@ -102,7 +103,8 @@ export async function mount(root, ctx) {
       <td><b>${esc(r.invoice_no || r.req_no)}</b></td><td>${esc(r.customer)}</td><td>${r.n ?? 0}</td><td>${r.credit_days ?? '–'} วัน</td>
       <td class="num">${fmtMoney(r.t?.incl)}</td><td class="num">${fmtMoney(r.t?.wht)}</td><td class="num">${fmtMoney(r.t?.net)}</td></tr>`).join('')
       : '<tr><td colspan="8" class="muted">ไม่มีใบแจ้งหนี้ที่รวมใหม่ได้</td></tr>';
-    $('#all').checked = jobs.length > 0 && jobs.every((j) => pickJ.has(j.id));
+    const can = jobs.filter((j) => !j.plan_cancel);
+    $('#all').checked = can.length > 0 && can.every((j) => pickJ.has(j.id));
     summary();
   }
 
@@ -144,7 +146,7 @@ export async function mount(root, ctx) {
 
   root.addEventListener('change', (e) => {
     const t = e.target;
-    if (t.id === 'all') { for (const j of jobs) (t.checked ? pickJ.add(j.id) : pickJ.delete(j.id)); return render(); }
+    if (t.id === 'all') { for (const j of jobs) (t.checked && !j.plan_cancel ? pickJ.add(j.id) : pickJ.delete(j.id)); return render(); }
     if (t.id === 'credit') { credit = num(t.value); return; }
     if (t.dataset.j) { t.checked ? pickJ.add(t.dataset.j) : pickJ.delete(t.dataset.j); summary(); }
     if (t.dataset.i) { t.checked ? pickI.add(t.dataset.i) : pickI.delete(t.dataset.i); summary(); }

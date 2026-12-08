@@ -4,6 +4,46 @@
 .filters button:hover { color: var(--text); }
 .filters button[aria-pressed="true"] { background: var(--navy); border-color: var(--navy); color: #fff; }
 tbody[data-bl] tr.grp td { background: #FAFBFC; font-size: 13px; color: var(--muted); }
+
+/* ตารางงานแท็บ 1: ทุกคอลัมน์อยู่กึ่งกลาง (คอลัมน์แรกชิดซ้าย) · หัวตารางตรึงตอนเลื่อน · ชุดงาน (BL) หุบ/ขยายได้ */
+table.jobs-tbl th, table.jobs-tbl td { text-align: center; }
+table.jobs-tbl th:first-child, table.jobs-tbl td:first-child { text-align: left; }
+table.jobs-tbl td.kg { font-variant-numeric: tabular-nums; }
+table.jobs-tbl thead th { position: sticky; top: 0; z-index: 5; background: #fff; border-bottom: 0; box-shadow: inset 0 -1px 0 var(--line); }
+.jobs-wrap { max-height: calc(100vh - 80px); overflow: auto; }
+@media (min-width: 1340px) {   /* จอกว้างพอ: ตารางไม่ต้องเลื่อนแนวนอน หัวตารางตรึงใต้แถบบนของหน้า */
+  .jobs-wrap { max-height: none; overflow: visible; }
+  table.jobs-tbl thead th { top: 57px; }
+}
+table.jobs-tbl tr.grp { cursor: pointer; }
+table.jobs-tbl tr.grp td { padding: 10px 12px; border-top: 1px solid var(--line); }
+.grp-in { display: flex; align-items: center; gap: 10px; }
+.grp-in input[type="checkbox"] { width: 16px; height: 16px; flex: none; cursor: pointer; }
+.grp-in input[type="checkbox"]:disabled { cursor: not-allowed; }
+.grp-tog { flex: none; width: 26px; height: 26px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--text); font: inherit; font-size: 18px; line-height: 1; cursor: pointer; padding: 0; }
+.grp-tog:hover { background: var(--bg); }
+.grp-in .l1 { font-size: 14px; color: var(--text); }
+.grp-in .l1 small { font-size: 11px; color: var(--muted); letter-spacing: .02em; }
+.grp-in .l2 { margin-top: 4px; font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+tbody.shut tr:not(.grp) { display: none; }
+
+/* แท็บ 2: รายการ Draft — Job No. เล็กจาง · วันรับตู้และเลขตู้เด่น */
+.d-item { all: unset; cursor: pointer; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; font-size: 13px; color: var(--text); }
+.d-item:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 4px; }
+.d-item .d-job { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.d-item .d-eff { font-size: 14px; font-weight: 700; }
+.d-item .d-rate { font-size: 11px; color: var(--muted); margin-left: 4px; }
+.d-item .d-cno { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: .01em; }
+/* ช่องค้นหาพร้อมรายชื่อให้เลือก (แบบช่องค้นหาคนขับใน Transport plan) */
+.cb { position: relative; display: flex; gap: 4px; align-items: center; }
+.cb input { flex: 1; min-width: 0; }
+.cb .dd { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 30; background: #fff; border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .15); max-height: 320px; overflow: auto; margin: 0; padding: 4px; list-style: none; }
+.cb .dd li { padding: 8px 10px; border-radius: 6px; cursor: pointer; font-size: 13px; line-height: 1.5; }
+.cb .dd li[aria-selected="true"], .cb .dd li:hover { background: #eef2fb; }
+.cb .dd li.sep { cursor: default; color: var(--muted); font-size: 12px; background: none; }
+table.jobs-tbl .jobno { font-weight: 400; font-size: 12px; color: var(--muted); }
+table.jobs-tbl .cno { font-size: 15px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; letter-spacing: .01em; }
 tr.kola-warn td { background: var(--warn-bg); color: var(--warn); font-size: 12px; }
 .jobno { font-weight: 600; font-variant-numeric: tabular-nums; }
 .box { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }

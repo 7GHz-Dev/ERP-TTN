@@ -1,4 +1,5 @@
-// STEP 1 · Transport plan: Job TR ที่ Sale ส่งแล้วของวันรับตู้ที่เลือก จัดกลุ่มตาม BL → จับคู่คนขับ → บันทึกร่าง / ยืนยันส่งงาน / แก้ไข
+// STEP 1 · Transport plan: Job TR ที่ Sale ตรวจ Draft แล้ว (หรือส่งบัญชีแล้ว) ของวันรับตู้ที่เลือก จัดกลุ่มตาม BL → จับคู่คนขับ → บันทึกร่าง / ยืนยันส่งงาน / แก้ไข
+// ERP KOLA ขอยกเลิกแพลน: งานติดป้าย + ปุ่ม "ยกเลิกแพลน" (Fleet กดก่อน) → งานกลับไปแท็บ 2 ของ Sale ให้ยืนยันอีกครั้ง
 // ชิป "รถว่าง N คัน" ของวันที่เลือกและอีก 2 วัน (สูตรใน lib/freeTrucks.js) · ปุ่ม "เช็คพขร. รถบริษัท" เปิดหน้าเช็คความพร้อมเป็นหน้าต่างทับหน้าแพลน
 // (?view=check ยังเปิดเป็นหน้าเต็มได้) · บันทึกแพลนแล้วคัดลอกข้อความส่ง SHIPME (ทั้ง BL) / ส่งให้ พขร. รายคน (สูตรใน lib/planText.js)
 import { initPage } from '../shell.js';
@@ -14,6 +15,7 @@ const url = new URL(location.href);
 const canEdit = ['planner', 'admin'].includes(user.role);
 const DOW = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
 const dow = (iso) => DOW[new Date(`${iso}T00:00:00Z`).getUTCDay()];
+const IN_PLAN = ['checked', 'sent'];   // งานที่อยู่ใน Transport plan: Sale ตรวจ Draft แล้ว (ยังไม่ส่งบัญชี) / ส่งบัญชีแล้ว
 const fmtNum = (n) => (n == null || n === '' ? '–' : Number(n).toLocaleString('en-US'));
 
 if (url.searchParams.get('view') === 'check') {
@@ -35,6 +37,7 @@ async function mountPlan() {
   let planDay = null;
   let fleetCtx = {};
   let serviceTypes = [];
+  let cancelDays = [];   // วันที่มีคำขอยกเลิกแพลนจาก KOLA ค้างอยู่ [{ date, n }]
   const assign = new Map(); // job_id -> driver_id (ร่างในหน้าจอ)
   const svc = new Map(); // job_id -> plan_service_type
   let dirty = false;
@@ -42,7 +45,7 @@ async function mountPlan() {
 
   root.innerHTML = `
     <div class="page-head" style="margin-bottom: 12px">
-      <div class="t"><small>STEP ที่ 1 · งานลากตู้ที่ Sale ส่งแล้ว จับคู่คนขับตามวันรับตู้ · ยืนยันแล้วล็อกแพลนของวันนั้น</small><h1>Transport plan</h1></div>
+      <div class="t"><small>STEP ที่ 1 · งานลากตู้ที่ Sale ตรวจ Draft แล้ว จับคู่คนขับตามวันรับตู้ · ยืนยันแล้วล็อกแพลนของวันนั้น</small><h1>Transport plan</h1></div>
       <button class="btn orange" type="button" id="to-check">เช็คพขร. รถบริษัท</button>
     </div>
     <div class="datebar">
@@ -54,6 +57,7 @@ async function mountPlan() {
       <div class="row" id="chips" style="gap: 6px"></div>
     </div>
     <div id="notice"></div>
+    <div id="cancel-notice"></div>
     <section class="card"><div class="tbl-wrap"><table class="tbl" style="min-width: 1400px">
       <thead><tr><th>Job No. / Container No.</th><th>Service Type</th><th>ETA</th><th>วันที่รับตู้</th><th class="num">น้ำหนักตามเอกสาร</th>
         <th class="num">น้ำหนักจริง</th><th>สายเรือ</th><th>ต้นทาง</th><th>เลขท่าเรือ</th><th>ปลายทาง</th><th>ชิปปิ้ง</th><th class="drv">คนขับ</th></tr></thead>
@@ -94,10 +98,10 @@ async function mountPlan() {
   async function load() {
     const from = addDays(day, -1);
     const to = addDays(day, 3);
-    const [j, pd, near, pds, dv, un, rr, lk] = await Promise.all([
-      sb.from('jobs').select('*').eq('kind', 'TR').eq('status', 'sent').eq('effective_date', day).order('bl_no').order('job_no'),
+    const [j, pd, near, pds, dv, un, rr, lk, pc] = await Promise.all([
+      sb.from('jobs').select('*').eq('kind', 'TR').in('status', IN_PLAN).eq('effective_date', day).order('bl_no').order('job_no'),
       sb.from('plan_days').select('*').eq('plan_date', day).maybeSingle(),
-      sb.from('jobs').select('driver_id, effective_date').eq('kind', 'TR').eq('status', 'sent').not('driver_id', 'is', null)
+      sb.from('jobs').select('driver_id, effective_date').eq('kind', 'TR').in('status', IN_PLAN).not('driver_id', 'is', null)
         .gte('effective_date', from).lte('effective_date', to),
       sb.from('plan_days').select('plan_date, status').gte('plan_date', from).lte('plan_date', to),
       sb.from('drivers').select('*, heads(plate, province, trailers(plate, province))').order('code'),
@@ -105,13 +109,17 @@ async function mountPlan() {
       sb.from('readiness_rounds').select('id, plan_date, sent_at, readiness_items(driver_id, result)').gte('plan_date', day).lte('plan_date', addDays(day, 2))
         .order('sent_at', { ascending: false }),
       sb.from('lookups').select('label').eq('kind', 'service_type').eq('active', true).order('sort'),
+      sb.from('jobs').select('effective_date').eq('kind', 'TR').eq('plan_cancel', 'requested'),
     ]);
-    const err = [j, pd, near, pds, dv, un, rr, lk].find((r) => r.error);
+    const err = [j, pd, near, pds, dv, un, rr, lk, pc].find((r) => r.error);
     if (err) return toastError(err.error);
     jobs = j.data;
     planDay = pd.data;
     drivers = dv.data;
     serviceTypes = lk.data.map((x) => x.label);
+    const perDay = new Map();
+    for (const x of pc.data) perDay.set(x.effective_date, (perDay.get(x.effective_date) || 0) + 1);
+    cancelDays = [...perDay].map(([date, n]) => ({ date, n })).sort((a, b) => String(a.date).localeCompare(String(b.date)));
     const confirmedDays = new Set(pds.data.filter((p) => p.status === 'confirmed').map((p) => p.plan_date));
     const latest = {};
     for (const r of rr.data) latest[r.plan_date] ||= r;
@@ -138,6 +146,11 @@ async function mountPlan() {
     $('#chips').innerHTML = [0, 1, 2].map((i) => addDays(day, i)).map((d) =>
       `<button type="button" class="chip" data-chip="${d}" aria-pressed="${d === day}">${name(d)} · รถว่าง <b>${freeOn(d).length}</b> คัน</button>`).join('');
 
+    // คำขอยกเลิกแพลนจาก ERP KOLA ที่ยังค้าง (ทุกวัน) — กดวันที่เพื่อไปดู
+    $('#cancel-notice').innerHTML = cancelDays.length ? `<div class="banner err row" style="margin-bottom: 10px"><b>ERP KOLA ขอยกเลิกแพลน</b>
+      <span>กด "ยกเลิกแพลน" ที่ตู้นั้น แล้ว Sale จะยืนยันอีกครั้งที่หน้า Draft ใบแจ้งหนี้ ·</span>
+      ${cancelDays.map((c) => `<button type="button" class="chip" data-chip="${esc(c.date || '')}"${c.date ? '' : ' disabled'}>${c.date ? fmtDate(c.date) : 'ไม่มีวันรับตู้'} · ${c.n} ตู้</button>`).join('')}</div>` : '';
+
     const groups = groupsOf();
     const dis = locked() ? ' disabled' : '';
     $('#rows').innerHTML = groups.length ? groups.map((g) => {
@@ -150,8 +163,11 @@ async function mountPlan() {
           const d = dId ? driverById(dId) : null;
           const st = svc.get(x.id);
           const opts = [...new Set([...serviceTypes, st].filter(Boolean))];
-          return `<tr data-job="${x.id}">
-            <td><div class="jobno">${esc(x.job_no)}</div><div class="box">${esc(x.container_no || '')}</div></td>
+          const ask = x.plan_cancel === 'requested';
+          return `<tr data-job="${x.id}"${ask ? ' class="ask-cancel"' : ''}>
+            <td><div class="jobno">${esc(x.job_no)}</div><div class="box">${esc(x.container_no || '')}</div>
+              ${ask ? `<div class="row" style="gap: 6px; margin-top: 4px"><span class="badge err">KOLA ขอยกเลิกแพลน</span>
+                ${canEdit ? `<button class="btn sm danger" type="button" data-plan-cancel="${x.id}">ยกเลิกแพลน</button>` : ''}</div>` : ''}</td>
             <td><select class="in" data-svc aria-label="Service Type ${esc(x.job_no)}"${dis}>${opts.map((o) => `<option${o === st ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select></td>
             <td>${fmtDate(x.eta)}</td><td>${fmtDate(x.effective_date)}</td>
             <td class="num">${fmtNum(x.cargo_weight_kg)}</td><td class="num">–</td>
@@ -163,7 +179,7 @@ async function mountPlan() {
             </div>${d ? `<div class="picked">${kindBadge(d)}<span class="grow">${esc(platesOf(d))}${d.phone ? ` · <span class="nw">${esc(d.phone.trim())}</span>` : ''}</span>
               <button class="btn sm" type="button" data-copy-job="${x.id}" aria-label="คัดลอกข้อความให้ พขร. ${esc(x.job_no)}"${saved(x) ? '' : ' disabled title="บันทึกแพลนก่อน แล้วจึงคัดลอก"'}>คัดลอกให้ พขร.</button></div>` : ''}</td></tr>`;
         }).join('');
-    }).join('') : `<tr><td colspan="12" class="muted">ไม่มีงานลากตู้ที่ส่งแล้วสำหรับวันรับตู้ ${fmtDate(day)}</td></tr>`;
+    }).join('') : `<tr><td colspan="12" class="muted">ไม่มีงานลากตู้ที่ Sale ตรวจแล้วสำหรับวันรับตู้ ${fmtDate(day)}</td></tr>`;
 
     const st = planDay?.status;
     const pill = $('#plan-status');
@@ -328,6 +344,19 @@ async function mountPlan() {
     history.replaceState(null, '', url);
     await load();
   }
+  // Fleet ยกเลิกแพลนของตู้ที่ ERP KOLA ขอยกเลิก (ทำได้แม้แพลนวันนั้นยืนยันแล้ว) → งานกลับไปหน้า Draft ใบแจ้งหนี้ให้ Sale ยืนยัน
+  async function cancelPlan(jobId) {
+    const x = jobs.find((y) => y.id === jobId);
+    if (!x) return;
+    if (dirty) return toastError(new Error('มีการแก้ไขแพลนที่ยังไม่บันทึก · กด "บันทึกร่าง" ก่อน แล้วจึงยกเลิกแพลน'));
+    const d = x.driver_id ? driverById(x.driver_id) : null;
+    if (!(await confirmDialog(`ยกเลิกแพลน ${x.job_no} (${x.container_no || ''}) ตามที่ ERP KOLA ขอ?${d ? ` คนขับ ${d.name.trim()} จะถูกปลดจากตู้นี้` : ''}`))) return;
+    try {
+      await rpc('plan_cancel_fleet', { p_id: jobId });
+      toast(`ยกเลิกแพลน ${x.job_no} แล้ว · รอ Sale ยืนยันที่หน้า Draft ใบแจ้งหนี้`, 'ok');
+      await load();
+    } catch (err) { toastError(err); }
+  }
   const rowsPayload = () => jobs.map((x) => ({ job_id: x.id, driver_id: assign.get(x.id) || '', plan_service_type: svc.get(x.id) || '' }));
 
   root.addEventListener('click', async (e) => {
@@ -338,6 +367,7 @@ async function mountPlan() {
     if (t.id === 'to-check') return openCheck();
     if (t.dataset.copyBl != null) return copyBl(t.dataset.copyBl).catch(toastError);
     if (t.dataset.copyJob) return copyJob(t.dataset.copyJob).catch(toastError);
+    if (t.dataset.planCancel) return cancelPlan(t.dataset.planCancel);
     if (t.id === 'prev') return changeDay(addDays(day, -1));
     if (t.id === 'next') return changeDay(addDays(day, 1));
     if (t.id === 'today') return changeDay(todayBkk());
