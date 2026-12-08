@@ -92,4 +92,31 @@ describe('kola plan rounds', () => {
     expect(j).toEqual({ source_ref: ref('1B'), bl_no: `${BL}A`, status: 'draft' });
     expect((await jobs()).filter((x) => x.status !== 'cancelled')).toHaveLength(2);
   });
+
+  // หน้ากลางแพลนลากตู้ของ KOLA ส่งชนิดสินค้า / PORT OF DISCHARGE มาด้วย (2026120816_kola_product_pod.sql)
+  // Description / Origin ของ TTN เป็นตัวเลือกที่ใช้จับคู่รูปแบบรายได้ — รับเฉพาะค่าที่ตรงตัวเลือก นอกนั้นคงค่าเดิมและเก็บค่าที่ KOLA ส่งไว้ให้ Sale เห็น
+  it('product / pod from KOLA fill Description / Origin when they match a TTN option; what Sale chose is kept', async () => {
+    const BL2 = `${BL}P`;
+    const DESC = `TEST DESC ${tag}`;
+    const r2 = (n, over = {}) => row(n, { bl_no: BL2, ...over });
+    const info = async (n) => (await sql(`select description, origin, source_data ->> 'product_raw' p, source_data ->> 'pod_raw' o
+      from public.jobs where source_ref = $1`, [ref(n)]))[0];
+    await sql(`insert into public.lookups (kind, label) values ('description', $1)`, [DESC]);
+    try {
+      await receive(7, [op('add', [r2(11, { product: ` ${DESC.toLowerCase()} `, pod: 'msfz' }), r2(12), r2(13, { product: 'Unknown goods', pod: 'Nowhere' })], { bl: BL2 })], '2099-12-01T08:00:00Z');
+      expect((await kola.rpc('kola_round_ack', { p_ids: [rid(7)] })).error).toBeNull();
+      expect(await info(11)).toEqual({ description: DESC, origin: 'MSFZ', p: null, o: null });
+      expect(await info(12)).toEqual({ description: 'Used car', origin: 'LCH', p: null, o: null });   // ไม่ส่งมา = ค่าคงที่เดิม
+      expect(await info(13)).toEqual({ description: 'Used car', origin: 'LCH', p: 'Unknown goods', o: 'Nowhere' });   // ไม่ตรงตัวเลือก
+
+      await sql(`update public.jobs set description = 'Household goods' where source_ref = $1`, [ref(12)]);
+      await sql(`update public.jobs set description = '', origin = null where source_ref = $1`, [ref(13)]);
+      await receive(8, [op('edit', [r2(11), r2(12, { product: DESC, pod: 'MSFZ' }), r2(13, { product: DESC, pod: 'MSFZ' })], { bl: BL2 })], '2099-12-01T09:00:00Z');
+      expect((await kola.rpc('kola_round_ack', { p_ids: [rid(8)] })).error).toBeNull();
+      expect(await info(12)).toMatchObject({ description: 'Household goods', origin: 'LCH' });   // มีค่าอยู่แล้ว ไม่ทับ
+      expect(await info(13)).toMatchObject({ description: DESC, origin: 'MSFZ', p: null });       // ช่องว่าง = เติมจาก KOLA
+    } finally {
+      await sql(`delete from public.lookups where kind = 'description' and label = $1`, [DESC]);
+    }
+  });
 });

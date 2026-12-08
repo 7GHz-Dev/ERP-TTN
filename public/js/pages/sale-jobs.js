@@ -1,5 +1,6 @@
 // Sale แท็บ 1: ใส่ข้อมูลงาน · จัดกลุ่มตาม Bill of Lading · เปิดงาน TR/SV · วางเลขตู้จาก Excel · งานจาก KOLA
 import { sb, rpc } from '../sb.js';
+import { KOLA_POKE_URL } from '../config.js';
 import { esc, el, toast, toastError, confirmDialog } from '../ui.js';
 import { fmtDate, todayBkk } from '../lib/dates.js';
 import { STATUS_LABEL, missingFields, parsePastedContainers, boxesFromRows } from '../lib/jobs.js';
@@ -106,6 +107,8 @@ export async function mount(root, ctx) {
     e.target.disabled = true;
     try {
       const res = await rpc('kola_round_ack', { p_ids: rounds.map((r) => r.id) });   // เฉพาะรอบที่เห็นบนหน้าจอ
+      // สะกิดหน้ากลางแพลนลากตู้ของ ERP KOLA ให้มาถามสถานะรับทราบทันที (แจ้งเตือน + ลบ BL ที่ยกเลิกครบ) — ไม่รอผล ไม่ส่งข้อมูล ล้มก็ไม่กระทบหน้านี้
+      if (KOLA_POKE_URL) fetch(KOLA_POKE_URL, { method: 'POST', mode: 'no-cors', keepalive: true }).catch(() => {});
       toast(`รับทราบแล้ว ${(res?.done || []).length} รอบ`, 'ok');
       rounds = [];
       const { data, error } = await sb.from('jobs').select('*').eq('desk', ctx.desk).order('created_at', { ascending: false }).limit(1000);
@@ -206,7 +209,7 @@ export async function mount(root, ctx) {
         </header>
         <div class="body">
           ${job?.source === 'KOLA' ? `<div class="banner warn" style="margin-bottom: 12px">${raw.test ? '<b>งานทดสอบ</b> (KOLA ส่งจากเมนูทดสอบส่งแพลน ไม่ใช่การสั่งลากจริง) · ' : ''}งานจาก KOLA · เลขงาน KOLA ${esc(job.source_job_no || '')}
-            ${raw.customer_raw ? ` · ลูกค้าในข้อมูล KOLA: <b>${esc(raw.customer_raw)}</b>` : ''}${raw.destination_raw ? ` · ปลายทางใน KOLA: <b>${esc(raw.destination_raw)}</b>` : ''}
+            ${raw.customer_raw ? ` · ลูกค้าในข้อมูล KOLA: <b>${esc(raw.customer_raw)}</b>` : ''}${raw.destination_raw ? ` · ปลายทางใน KOLA: <b>${esc(raw.destination_raw)}</b>` : ''}${raw.product_raw ? ` · ชนิดสินค้าใน KOLA: <b>${esc(raw.product_raw)}</b>` : ''}${raw.pod_raw ? ` · PORT OF DISCHARGE ใน KOLA: <b>${esc(raw.pod_raw)}</b>` : ''}
             ${raw.job_type ? ` · ประเภทงาน: <b>${esc(raw.job_type)}</b>` : ''}</div>` : ''}
           <form class="g2" id="job-form" autocomplete="off" onsubmit="return false">
             ${f('service_type', 'Service Type', `<select id="f-service_type">${opt(lk.service_type, j.service_type)}</select>`, 'ttn')}
