@@ -1,39 +1,56 @@
-// กระดิ่ง / pop-up / เสียง "ERP KOLA ขอยกเลิกแพลน" (Request Cancellation จากหน้ากลางแพลนลากตู้ของ KOLA) — ผู้ใช้กำหนด 9 ธ.ค. 69
+// กระดิ่ง / pop-up / เสียง การเปลี่ยนแพลนจาก ERP KOLA (หน้ากลางแพลนลากตู้ของ KOLA) — ผู้ใช้กำหนด 9 ธ.ค. 69
+// เริ่มจากคำขอยกเลิก แล้วขยายเป็นทุกการเปลี่ยนแพลน: Confirm = ส่งแพลนใหม่ / แก้ไข / เลื่อนวันลาก · Request Cancellation = ขอยกเลิก
 // ส่วนข้อมูลของ TTN: รอบจาก kola_plan_rounds → รายการแจ้งเตือนของไฟล์กระดิ่ง (js/kola-notices.js ใช้ร่วมกับ ERP-SHIPME) · ใครเห็น · ปุ่มพาไปไหน
-// 1 รอบที่มีรายการลด = 1 การแจ้งเตือน (KOLA กด Request Cancellation 1 ครั้ง = 1 รอบ) · เฉพาะ BL ที่ขอยกเลิก · ใหม่ก่อน
+// 1 รอบ = 1 การแจ้งเตือน · ใหม่ก่อน · หัวของรอบถามทุก 30 วินาที — ops (มีแถวรายตู้ ใหญ่) ดึงเฉพาะรอบที่เบราว์เซอร์ยังไม่มี (shell.js)
 
-// คนที่ต้องรู้: Sale KOLA (กดรับทราบ) · Fleet (งานที่ขึ้นแพลนแล้วต้องกดยกเลิกแพลน — เห็นก่อนจะได้ไม่ปล่อยรถ) · Manager · admin
+// คนที่ต้องรู้: Sale KOLA (กดรับทราบ) · Fleet (งานเพิ่ม / ย้ายวัน / ยกเลิก กระทบการจัดรถ — เห็นก่อนจะได้ไม่ปล่อยรถผิด) · Manager · admin
 export const NOTICE_ROLES = ['admin', 'manager', 'sale_kola', 'planner', 'readiness'];
+export const NOTICE_DAYS = 14;
+export const NOTICE_MAX = 30;
 
-export function noticesFromRounds(rows) {
+const ACTIONS = ['add', 'edit', 'move', 'remove'];
+const s = (v) => String(v ?? '');
+
+// heads = หัวของรอบ (id, sent_at, sent_by, received_at, status, acked_at, acked_by_name)
+// opsById = ops ของรอบที่ต้องส่งรายการ — รอบที่ไม่มีใน Map = เบราว์เซอร์นี้จำรายการไว้แล้ว ส่งแค่สถานะ
+export function noticesFromRounds(heads, opsById = new Map()) {
   const out = [];
-  for (const r of Array.isArray(rows) ? rows : []) {
-    const removes = (Array.isArray(r?.ops) ? r.ops : []).filter((o) => o?.action === 'remove' && String(o.bl ?? '').trim());
-    if (!removes.length) continue;
-    const reason = removes.map((o) => String(o.reason ?? '').replace(/\s+/g, ' ').trim()).find(Boolean) ?? '';
-    out.push({
-      id: r.id, sentAt: r.sent_at, receivedAt: r.received_at || r.sent_at, by: r.sent_by || '', reason: reason.slice(0, 200),
+  for (const r of Array.isArray(heads) ? heads : []) {
+    if (!r?.id) continue;
+    const head = {
+      id: r.id, sentAt: r.sent_at, receivedAt: r.received_at || r.sent_at, by: r.sent_by || '',
       pending: r.status === 'pending', ackedBy: r.acked_by_name || '', ackedAt: r.acked_at || null,
-      items: removes.map((o) => ({
-        bl: String(o.bl).trim(), customer: o.customer || '', date: o.transportDate || '', source: o.source || '',
-        boxes: Number(o.boxes) || 0, test: Boolean(o.test),
+    };
+    if (!opsById.has(r.id)) { out.push(head); continue; }
+    const raw = opsById.get(r.id);
+    const ops = (Array.isArray(raw) ? raw : []).filter((o) => ACTIONS.includes(o?.action) && s(o.bl).trim());
+    if (!ops.length) continue;
+    const reason = ops.filter((o) => o.action === 'remove').map((o) => s(o.reason).replace(/\s+/g, ' ').trim()).find(Boolean) ?? '';
+    out.push({
+      ...head, reason: reason.slice(0, 200),
+      items: ops.map((o) => ({
+        action: o.action, bl: s(o.bl).trim(), prevBl: s(o.prevBl).trim(), customer: s(o.customer), date: s(o.transportDate),
+        fromDate: s(o.fromDate), source: s(o.source), boxes: Number(o.boxes) || (Array.isArray(o.rows) ? o.rows.length : 0),
+        test: Boolean(o.test), fields: o.fields && typeof o.fields === 'object' && !Array.isArray(o.fields) ? o.fields : {},
       })),
     });
   }
   return out.sort((a, b) => Date.parse(b.sentAt) - Date.parse(a.sentAt));
 }
 
-// ปุ่มใน pop-up / กระดิ่ง + บอกว่าต้องทำอะไรต่อ (ขั้นตอนยกเลิก: supabase/migrations/2026120818_draft_tools.sql)
+// ปุ่มใน pop-up / กระดิ่ง + บอกว่าต้องทำอะไรต่อ (ขั้นตอนยกเลิก: supabase/migrations/2026120818_draft_tools.sql
+// · วันที่ยืนยันแพลนแล้วไม่ย้ายวันเอง: kola_apply_rows ใน 2026120715_kola_rounds.sql)
 export function noticeTarget(role) {
   if (role === 'planner' || role === 'readiness') {
     return {
       href: '/plan', label: 'ไปหน้า Transport plan',
-      hint: 'Sale KOLA ต้องกด "รับทราบและปรับแพลน" ที่หน้า Sale ก่อน — งานที่ขึ้น Transport plan แล้วจะขึ้นป้าย "KOLA ขอยกเลิกแพลน · รอ Fleet" ให้กดยกเลิกแพลน',
+      hint: 'งานใน TTN เปลี่ยนตามเมื่อ Sale KOLA กด "รับทราบและปรับแพลน" ที่หน้า Sale · งานในวันที่ยืนยันแพลนแล้วไม่ย้ายวันเอง'
+        + ' · งานที่ขึ้น Transport plan แล้วและ KOLA ขอยกเลิก จะขึ้นป้าย "KOLA ขอยกเลิกแพลน · รอ Fleet" ให้กดยกเลิกแพลน',
     };
   }
   return {
     href: '/sale?desk=kola',
     label: role === 'manager' ? 'ไปดูที่หน้า Sale KOLA' : 'ไปหน้า Sale KOLA (กดรับทราบ)',
-    hint: 'งานใน TTN ยังไม่เปลี่ยนจนกว่า Sale KOLA จะกด "รับทราบและปรับแพลน" ที่หน้า Sale · งานที่ขึ้น Transport plan แล้ว Fleet ต้องกดยกเลิกแพลน แล้ว Sale ยืนยันอีกครั้ง',
+    hint: 'งานใน TTN ยังไม่เปลี่ยนจนกว่า Sale KOLA จะกด "รับทราบและปรับแพลน" ที่หน้า Sale · งานที่ขึ้น Transport plan แล้วและ KOLA ขอยกเลิก Fleet ต้องกดยกเลิกแพลน แล้ว Sale ยืนยันอีกครั้ง',
   };
 }

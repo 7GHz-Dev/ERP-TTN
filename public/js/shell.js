@@ -1,7 +1,7 @@
 // ทุกหน้าเรียก initPage ก่อน: ตรวจล็อกอิน · บทบาท · แถบเมนู · ซ่อนปุ่มที่บทบาทนี้ใช้ไม่ได้
 import { sb } from './sb.js';
 import { esc, el } from './ui.js';
-import { NOTICE_ROLES, noticesFromRounds, noticeTarget } from './lib/kola-notices.js';
+import { NOTICE_DAYS, NOTICE_MAX, NOTICE_ROLES, noticesFromRounds, noticeTarget } from './lib/kola-notices.js';
 
 export const ROLE_LABEL = {
   admin: 'ผู้ดูแลระบบ', sale_kola: 'Sale KOLA', sale: 'Sale งานทั่วไป', account: 'บัญชี', manager: 'Manager',
@@ -75,24 +75,15 @@ export async function initPage({ page, roles = ALL_ROLES }) {
   return { user };
 }
 
-// กระดิ่ง + pop-up + เสียงเตือน "ERP KOLA ขอยกเลิกแพลน" ที่หัวทุกหน้า — ผู้ใช้กำหนด 9 ธ.ค. 69
+// กระดิ่ง + pop-up + เสียงเตือน การเปลี่ยนแพลนจาก ERP KOLA (ส่งแพลนใหม่ · แก้ไข · เลื่อนวันลาก · ขอยกเลิก) ที่หัวทุกหน้า — ผู้ใช้กำหนด 9 ธ.ค. 69
 // ไฟล์กระดิ่ง js/kola-notices.js ใช้ร่วมกับ ERP-SHIPME (แก้ที่หนึ่งให้คัดลอกไปอีกที่) · ข้อมูลของ TTN: lib/kola-notices.js
-// ถามทุก 30 วินาที: รอบของ 14 วันล่าสุดที่มีรายการลด (กรองที่ฐานข้อมูล ไม่ดึงรอบเพิ่มแพลนทั้งหมดมา)
 async function startKolaNotices(header, user) {
   try {
     await import('./kola-notices.js');
     const target = noticeTarget(user.role);
     window.kolaNotices = window.KolaNotices.mount({
       system: 'ttn', user: user.id, anchor: header.querySelector('.who'),
-      load: async () => {
-        const since = new Date(Date.now() - 14 * 86400000).toISOString();
-        const { data, error } = await sb.from('kola_plan_rounds')
-          .select('id, sent_at, sent_by, received_at, status, acked_at, acked_by_name, ops')
-          .gte('received_at', since).filter('ops', 'cs', '[{"action":"remove"}]')
-          .order('sent_at', { ascending: false }).limit(50);
-        if (error) throw error;
-        return noticesFromRounds(data);
-      },
+      load: loadKolaNotices,
       goLabel: target.label,
       hint: target.hint,
       go: () => {
@@ -105,4 +96,24 @@ async function startKolaNotices(header, user) {
   } catch {
     // กระดิ่งโหลดไม่ได้ต้องไม่ทำให้หน้านั้นใช้งานไม่ได้
   }
+}
+
+// ถามทุก 30 วินาที: หัวของรอบ 14 วันล่าสุด (สถานะ · ไม่มี ops) — ops มีแถวรายตู้ (ใหญ่) ดึงเฉพาะรอบที่เบราว์เซอร์นี้ยังไม่มี (known)
+// รายการของรอบไม่เปลี่ยนหลัง KOLA ส่ง (KOLA ส่งซ้ำด้วย ops เดิม) · รอบที่ไม่มีรายการ (ระบบปิดเอง) ไม่แสดง
+async function loadKolaNotices(known) {
+  const since = new Date(Date.now() - NOTICE_DAYS * 86400000).toISOString();
+  const { data: heads, error } = await sb.from('kola_plan_rounds')
+    .select('id, sent_at, sent_by, received_at, status, acked_at, acked_by_name')
+    .gte('received_at', since).neq('ops', '[]')
+    .order('sent_at', { ascending: false }).limit(NOTICE_MAX);
+  if (error) throw error;
+  const have = new Set(known || []);
+  const need = heads.map((h) => h.id).filter((id) => !have.has(id));
+  const ops = new Map();
+  if (need.length) {
+    const { data, error: err } = await sb.from('kola_plan_rounds').select('id, ops').in('id', need);
+    if (err) throw err;
+    for (const r of data) ops.set(r.id, r.ops);
+  }
+  return noticesFromRounds(heads, ops);
 }

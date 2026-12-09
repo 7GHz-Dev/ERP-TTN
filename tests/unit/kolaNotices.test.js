@@ -1,39 +1,60 @@
-// กระดิ่ง / pop-up / เสียง "ERP KOLA ขอยกเลิกแพลน" — ผู้ใช้กำหนด 9 ธ.ค. 69
+// กระดิ่ง / pop-up / เสียง การเปลี่ยนแพลนจาก ERP KOLA — ผู้ใช้กำหนด 9 ธ.ค. 69 (เริ่มจากคำขอยกเลิก แล้วขยายเป็นทุกการเปลี่ยนแพลน)
 // lib/kola-notices.js (รอบจาก kola_plan_rounds → รายการแจ้งเตือน · ใครเห็น · ไปไหน) + ไฟล์กระดิ่งที่ใช้ร่วมกับ ERP-SHIPME
 import { describe, it, expect } from 'vitest';
 import { noticesFromRounds, noticeTarget, NOTICE_ROLES } from '../../public/js/lib/kola-notices.js';
 import '../../public/js/kola-notices.js';
 
 const core = globalThis.KolaNotices._core;
-const round = (over = {}) => ({
-  id: 'TRB-1', sent_at: '2026-12-09T03:00:00+00:00', sent_by: 'NAMKANG', received_at: '2026-12-09T03:00:05+00:00',
-  status: 'pending', acked_at: null, acked_by_name: null, ops: [], ...over,
+// หัวของรอบ (ไม่มี ops — รายการดึงแยกเฉพาะรอบที่เบราว์เซอร์ยังไม่มี)
+const head = (over = {}) => ({
+  id: 'TRB-NEW', sent_at: '2026-12-09T03:00:00+00:00', sent_by: 'NAMKANG', received_at: '2026-12-09T03:00:05+00:00',
+  status: 'pending', acked_at: null, acked_by_name: null, ...over,
 });
 const rm = (over = {}) => ({
   action: 'remove', bl: 'AMP1', source: 'MAESOT FREEZONE', transportDate: '2026-12-10', fromDate: '', fields: {},
   customer: 'ABC CO.', boxes: 2, test: false, rows: [], ...over,
 });
+const add = (over = {}) => ({ ...rm(), action: 'add', bl: 'A1', rows: [{}, {}], ...over });
 
 describe('noticesFromRounds', () => {
-  it('only rounds that cancel something, newest first, with the reason and the cancelled BLs', () => {
+  it('every change KOLA sent (new · edit · move · cancel), newest first; rounds this browser has come as heads only', () => {
     const list = noticesFromRounds([
-      round({ id: 'TRB-ADD', ops: [{ action: 'add', bl: 'X', rows: [{}] }] }),
-      round({ id: 'TRB-OLD', sent_at: '2026-12-08T01:00:00+00:00', status: 'acked', acked_at: '2026-12-08T02:00:00+00:00', acked_by_name: 'สมหญิง', ops: [rm({ bl: 'B1' })] }),
-      round({ id: 'TRB-NEW', ops: [{ action: 'edit', bl: 'E1', rows: [{}] }, rm({ bl: 'B2', reason: '  ลูกค้า\n  ยกเลิก ', test: true, boxes: 1 })] }),
-      round({ id: 'TRB-NOOPS', ops: null }),
-    ]);
-    expect(list.map((n) => n.id)).toEqual(['TRB-NEW', 'TRB-OLD']);
+      head({ id: 'TRB-KNOWN', sent_at: '2026-12-09T02:00:00+00:00' }),
+      head({ id: 'TRB-OLD', sent_at: '2026-12-08T01:00:00+00:00', status: 'acked', acked_at: '2026-12-08T02:00:00+00:00', acked_by_name: 'สมหญิง' }),
+      head(),
+      head({ id: 'TRB-NOOPS' }),
+    ], new Map([
+      ['TRB-OLD', [rm({ bl: 'B1' })]],
+      ['TRB-NEW', [
+        add({ test: true }),
+        { action: 'move', bl: 'M1', transportDate: '2026-12-11', fromDate: '2026-12-10', prevBl: 'M0',
+          fields: { transportDate: ['2026-12-10', '2026-12-11'], weightKg: ['1000', '1200'] }, rows: [{}] },
+        rm({ bl: 'B2', reason: '  ลูกค้า\n  ยกเลิก ', test: true, boxes: 1 }),
+        { action: 'drop', bl: 'X1' },
+      ]],
+      ['TRB-NOOPS', null],
+    ]));
+    expect(list.map((n) => n.id)).toEqual(['TRB-NEW', 'TRB-KNOWN', 'TRB-OLD']);
     expect(list[0]).toEqual({
-      id: 'TRB-NEW', sentAt: '2026-12-09T03:00:00+00:00', receivedAt: '2026-12-09T03:00:05+00:00', by: 'NAMKANG', reason: 'ลูกค้า ยกเลิก',
-      pending: true, ackedBy: '', ackedAt: null,
-      items: [{ bl: 'B2', customer: 'ABC CO.', date: '2026-12-10', source: 'MAESOT FREEZONE', boxes: 1, test: true }],   // เฉพาะรายการยกเลิก
+      id: 'TRB-NEW', sentAt: '2026-12-09T03:00:00+00:00', receivedAt: '2026-12-09T03:00:05+00:00', by: 'NAMKANG',
+      pending: true, ackedBy: '', ackedAt: null, reason: 'ลูกค้า ยกเลิก',
+      items: [
+        { action: 'add', bl: 'A1', prevBl: '', customer: 'ABC CO.', date: '2026-12-10', fromDate: '', source: 'MAESOT FREEZONE', boxes: 2, test: true, fields: {} },
+        { action: 'move', bl: 'M1', prevBl: 'M0', customer: '', date: '2026-12-11', fromDate: '2026-12-10', source: '', boxes: 1, test: false,
+          fields: { transportDate: ['2026-12-10', '2026-12-11'], weightKg: ['1000', '1200'] } },   // ไม่มี boxes = นับแถวรายตู้
+        { action: 'remove', bl: 'B2', prevBl: '', customer: 'ABC CO.', date: '2026-12-10', fromDate: '', source: 'MAESOT FREEZONE', boxes: 1, test: true, fields: {} },
+      ],
     });
-    expect(list[1]).toMatchObject({ pending: false, ackedBy: 'สมหญิง', ackedAt: '2026-12-08T02:00:00+00:00', reason: '' });
+    // เบราว์เซอร์นี้มีรายการของรอบนี้แล้ว = แค่สถานะ
+    expect(list[1]).toEqual({ id: 'TRB-KNOWN', sentAt: '2026-12-09T02:00:00+00:00', receivedAt: '2026-12-09T03:00:05+00:00', by: 'NAMKANG',
+      pending: true, ackedBy: '', ackedAt: null });
+    expect(list[2]).toMatchObject({ pending: false, ackedBy: 'สมหญิง', ackedAt: '2026-12-08T02:00:00+00:00', reason: '' });
   });
 
   it('empty or broken input gives nothing', () => {
     expect(noticesFromRounds(null)).toEqual([]);
-    expect(noticesFromRounds([round({ ops: [rm({ bl: '  ' })] })])).toEqual([]);
+    expect(noticesFromRounds([head({ id: '' })])).toEqual([]);
+    expect(noticesFromRounds([head()], new Map([['TRB-NEW', [rm({ bl: '  ' })]]]))).toEqual([]);
   });
 });
 
@@ -48,19 +69,27 @@ describe('who gets the bell and where it leads', () => {
     expect(noticeTarget('manager')).toMatchObject({ href: '/sale?desk=kola', label: 'ไปดูที่หน้า Sale KOLA' });
     expect(noticeTarget('planner')).toMatchObject({ href: '/plan', label: 'ไปหน้า Transport plan' });
     expect(noticeTarget('readiness').href).toBe('/plan');
-    expect(noticeTarget('planner').hint).toContain('Sale KOLA ต้องกด');
+    // Fleet: งานเปลี่ยนเมื่อ Sale KOLA รับทราบ · วันที่ยืนยันแพลนแล้วไม่ย้ายวันเอง · ขอยกเลิกงานที่ขึ้นแพลนแล้วต้องกดยกเลิกแพลน
+    expect(noticeTarget('planner').hint).toContain('Sale KOLA');
+    expect(noticeTarget('planner').hint).toContain('ไม่ย้ายวันเอง');
+    expect(noticeTarget('planner').hint).toContain('ยกเลิกแพลน');
     expect(noticeTarget('sale_kola').hint).toContain('Fleet');
   });
 });
 
 describe('shared bell file (same file as ERP-SHIPME public/kola-notices.js)', () => {
-  it('pops up only cancellations still waiting that this person has not seen', () => {
-    const st = { seen: ['S'], since: '2026-12-09T05:00:00.000Z' };
+  it('pops up every change this person has not seen — still waiting, or new since the bell started', () => {
+    const st = { seen: ['S'], since: '2026-12-09T03:00:00.000Z' };
     const list = core.clean(noticesFromRounds([
-      round({ id: 'W', ops: [rm()] }), round({ id: 'S', ops: [rm()] }), round({ id: 'D', status: 'acked', ops: [rm()] }),
-    ]));
-    expect(core.popupOf(list, st).map((n) => n.id)).toEqual(['W']);
-    expect(core.badgeText(core.unreadOf(list, st).length)).toBe('1');
+      head({ id: 'W' }), head({ id: 'S' }), head({ id: 'D', status: 'acked' }),
+      head({ id: 'OLD', status: 'acked', received_at: '2026-12-08T00:00:00+00:00' }),
+    ], new Map([['W', [add()]], ['S', [rm()]], ['D', [{ ...add(), action: 'move', fromDate: '2026-12-09' }]], ['OLD', [rm()]]])));
+    expect(core.popupOf(list, st).map((n) => n.id)).toEqual(['W', 'D']);   // D: Sale รับทราบแล้ว แต่คนนี้ยังไม่เห็น
+    expect(core.badgeText(core.unreadOf(list, st).length)).toBe('2');
+    expect(core.headline(list[0])).toBe('ERP KOLA ส่งแพลนใหม่ 1 BL');
+    expect(core.headline(list[2])).toBe('ERP KOLA เลื่อนวันลาก 1 BL');
+    expect(core.changeText(core.clean(noticesFromRounds([head()], new Map([['TRB-NEW', [add({ fields: { weightKg: ['1000', '1200'], sheetCustomer: ['', 'PIC B'] } })]]])))[0].items[0]))
+      .toBe('น้ำหนัก 1,000 → 1,200 · PIC – → PIC B');
     expect(core.relTime('2026-12-09T06:55:00.000Z', Date.parse('2026-12-09T07:00:00.000Z'))).toBe('5 นาทีที่แล้ว');
   });
 });

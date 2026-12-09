@@ -111,6 +111,7 @@ export async function mount(root, ctx) {
   async function ackRounds(e) {
     const total = rounds.reduce((n, r) => n + (r.ops || []).length, 0);
     if (!(await confirmDialog(`รับทราบแพลนจาก ERP KOLA ${rounds.length} รอบ (${total} รายการ) แล้วปรับงานตามนี้?`))) return;
+    window.kolaNotices?.seen?.(rounds.map((r) => r.id));   // คนกดรับทราบเห็นรอบเหล่านี้แล้ว — กระดิ่งไม่เด้ง pop-up ซ้ำให้คนนี้
     e.target.disabled = true;
     try {
       const res = await rpc('kola_round_ack', { p_ids: rounds.map((r) => r.id) });   // เฉพาะรอบที่เห็นบนหน้าจอ
