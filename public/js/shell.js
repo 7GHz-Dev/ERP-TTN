@@ -1,6 +1,7 @@
 // ทุกหน้าเรียก initPage ก่อน: ตรวจล็อกอิน · บทบาท · แถบเมนู · ซ่อนปุ่มที่บทบาทนี้ใช้ไม่ได้
 import { sb } from './sb.js';
 import { esc, el } from './ui.js';
+import { NOTICE_ROLES, noticesFromRounds, noticeTarget } from './lib/kola-notices.js';
 
 export const ROLE_LABEL = {
   admin: 'ผู้ดูแลระบบ', sale_kola: 'Sale KOLA', sale: 'Sale งานทั่วไป', account: 'บัญชี', manager: 'Manager',
@@ -68,7 +69,40 @@ export async function initPage({ page, roles = ALL_ROLES }) {
     location.replace('/login');
   });
   applyRoleGates(document, user.role);
+  if (NOTICE_ROLES.includes(user.role)) startKolaNotices(header, user);
   // ผู้ใช้ถูกปิดหรือออกจากระบบในแท็บอื่น
   sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') location.replace('/login'); });
   return { user };
+}
+
+// กระดิ่ง + pop-up + เสียงเตือน "ERP KOLA ขอยกเลิกแพลน" ที่หัวทุกหน้า — ผู้ใช้กำหนด 9 ธ.ค. 69
+// ไฟล์กระดิ่ง js/kola-notices.js ใช้ร่วมกับ ERP-SHIPME (แก้ที่หนึ่งให้คัดลอกไปอีกที่) · ข้อมูลของ TTN: lib/kola-notices.js
+// ถามทุก 30 วินาที: รอบของ 14 วันล่าสุดที่มีรายการลด (กรองที่ฐานข้อมูล ไม่ดึงรอบเพิ่มแพลนทั้งหมดมา)
+async function startKolaNotices(header, user) {
+  try {
+    await import('./kola-notices.js');
+    const target = noticeTarget(user.role);
+    window.kolaNotices = window.KolaNotices.mount({
+      system: 'ttn', user: user.id, anchor: header.querySelector('.who'),
+      load: async () => {
+        const since = new Date(Date.now() - 14 * 86400000).toISOString();
+        const { data, error } = await sb.from('kola_plan_rounds')
+          .select('id, sent_at, sent_by, received_at, status, acked_at, acked_by_name, ops')
+          .gte('received_at', since).filter('ops', 'cs', '[{"action":"remove"}]')
+          .order('sent_at', { ascending: false }).limit(50);
+        if (error) throw error;
+        return noticesFromRounds(data);
+      },
+      goLabel: target.label,
+      hint: target.hint,
+      go: () => {
+        // แถบรอรับทราบเปิดอยู่ในหน้านี้ (Sale KOLA แท็บ 1) = เลื่อนไปที่แถบ · อยู่หน้า Transport plan แล้ว = อยู่ต่อ · นอกนั้นเปิดหน้าที่ต้องไป
+        const box = document.getElementById('kola-rounds');
+        if (box && !box.hidden) box.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        else if (target.href.startsWith('/sale') || location.pathname !== target.href) location.href = target.href;
+      },
+    });
+  } catch {
+    // กระดิ่งโหลดไม่ได้ต้องไม่ทำให้หน้านั้นใช้งานไม่ได้
+  }
 }

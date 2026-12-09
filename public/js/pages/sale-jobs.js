@@ -102,7 +102,8 @@ export async function mount(root, ctx) {
           <ul style="margin: 4px 0 0; padding-left: 0; list-style: none">${(r.ops || []).map((op) => `<li style="margin: 4px 0">
             <span class="badge ${(ROUND_ACTION[op.action] || [])[1] || ''}">${esc((ROUND_ACTION[op.action] || [op.action])[0])}</span>
             ${op.test ? '<span class="badge err">ทดสอบ</span>' : ''} <b>${esc(op.bl)}</b>${op.customer ? ` · ${esc(op.customer)}` : ''}
-            <span class="muted">· ${esc(roundOpText(op))}</span></li>`).join('')}</ul></div>`).join('')}
+            <span class="muted">· ${esc(roundOpText(op))}</span>
+            ${op.action === 'remove' && op.reason ? `<div style="margin-top: 2px; color: #991b1b; font-weight: 600">เหตุผลที่ขอยกเลิก: ${esc(op.reason)}</div>` : ''}</li>`).join('')}</ul></div>`).join('')}
       </div>` : ''}`;
     box.querySelector('#round-ack')?.addEventListener('click', ackRounds);
   }
@@ -122,6 +123,7 @@ export async function mount(root, ctx) {
       await loadRounds();
       renderRounds(res?.done || []);
       ctx.refreshCounts();
+      window.kolaNotices?.refresh();   // กระดิ่งที่หัวหน้าเปลี่ยนเป็น "รับทราบแล้ว" ทันที (shell.js)
     } catch (err) { e.target.disabled = false; toastError(err); }
   }
 
