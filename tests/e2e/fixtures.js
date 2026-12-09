@@ -9,7 +9,23 @@ export async function ensureUser(role, username = `t_${role}`) {
   return { username, password: passwordOf(username) };
 }
 
+// pop-up กระดิ่ง ERP KOLA (js/kola-notices.js) เด้งเมื่อมีรอบจริงรอรับทราบอยู่ในระบบ — บังปุ่มของการทดสอบอื่น
+// e2e ซ่อนไว้ (ไม่กดรับทราบ / ปิดรอบจริงแทนผู้ใช้) · ตัวกระดิ่งทดสอบที่ tests/unit/kolaNotices.test.js
+const quiet = new WeakSet();
+async function hideKolaNoticePopup(page) {
+  if (quiet.has(page)) return;
+  quiet.add(page);
+  await page.addInitScript(() => {
+    document.addEventListener('DOMContentLoaded', () => {
+      const s = document.createElement('style');
+      s.textContent = '.kn-overlay { display: none !important; }';
+      document.head.append(s);
+    });
+  });
+}
+
 export async function login(page, { username, password }) {
+  await hideKolaNoticePopup(page);
   await page.goto('/login');
   await page.getByLabel('ชื่อผู้ใช้').fill(username);
   await page.getByLabel('รหัสผ่าน').fill(password);

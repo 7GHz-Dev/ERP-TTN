@@ -4,6 +4,7 @@ import { sb } from '../sb.js';
 import { esc, toastError } from '../ui.js';
 import { DESKS, DESK_LABEL, deskOfRole, canEditDesk, pickDesk } from '../lib/desk.js';
 import { inDraftStage } from '../lib/jobs.js';
+import { watchPlanCancel } from './sale-cancel-popup.js';
 
 const TABS = ['jobs', 'drafts', 'request', 'invoices', 'find'];
 const { user } = await initPage({ page: 'sale' });
@@ -78,5 +79,7 @@ async function go(tab, params = {}) {
 }
 
 for (const b of tabBtns) b.addEventListener('click', () => go(b.dataset.tab));
+// Fleet ยกเลิกแพลนตามคำขอของ ERP KOLA แล้ว → ป๊อปอัปให้ Sale กดรับทราบ (ทุกแท็บ) · งานเปลี่ยน = นับแท็บใหม่ และให้แท็บที่เปิดอยู่โหลดรายการใหม่
+if (ctx.canEdit) watchPlanCancel({ desk, onChange: () => { refreshCounts(); current?.refresh?.(); } });
 const start = Object.fromEntries(new URL(location.href).searchParams);
 go(start.tab || 'jobs', Object.fromEntries(Object.entries(start).filter(([k]) => k !== 'tab')));

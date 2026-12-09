@@ -6,6 +6,7 @@ import { sumAmounts, num } from '../lib/money.js';
 import { fmtDate } from '../lib/dates.js';
 import { rateText } from '../lib/invoiceDraft.js';
 import { openInvoicePreview } from '../invoicePreview.js';
+import { WAIT_FLEET_NOTE } from '../lib/jobs.js';
 
 const CREDITS = [0, 7, 15, 30, 45, 60];
 
@@ -96,7 +97,7 @@ export async function mount(root, ctx) {
       <td>${j.credit_days ?? '–'} วัน</td>
       <td>${j.kind === 'TR' ? '<span class="badge info">ขอรถ</span>' : '<span class="muted">–</span>'}</td>
       ${amounts(j)}
-      <td>${canEdit ? `<button class="btn sm" type="button" data-back="${j.id}">ดึงกลับไปแก้</button>` : ''}</td></tr>`).join('')
+      <td>${canEdit ? `<button class="btn sm" type="button" data-back="${j.id}"${j.plan_cancel ? ` disabled title="${esc(WAIT_FLEET_NOTE)}"` : ''}>ดึงกลับไปแก้</button>` : ''}</td></tr>`).join('')
       : '<tr><td colspan="16" class="muted">ยังไม่มี Job ที่ตรวจแล้ว · ตรวจ Draft ที่แท็บ 2 ก่อน</td></tr>';
     $('#invoices').innerHTML = invoices.length ? invoices.map((r) => `<tr>
       <td>${canEdit ? `<input type="checkbox" data-i="${r.id}" aria-label="เลือก ${esc(r.invoice_no)}"${pickI.has(r.id) ? ' checked' : ''}>` : ''}</td>

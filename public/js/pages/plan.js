@@ -353,7 +353,7 @@ async function mountPlan() {
     if (!(await confirmDialog(`ยกเลิกแพลน ${x.job_no} (${x.container_no || ''}) ตามที่ ERP KOLA ขอ?${d ? ` คนขับ ${d.name.trim()} จะถูกปลดจากตู้นี้` : ''}`))) return;
     try {
       await rpc('plan_cancel_fleet', { p_id: jobId });
-      toast(`ยกเลิกแพลน ${x.job_no} แล้ว · รอ Sale ยืนยันที่หน้า Draft ใบแจ้งหนี้`, 'ok');
+      toast(`ยกเลิกแพลน ${x.job_no} แล้ว · แจ้ง Sale ให้กดรับทราบแล้ว`, 'ok');
       await load();
     } catch (err) { toastError(err); }
   }

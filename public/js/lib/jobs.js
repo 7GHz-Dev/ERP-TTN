@@ -38,8 +38,9 @@ export function inJobsTab(job) {
 // Shipper ของงาน: ที่ KOLA ส่งมา (shipper · ถ้าไม่มีใช้ชื่อลูกค้าในข้อมูล KOLA)
 export const shipperOf = (job) => String(job.source_data?.shipper || job.source_data?.customer_raw || '').trim();
 
-// คำขอยกเลิกแพลนจาก ERP KOLA: requested = รอ Fleet กดยกเลิกที่ Transport plan · fleet_done = รอ Sale ยืนยันที่แท็บ 2
-export const PLAN_CANCEL_LABEL = { requested: 'KOLA ขอยกเลิกแพลน · รอ Fleet', fleet_done: 'Fleet ยกเลิกแพลนแล้ว · รอ Sale ยืนยัน' };
+// คำขอยกเลิกแพลนจาก ERP KOLA: requested = รอ Fleet กดยกเลิกที่ Transport plan (Sale ยกเลิก / ดึงกลับเองไม่ได้) · fleet_done = รอ Sale กดรับทราบ (ป๊อปอัป / แท็บ 2)
+export const PLAN_CANCEL_LABEL = { requested: 'KOLA ขอยกเลิกแพลน · รอ Fleet', fleet_done: 'Fleet ยกเลิกแพลนแล้ว · รอ Sale รับทราบ' };
+export const WAIT_FLEET_NOTE = 'ERP KOLA ขอยกเลิกแพลนของงานนี้ · ต้องให้ Fleet กดยกเลิกที่ Transport plan ก่อน แล้ว Sale จึงกดรับทราบได้';
 
 // เทียบข้อความค้นหาแบบไม่สนตัวพิมพ์ ช่องว่าง ขีด จุด (แบบเดียวกับช่องค้นหาคนขับใน Transport plan)
 export const searchKey = (s) => String(s ?? '').toLowerCase().replace(/[\s.,\-]/g, '');

@@ -60,6 +60,15 @@ tr.kola-warn td { background: var(--warn-bg); color: var(--warn); font-size: 12p
 .drawer > header { padding: 14px 18px; border-bottom: 1px solid var(--line); display: flex; gap: 10px; align-items: center; }
 .drawer > .body { padding: 16px 18px; overflow: auto; flex: 1; }
 .drawer > footer { padding: 12px 18px; border-top: 1px solid var(--line); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+/* ป๊อปอัป: Fleet ยกเลิกแพลนตามคำขอ ERP KOLA แล้ว รอ Sale รับทราบ (sale-cancel-popup.js) */
+.pc-back { position: fixed; inset: 0; z-index: 70; background: rgba(17, 24, 39, .45); display: flex; align-items: flex-start; justify-content: center; padding: 72px 16px 24px; overflow: auto; }
+.pc-modal { width: min(760px, 100%); background: #fff; border-radius: 14px; box-shadow: 0 16px 48px rgba(17, 24, 39, .28); border-top: 4px solid var(--err); display: flex; flex-direction: column; max-height: calc(100vh - 96px); }
+.pc-modal > header { padding: 16px 20px 10px; display: flex; gap: 10px; align-items: center; }
+.pc-modal > header h2 { margin: 0; font-size: 17px; color: var(--err); }
+.pc-modal > .body { padding: 0 20px 12px; overflow: auto; }
+.pc-modal > .body p { margin: 0 0 12px; font-size: 13px; }
+.pc-modal > .body .tbl td, .pc-modal > .body .tbl th { text-align: center; }
+.pc-modal > footer { padding: 12px 20px 16px; border-top: 1px solid var(--line); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12px; }
 .g2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .g2 .s2 { grid-column: 1 / -1; }
 .src { font-size: 11px; font-weight: 500; padding: 0 6px; border-radius: 999px; margin-left: 4px; }

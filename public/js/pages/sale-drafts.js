@@ -1,7 +1,7 @@
 // Sale แท็บ 2: Draft ใบแจ้งหนี้ · 1 Job = 1 ร่าง · ราคาตั้งต้นจากรูปแบบรายได้ · ตรวจแล้ว → รอรวมชุด
 // เลือกหลายงาน (กรองวันที่ Effective · เลือกทั้งหมดที่แสดง) → ดูใบแจ้งหนี้ฉบับร่างในลิ้นชักด้านขวา → ส่งบัญชี + Fleet ทีเดียว
 // ค้นหา Shipper (ช่องค้นหาแบบเดียวกับคนขับใน Transport plan) · คัดลอกราคาของงานที่เปิดอยู่ไปใช้กับงานอื่นที่เลือก · Unit = จำนวน + หน่วย (ตู้ / BL / ...)
-// "ตรวจแล้ว" = งาน TR ขึ้น Transport plan ทันที · งานที่ Fleet ยกเลิกแพลนตามคำขอของ ERP KOLA กลับมาที่นี่ให้กด "ยืนยันยกเลิกแพลน"
+// "ตรวจแล้ว" = งาน TR ขึ้น Transport plan ทันที · งานที่ Fleet ยกเลิกแพลนตามคำขอของ ERP KOLA กลับมาที่นี่ให้กด "รับทราบ · ยกเลิกงาน" (หรือกดจากป๊อปอัป sale-cancel-popup.js)
 import { sb, rpc } from '../sb.js';
 import { esc, toast, toastError, fmtMoney, confirmDialog } from '../ui.js';
 import { lineAmounts, sumAmounts, num } from '../lib/money.js';
@@ -27,7 +27,7 @@ export async function mount(root, ctx) {
   let shipQ = '';   // ข้อความในช่องค้นหา Shipper
   const picked = new Set();
   const units = [...new Set([...(ctx.lookups.unit || []).filter((x) => x.active).map((x) => x.label), 'ตู้', 'BL'])];
-  const waitingCancel = (j) => j.plan_cancel === 'fleet_done';   // Fleet ยกเลิกแพลนแล้ว รอ Sale ยืนยัน — แก้ / เลือกส่งไม่ได้
+  const waitingCancel = (j) => j.plan_cancel === 'fleet_done';   // Fleet ยกเลิกแพลนแล้ว รอ Sale รับทราบ — แก้ / เลือกส่งไม่ได้
 
   root.innerHTML = `
     <div class="page-head" style="margin-bottom: 16px">
@@ -217,8 +217,8 @@ export async function mount(root, ctx) {
       <div class="hd"><h2 class="grow">${esc(job.job_no)} · ${esc(job.container_no || 'งานบริการ')}</h2>
         <span class="muted" style="font-size: 13px">${esc(job.customer || '')} · BL ${esc(job.bl_no || '')} · ${esc(job.origin || '')}→${esc(job.destination || '')} · ${esc(job.service_type || '')} · ${esc(job.description || '')} · รับตู้ ${fmtDate(job.effective_date)}</span></div>
       <div class="bd" style="display: flex; flex-direction: column; gap: 14px">
-        ${waitingCancel(job) ? `<div class="banner err row"><span class="grow"><b>ERP KOLA ขอยกเลิกแพลนของงานนี้</b> · Fleet กดยกเลิกที่ Transport plan แล้ว · กดยืนยันเพื่อยกเลิกงานให้สมบูรณ์</span>
-          ${canEdit ? '<button class="btn danger" type="button" id="cancel-confirm">ยืนยันยกเลิกแพลน</button>' : ''}</div>` : ''}
+        ${waitingCancel(job) ? `<div class="banner err row"><span class="grow"><b>ERP KOLA ขอยกเลิกแพลนของงานนี้</b> · Fleet กดยกเลิกที่ Transport plan แล้ว · กดรับทราบเพื่อยกเลิกงานให้สมบูรณ์</span>
+          ${canEdit ? '<button class="btn danger" type="button" id="cancel-confirm">รับทราบ · ยกเลิกงาน</button>' : ''}</div>` : ''}
         ${m ? `<div class="banner ok row">ราคาตั้งต้นจากรูปแบบรายได้: <b>${esc(m.name)}</b>${m.quote_ref ? ` · ${esc(m.quote_ref)}` : ''}
               <span class="grow"></span><button class="btn sm" type="button" id="reset"${dis}>รีเซ็ตตาม Profile</button></div>`
           : `<div class="banner warn row">ไม่มีรูปแบบรายได้ที่ตรงกับงานนี้ · ใช้ราคาตั้งต้น แก้ได้ตามจริง
@@ -247,7 +247,7 @@ export async function mount(root, ctx) {
     renderCopy();
     const ed = $('#editor');
     ed.querySelector('#cancel-confirm')?.addEventListener('click', async (e) => {
-      if (!(await confirmDialog(`ยืนยันยกเลิกแพลน ${job.job_no} (${job.container_no || ''}) ตามที่ ERP KOLA ขอ? งานนี้จะเป็น "ยกเลิก"`))) return;
+      if (!(await confirmDialog(`รับทราบการยกเลิกแพลน ${job.job_no} (${job.container_no || ''}) ตามที่ ERP KOLA ขอ? งานนี้จะเป็น "ยกเลิก"`))) return;
       e.target.disabled = true;
       try {
         await rpc('plan_cancel_confirm', { p_id: job.id });
@@ -464,5 +464,10 @@ export async function mount(root, ctx) {
   await loadAll();
   const start = ctx.params.job || drafts[0]?.id;
   if (start) await open(start);
-  return { unmount: () => document.removeEventListener('mousedown', onDocDown) };
+  // หน้า Sale เรียกเมื่องานที่รอรับทราบการยกเลิกแพลนเปลี่ยน (Fleet เพิ่งยกเลิก / รับทราบจากป๊อปอัปแล้ว)
+  async function refresh() {
+    await loadAll();
+    if (cur && !cur.dirty && !drafts.some((j) => j.id === cur.job.id)) { cur = null; $('#editor').innerHTML = '<div class="bd muted">เลือกงานทางซ้าย</div>'; }
+  }
+  return { unmount: () => document.removeEventListener('mousedown', onDocDown), refresh };
 }

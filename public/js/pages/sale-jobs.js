@@ -5,7 +5,7 @@ import { sb, rpc } from '../sb.js';
 import { KOLA_POKE_URL } from '../config.js';
 import { esc, el, toast, toastError, confirmDialog } from '../ui.js';
 import { fmtDate, todayBkk } from '../lib/dates.js';
-import { STATUS_LABEL, missingFields, parsePastedContainers, boxesFromRows, groupSummary, inJobsTab, PLAN_CANCEL_LABEL } from '../lib/jobs.js';
+import { STATUS_LABEL, missingFields, parsePastedContainers, boxesFromRows, groupSummary, inJobsTab, PLAN_CANCEL_LABEL, WAIT_FLEET_NOTE } from '../lib/jobs.js';
 
 // ป้ายสถานะของแท็บ 1: งานที่ไปอยู่แท็บ 2 แล้ว (ร่างที่ส่งไปแล้ว / ตรวจแล้ว) ใช้ป้ายเดียว "ส่งไปแท็บ 2 แล้ว" — คำว่า "ตรวจแล้ว" เป็นเรื่องของแท็บ 2 ไม่แสดงที่นี่
 const STAGE_ORDER = ['wait_info', 'draft', 'moved', 'sent', 'cancelled'];
@@ -211,8 +211,10 @@ export async function mount(root, ctx) {
   function row(j) {
     const miss = missingFields(j);
     const actions = canEdit ? [
-      ['wait_info', 'draft'].includes(j.status) ? `<button class="btn sm" data-act="edit">แก้ไข</button>` : '',
-      ['wait_info', 'draft', 'checked'].includes(j.status) && j.plan_cancel !== 'requested' ? `<button class="btn sm danger" data-act="cancel">ยกเลิกงาน</button>` : '',
+      ['wait_info', 'draft'].includes(j.status) && j.plan_cancel !== 'fleet_done' ? `<button class="btn sm" data-act="edit">แก้ไข</button>` : '',
+      // KOLA ขอยกเลิกแพลนของงานที่ขึ้น Transport plan แล้ว: Sale ยกเลิกเองไม่ได้ ต้องรอ Fleet ยกเลิกก่อน
+      j.plan_cancel === 'requested' ? `<button class="btn sm danger" disabled title="${esc(WAIT_FLEET_NOTE)}">ยกเลิกงาน</button>`
+        : ['wait_info', 'draft', 'checked'].includes(j.status) ? `<button class="btn sm danger" data-act="cancel">ยกเลิกงาน</button>` : '',
     ].join(' ') : '';
     const place = (code) => esc(code || '–');
     return `<tr data-job="${j.id}">
