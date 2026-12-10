@@ -34,23 +34,23 @@ test('2 TR + 1 SV → one request; jobs sent; the TR jobs reach the Fleet plan, 
   await page.goto('/sale?tab=request');
   for (const j of [jobs.tr1, jobs.tr2, jobs.sv]) await page.getByLabel(`เลือก ${j.job_no}`).check();
   await expect(page.locator('#summary')).toContainText('TR 2 ตู้');
-  // รายการขอใบแจ้งหนี้แสดง % VAT และ % WHT เช่น 7% · 0% · 1% 3%
-  await expect(page.getByRole('columnheader', { name: '% VAT' })).toBeVisible();
-  await expect(page.getByRole('columnheader', { name: '% WHT' })).toBeVisible();
-  // % VAT อยู่ก่อน VAT · % WHT อยู่ก่อน WHT
+  // ไม่มีคอลัมน์ % VAT / % WHT แล้ว
   await expect(page.locator('table:has(#jobs) thead th')).toHaveText(['เลือก', 'Job No. / Container No.', 'Service Type', 'สินค้า', 'วันรับตู้',
-    'Credit Term', 'ส่ง Fleet', 'ก่อน VAT', '% VAT', 'VAT', 'รวม VAT', '% WHT', 'WHT', 'สุทธิ', '']);
+    'Credit Term', 'ส่ง Fleet', 'ก่อน VAT', 'VAT', 'รวม VAT', 'WHT', 'สุทธิ', '']);
   const first = page.locator('#jobs tr', { hasText: jobs.tr1.job_no });
-  // แถว: ก่อน VAT · % VAT · VAT · รวม VAT · % WHT · WHT · สุทธิ (ราคา 1,000 ต่อ Job)
+  // แถว: ก่อน VAT · VAT · รวม VAT · WHT · สุทธิ (ราคา 1,000 ต่อ Job)
   await expect(first.locator('td').nth(7)).toHaveText('1,000.00');
-  await expect(first.locator('td').nth(8)).toHaveAttribute('data-rate', 'vat');
-  await expect(first.locator('td').nth(11)).toHaveAttribute('data-rate', 'wht');
+  await expect(first.locator('[data-rate]')).toHaveCount(0);
   // จัดแบบหน้า Transport plan: หัวชุดงานตาม BL (ลูกค้า / BL ย้ายจากคอลัมน์ขึ้นไปอยู่หัวชุด) · เลขตู้ตัวหนาเด่นกว่า Job No.
   await expect(page.locator('#jobs tr.grp', { hasText: `TESTBL${tag}` }).locator('.l1')).toContainText(`TESTBL${tag} · ${CUSTOMER}`);
   const w = await first.evaluate((tr) => ['.jobno', '.cno'].map((c) => Number(getComputedStyle(tr.querySelector(c)).fontWeight)));
   expect(w[1]).toBeGreaterThan(w[0]);
-  await expect(first.locator('[data-rate="vat"]')).toHaveText(/^\d+%( \d+%)*$/);
-  await expect(first.locator('[data-rate="wht"]')).toHaveText(/^\d+%( \d+%)*$/);
+  // หุบ / ขยายชุดงานแบบแท็บ 1 (ที่เลือกไว้ยังเลือกอยู่)
+  await page.getByRole('button', { name: `หุบ BL TESTBL${tag}` }).click();
+  await expect(first).toBeHidden();
+  await page.getByRole('button', { name: 'ขยายทั้งหมด' }).click();
+  await expect(first).toBeVisible();
+  await expect(page.getByLabel(`เลือก ${jobs.tr1.job_no}`)).toBeChecked();
   // ชุดที่เลือก = ใบแจ้งหนี้ฉบับร่าง 1 ใบ ดูในลิ้นชักด้านขวา (ดูอย่างเดียว)
   await page.getByRole('button', { name: 'ดูใบแจ้งหนี้ฉบับร่าง (3)' }).click();
   const drawer = page.getByRole('dialog', { name: 'ใบแจ้งหนี้ฉบับร่าง (Draft) · 3 Job' });

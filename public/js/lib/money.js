@@ -7,6 +7,13 @@ export const num = (v) => {
   return Number.isFinite(n) ? n : 0;
 };
 
+// อัตรา VAT / WHT: ตัวเลข หรือ null = "ไม่มี" (คิดภาษีเป็น 0 เหมือน 0% แต่แสดงว่าไม่มี) — ค่าในดรอปดาวน์ "" = ไม่มี
+export const VAT_RATES = [null, 0, 7];
+export const WHT_RATES = [null, 0, 1, 3, 5];
+export const rateOf = (v) => (v === null || v === undefined || v === '' ? null : num(v));
+export const rateLabel = (v) => (rateOf(v) === null ? 'ไม่มี' : `${num(v)}%`);
+export const rateOptions = (rates, cur) => rates.map((r) => `<option value="${r ?? ''}"${rateOf(cur) === r ? ' selected' : ''}>${rateLabel(r)}</option>`).join('');
+
 export const round2 = (x) => Math.sign(x) * Math.round((Math.abs(x) + Number.EPSILON) * 100) / 100;
 
 export function lineAmounts({ unit, unit_price, vat_rate, wht_rate }) {

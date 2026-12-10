@@ -4,11 +4,12 @@ import { sb, rpc } from '../sb.js';
 import { esc, toast, toastError, fmtMoney, confirmDialog } from '../ui.js';
 import { sumAmounts, num } from '../lib/money.js';
 import { fmtDate } from '../lib/dates.js';
-import { rateText } from '../lib/invoiceDraft.js';
 import { openInvoicePreview } from '../invoicePreview.js';
 import { WAIT_FLEET_NOTE, groupSummary } from '../lib/jobs.js';
 
 const CREDITS = [0, 7, 15, 30, 45, 60];
+// ชุดงาน (BL) ที่ผู้ใช้กดหุบไว้ (ฝั่ง|ชุด) — จำไว้ระหว่างสลับแท็บ · ค่าเริ่มต้น = ขยาย
+const shut = new Set();
 
 export async function mount(root, ctx) {
   const canEdit = ctx.canEdit;
@@ -26,11 +27,13 @@ export async function mount(root, ctx) {
     </div>
     <section class="card" style="margin-bottom: 16px">
       <div class="hd"><h2 class="grow" id="ready-h">ตรวจ Draft แล้ว · รอรวมชุด</h2>
-        <label class="row" style="gap: 6px" ${canEdit ? '' : 'hidden'}><input type="checkbox" id="all"> เลือกทั้งหมด</label></div>
+        <label class="row" style="gap: 6px" ${canEdit ? '' : 'hidden'}><input type="checkbox" id="all"> เลือกทั้งหมด</label>
+        <button class="btn sm" type="button" id="open-all">ขยายทั้งหมด</button>
+        <button class="btn sm" type="button" id="shut-all">หุบทั้งหมด</button></div>
       <div class="tbl-wrap"><table class="tbl plan-tbl" style="min-width: 1120px">
         <thead><tr><th>เลือก</th><th>Job No. / Container No.</th><th>Service Type</th><th>สินค้า</th><th>วันรับตู้</th>
-          <th>Credit Term</th><th>ส่ง Fleet</th><th class="num">ก่อน VAT</th><th class="num">% VAT</th><th class="num">VAT</th><th class="num">รวม VAT</th>
-          <th class="num">% WHT</th><th class="num">WHT</th><th class="num">สุทธิ</th><th></th></tr></thead>
+          <th>Credit Term</th><th>ส่ง Fleet</th><th class="num">ก่อน VAT</th><th class="num">VAT</th><th class="num">รวม VAT</th>
+          <th class="num">WHT</th><th class="num">สุทธิ</th><th></th></tr></thead>
         <tbody id="jobs"></tbody></table></div>
     </section>
     <section class="card" style="margin-bottom: 16px">
@@ -82,12 +85,10 @@ export async function mount(root, ctx) {
 
   function render() {
     $('#ready-h').textContent = `ตรวจ Draft แล้ว · รอรวมชุด ${jobs.length} Job`;
-    // ก่อน VAT · % VAT · VAT · รวม VAT · % WHT · WHT · สุทธิ — อัตราอยู่หน้าจำนวนเงินของตัวเอง
+    // ก่อน VAT · VAT · รวม VAT · WHT · สุทธิ
     const amounts = (j) => {
       const t = sumAmounts(j.job_lines);
-      const money = (k) => `<td class="num">${fmtMoney(t[k])}</td>`;
-      const rate = (k) => `<td class="num" data-rate="${k}">${rateText(j.job_lines, `${k}_rate`)}</td>`;
-      return money('excl') + rate('vat') + money('vat') + money('incl') + rate('wht') + money('wht') + money('net');
+      return ['excl', 'vat', 'incl', 'wht', 'net'].map((k) => `<td class="num">${fmtMoney(t[k])}</td>`).join('');
     };
     // จัดเป็นชุดตาม BL แบบหน้า Transport plan: หัวชุด = BL · ลูกค้า · Shipper · PIC · จำนวนตู้ (ติ๊กหัวชุด = เลือกทั้งชุด)
     const groups = new Map();
@@ -96,17 +97,21 @@ export async function mount(root, ctx) {
       if (!groups.has(k)) groups.set(k, []);
       groups.get(k).push(j);
     }
-    const head = (list) => {
+    const head = (k, list) => {
       const g = list[0];
+      const open = !shut.has(`${ctx.desk}|${k}`);
       const sum = groupSummary(list);
       const shippers = sum.shippers.filter((x) => x.toLowerCase() !== String(g.customer || '').toLowerCase());
       const can = list.filter((j) => !j.plan_cancel);
       const all = can.length > 0 && can.every((j) => pickJ.has(j.id));
-      return `<tr class="grp" data-bl="${esc(g.bl_no || '')}">
+      return `<tr class="grp" data-bl="${esc(g.bl_no || '')}" data-gk="${esc(k)}">
         <td>${canEdit ? `<input type="checkbox" data-g="${esc(list.map((j) => j.id).join(','))}" aria-label="เลือกชุดงาน BL ${esc(g.bl_no || '(ยังไม่มี)')}"${all ? ' checked' : ''}${can.length ? '' : ' disabled'}>` : ''}</td>
-        <td colspan="14" class="l1">${esc(g.bl_no || '(ยังไม่มี BL)')} · ${esc(g.customer || '')}${shippers.length ? ` · Shipper ${esc(shippers.join(', '))}` : ''} · PIC ${esc(sum.pics.join(', ') || '–')} · ${list.length} ${g.kind === 'TR' ? 'ตู้' : 'งาน'}</td></tr>`;
+        <td colspan="12"><div class="grp-in">
+          <button type="button" class="grp-tog" data-tog aria-expanded="${open}" aria-label="${open ? 'หุบ' : 'ขยาย'} BL ${esc(g.bl_no || '(ยังไม่มี)')}">${open ? '▾' : '▸'}</button>
+          <div class="l1 grow">${esc(g.bl_no || '(ยังไม่มี BL)')} · ${esc(g.customer || '')}${shippers.length ? ` · Shipper ${esc(shippers.join(', '))}` : ''} · PIC ${esc(sum.pics.join(', ') || '–')} · ${list.length} ${g.kind === 'TR' ? 'ตู้' : 'งาน'}</div>
+        </div></td></tr>`;
     };
-    $('#jobs').innerHTML = jobs.length ? [...groups.values()].map((list) => head(list) + list.map((j) => `<tr>
+    $('#jobs').innerHTML = jobs.length ? [...groups].map(([k, list]) => head(k, list) + list.map((j) => `<tr data-in="${esc(k)}"${shut.has(`${ctx.desk}|${k}`) ? ' hidden' : ''}>
       <td>${canEdit ? `<input type="checkbox" data-j="${j.id}" aria-label="เลือก ${esc(j.job_no)}"${pickJ.has(j.id) ? ' checked' : ''}${j.plan_cancel ? ' disabled title="ERP KOLA ขอยกเลิกแพลนของงานนี้ · รอ Fleet ยกเลิกที่ Transport plan"' : ''}>` : ''}</td>
       <td><div class="jobno">${esc(j.job_no)}</div><div class="cno">${esc(j.container_no || 'งานบริการ')}</div>
         ${j.plan_cancel ? '<div class="tags"><span class="badge err">KOLA ขอยกเลิกแพลน · รอ Fleet</span></div>' : ''}</td>
@@ -115,7 +120,7 @@ export async function mount(root, ctx) {
       <td>${j.kind === 'TR' ? '<span class="badge info">ขอรถ</span>' : '<span class="muted">–</span>'}</td>
       ${amounts(j)}
       <td>${canEdit ? `<button class="btn sm" type="button" data-back="${j.id}"${j.plan_cancel ? ` disabled title="${esc(WAIT_FLEET_NOTE)}"` : ''}>ดึงกลับไปแก้</button>` : ''}</td></tr>`).join('')).join('')
-      : '<tr><td colspan="15" class="muted">ยังไม่มี Job ที่ตรวจแล้ว · ตรวจ Draft ที่แท็บ 2 ก่อน</td></tr>';
+      : '<tr><td colspan="13" class="muted">ยังไม่มี Job ที่ตรวจแล้ว · ตรวจ Draft ที่แท็บ 2 ก่อน</td></tr>';
     $('#invoices').innerHTML = invoices.length ? invoices.map((r) => `<tr>
       <td>${canEdit ? `<input type="checkbox" data-i="${r.id}" aria-label="เลือก ${esc(r.invoice_no)}"${pickI.has(r.id) ? ' checked' : ''}>` : ''}</td>
       <td><b>${esc(r.invoice_no || r.req_no)}</b></td><td>${esc(r.customer)}</td><td>${r.n ?? 0}</td><td>${r.credit_days ?? '–'} วัน</td>
@@ -169,6 +174,17 @@ export async function mount(root, ctx) {
     if (t.dataset.g) { for (const id of t.dataset.g.split(',')) (t.checked && !jobs.find((j) => j.id === id)?.plan_cancel ? pickJ.add(id) : pickJ.delete(id)); return render(); }
     if (t.dataset.j) { t.checked ? pickJ.add(t.dataset.j) : pickJ.delete(t.dataset.j); return render(); }
     if (t.dataset.i) { t.checked ? pickI.add(t.dataset.i) : pickI.delete(t.dataset.i); summary(); }
+  });
+
+  // หุบ / ขยายชุดงาน (กดที่หัวชุดตรงไหนก็ได้ ยกเว้นช่องติ๊ก) · ขยายทั้งหมด / หุบทั้งหมด
+  const setOpen = (k, open) => { (open ? shut.delete(`${ctx.desk}|${k}`) : shut.add(`${ctx.desk}|${k}`)); };
+  $('#open-all').addEventListener('click', () => { for (const tr of root.querySelectorAll('#jobs tr.grp')) setOpen(tr.dataset.gk, true); render(); });
+  $('#shut-all').addEventListener('click', () => { for (const tr of root.querySelectorAll('#jobs tr.grp')) setOpen(tr.dataset.gk, false); render(); });
+  $('#jobs').addEventListener('click', (e) => {
+    const head = e.target.closest('tr.grp');
+    if (!head || e.target.closest('input')) return;
+    setOpen(head.dataset.gk, shut.has(`${ctx.desk}|${head.dataset.gk}`));
+    render();
   });
 
   root.addEventListener('click', async (e) => {

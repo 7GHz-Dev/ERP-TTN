@@ -6,7 +6,7 @@ import { esc, el, toastError, fmtMoney } from './ui.js';
 import { buildInvoiceDraft } from './lib/invoiceDraft.js';
 import { COMPANY } from './lib/company.js';
 import { fmtDate, todayBkk } from './lib/dates.js';
-import { num } from './lib/money.js';
+import { num, rateLabel } from './lib/money.js';
 
 const CSS = '/css/invoice-preview.css';
 const qty = (n) => num(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
@@ -49,7 +49,7 @@ function paper({ d, customer, customerDetail, creditDays, docNo, refNo, seller }
       <tbody>${d.lines.length ? d.lines.map((l) => `<tr data-inv-line>
         <td class="ctr">${l.no}</td><td>${esc(l.description)}</td><td class="num">${qty(l.qty)}</td><td>${esc(l.unit || 'งาน')}</td>
         <td class="num">${fmtMoney(l.unitPrice)}</td><td class="num"></td>
-        <td class="ctr">${l.vat_rate ? `${l.vat_rate}%` : 'ยกเว้น'}</td><td class="ctr">${l.wht_rate}%</td><td class="num">${fmtMoney(l.amount)}</td></tr>`).join('')
+        <td class="ctr">${l.vat_rate === null ? 'ไม่มี' : l.vat_rate ? `${l.vat_rate}%` : 'ยกเว้น'}</td><td class="ctr">${rateLabel(l.wht_rate)}</td><td class="num">${fmtMoney(l.amount)}</td></tr>`).join('')
         : '<tr><td colspan="9" class="muted">ยังไม่มีรายการราคา</td></tr>'}</tbody>
     </table>
     <div class="inv-sum">

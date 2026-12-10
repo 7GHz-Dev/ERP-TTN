@@ -2,8 +2,10 @@
 import { initPage } from '../shell.js';
 import { sb, rpc } from '../sb.js';
 import { esc, toast, toastError, fmtMoney } from '../ui.js';
-import { lineAmounts, sumAmounts, unitPriceFromBasis, num } from '../lib/money.js';
+import { lineAmounts, sumAmounts, unitPriceFromBasis, num, rateOf, rateOptions, VAT_RATES, WHT_RATES } from '../lib/money.js';
 import { matchProfile, profileWhyNot } from '../lib/profileMatch.js';
+import { shipperOf } from '../lib/jobs.js';
+import { fmtDate } from '../lib/dates.js';
 import { groupLines, parseQuote, mapQuote } from '../lib/quoteParser.js';
 
 const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs';
@@ -48,10 +50,17 @@ function conditions() {
   return {
     customer: c === ALL ? null : c, origin: $('origin').value, destination: $('destination').value,
     service_type: $('service_type').value, description: $('description').value,
+    shipper: $('shipper').value.trim() || null, pic: $('pic').value.trim() || null,
+    valid_from: $('valid_from').value || null, valid_to: $('valid_to').value || null,
   };
 }
 
-const autoName = (c) => `${c.customer || 'ทุกลูกค้า'} · ${c.origin}→${c.destination} · ${c.service_type} · ${c.description}`;
+// ช่วงวันที่มีผล: "1/12/2026 – 31/12/2026" · "ตั้งแต่ 1/12/2026" · "ถึง 31/12/2026" · ไม่จำกัด = ''
+const rangeText = (c) => (c.valid_from && c.valid_to ? `${fmtDate(c.valid_from)} – ${fmtDate(c.valid_to)}`
+  : c.valid_from ? `ตั้งแต่ ${fmtDate(c.valid_from)}` : c.valid_to ? `ถึง ${fmtDate(c.valid_to)}` : '');
+
+const autoName = (c) => [`${c.customer || 'ทุกลูกค้า'}`, `${c.origin}→${c.destination}`, c.service_type, c.description,
+  c.shipper && `Shipper ${c.shipper}`, c.pic && `PIC ${c.pic}`, rangeText(c) && `มีผล ${rangeText(c)}`].filter(Boolean).join(' · ');
 
 function renderLines() {
   const types = lk.revenue_type || [];
@@ -65,8 +74,8 @@ function renderLines() {
       <div class="form-grid">
         <div class="field"><label for="l${i}-basis">ราคาที่กรอกเป็นแบบ</label><select id="l${i}-basis" data-f="basis">${BASIS.map(([v, t]) => `<option value="${v}"${v === l.basis ? ' selected' : ''}>${t}</option>`).join('')}</select></div>
         <div class="field"><label for="l${i}-amount">ราคา</label><input id="l${i}-amount" data-f="amount" inputmode="decimal" value="${esc(l.amount)}"></div>
-        <div class="field"><label for="l${i}-vat_rate">VAT</label><select id="l${i}-vat_rate" data-f="vat_rate">${[0, 7].map((v) => `<option value="${v}"${num(l.vat_rate) === v ? ' selected' : ''}>${v}%</option>`).join('')}</select></div>
-        <div class="field"><label for="l${i}-wht_rate">หัก ณ ที่จ่าย</label><select id="l${i}-wht_rate" data-f="wht_rate">${[0, 1, 3, 5].map((v) => `<option value="${v}"${num(l.wht_rate) === v ? ' selected' : ''}>${v}%</option>`).join('')}</select></div>
+        <div class="field"><label for="l${i}-vat_rate">VAT</label><select id="l${i}-vat_rate" data-f="vat_rate">${rateOptions(VAT_RATES, l.vat_rate)}</select></div>
+        <div class="field"><label for="l${i}-wht_rate">หัก ณ ที่จ่าย</label><select id="l${i}-wht_rate" data-f="wht_rate">${rateOptions(WHT_RATES, l.wht_rate)}</select></div>
       </div>
       ${l.source_text ? `<div class="box">จากใบเสนอราคา: ${esc(l.source_text)}</div>` : ''}
       <div class="parts">${partsHtml(lineAmounts(withPrice(l)))}</div>
@@ -99,7 +108,10 @@ $('lines').addEventListener('click', (e) => {
   renderLines();
 });
 $('add-line').addEventListener('click', () => { lines.push({ ...newLine(), revenue_type: (lk.revenue_type || [])[0]?.label || '' }); renderLines(); });
-for (const id of ['customer', 'origin', 'destination', 'service_type', 'description']) $(id).addEventListener('change', renderTotals);
+for (const id of ['customer', 'origin', 'destination', 'service_type', 'description', 'shipper', 'pic', 'valid_from', 'valid_to']) {
+  $(id).addEventListener('change', renderTotals);
+  if ($(id).tagName === 'INPUT') $(id).addEventListener('input', renderTotals);
+}
 $('name').addEventListener('input', () => { $('name').dataset.touched = '1'; });
 $('pdf-input').addEventListener('change', async (e) => {
   pdfFile = e.target.files[0] || null;
@@ -183,6 +195,7 @@ function openProfile(p, pLines) {
   $('quote_ref').value = p?.quote_ref || '';
   $('customer').value = p ? (p.customer ?? ALL) : ($('customer').options[0]?.value || ALL);
   for (const k of ['origin', 'destination', 'service_type', 'description']) if (p) $(k).value = p[k];
+  for (const k of ['shipper', 'pic', 'valid_from', 'valid_to']) $(k).value = p?.[k] || '';
   $('credit_days').value = p?.credit_days ?? 30;
   $('notes').value = p?.notes || '';
   $('name').value = p?.name || '';
@@ -196,6 +209,7 @@ function openProfile(p, pLines) {
 async function save() {
   const c = conditions();
   if (!lines.length) throw new Error('ต้องมีรายการราคาอย่างน้อย 1 รายการ');
+  if (c.valid_from && c.valid_to && c.valid_from > c.valid_to) throw new Error('วันที่มีผล: วันเริ่มต้องไม่หลังวันสิ้นสุด');
   const row = {
     ...c, name: $('name').value.trim() || autoName(c), quote_ref: $('quote_ref').value.trim() || null,
     credit_days: Math.max(0, Math.round(num($('credit_days').value))), notes: $('notes').value.trim() || null, updated_at: new Date().toISOString(),
@@ -220,7 +234,7 @@ async function save() {
     const w = withPrice(l);
     return {
       profile_id: p.id, sort: i + 1, revenue_type: w.revenue_type, unit: num(w.unit), basis: w.basis, amount: num(w.amount),
-      unit_price: w.unit_price, vat_rate: num(w.vat_rate), wht_rate: num(w.wht_rate),
+      unit_price: w.unit_price, vat_rate: rateOf(w.vat_rate), wht_rate: rateOf(w.wht_rate),
     };
   })).select();
   if (ins.error) throw ins.error;
@@ -262,8 +276,10 @@ async function loadProfiles() {
     return `<tr data-id="${p.id}" style="cursor: pointer"${current?.id === p.id ? ' class="sel"' : ''}>
       <td><a href="#" data-open>${esc(p.name)}</a></td><td>${esc(p.quote_ref || '–')}</td><td>${esc(p.customer || 'ทุกลูกค้า')}</td>
       <td>${esc(p.origin)} → ${esc(p.destination)}</td><td>${esc(p.service_type)}</td><td>${esc(p.description)}</td>
+      <td>${esc(p.shipper || 'ทุก Shipper')}<div class="muted" style="font-size: 12px">PIC ${esc(p.pic || 'ทุกคน')}</div></td>
+      <td>${esc(rangeText(p) || 'ไม่จำกัด')}</td>
       <td class="num">${fmtMoney(t.net)}</td><td>${p.credit_days} วัน</td><td><span class="badge ${kind}">${label}</span></td></tr>`;
-  }).join('') : '<tr><td colspan="9" class="muted">ยังไม่มีรูปแบบรายได้</td></tr>';
+  }).join('') : '<tr><td colspan="11" class="muted">ยังไม่มีรูปแบบรายได้</td></tr>';
   renderJobs();
 }
 
@@ -278,7 +294,7 @@ $('profiles').addEventListener('click', (e) => {
 
 // ---------- ทดสอบกับงาน ----------
 async function loadJobs() {
-  const { data, error } = await sb.from('jobs').select('id, job_no, kind, customer, bl_no, container_no, origin, destination, service_type, description, status')
+  const { data, error } = await sb.from('jobs').select('id, job_no, kind, customer, bl_no, container_no, origin, destination, service_type, description, status, pic, effective_date, source_data')
     .neq('status', 'cancelled').order('created_at', { ascending: false }).limit(40);
   if (error) return toastError(error);
   jobs = data;
@@ -290,7 +306,8 @@ function renderJobs() {
     const m = matchProfile(j, profiles);
     return `<button type="button" data-id="${j.id}" aria-pressed="${pickedJob === j.id}">
       <span><b>${esc(j.container_no || j.job_no)}</b> · BL ${esc(j.bl_no || '–')}<br>
-      <span class="muted" style="font-size: 12px">${esc(j.customer || '–')} · ${esc(j.origin || '–')}→${esc(j.destination || '–')} · ${esc(j.service_type || '–')} · ${esc(j.description || '–')}</span></span>
+      <span class="muted" style="font-size: 12px">${esc(j.customer || '–')} · ${esc(j.origin || '–')}→${esc(j.destination || '–')} · ${esc(j.service_type || '–')} · ${esc(j.description || '–')}
+        · Shipper ${esc(shipperOf(j) || '–')} · PIC ${esc(j.pic || '–')} · Effective ${fmtDate(j.effective_date) || '–'}</span></span>
       <span class="badge ${m ? 'ok' : 'warn'}">${m ? 'มีรูปแบบ' : 'ไม่มีรูปแบบ'}</span></button>`;
   }).join('') : '<span class="muted">ยังไม่มีงานในระบบ</span>';
   renderPreview();
@@ -315,8 +332,17 @@ function renderPreview() {
        <div class="parts" style="margin-top: 8px">${partsHtml(t)}</div>`;
 }
 
+// ตัวเลือก Shipper / PIC จากงานที่มีในระบบ (พิมพ์ชื่ออื่นเองได้)
+async function loadNames() {
+  const { data } = await sb.from('jobs').select('pic, shipper:source_data->>shipper').limit(2000);
+  const uniq = (vals) => [...new Set(vals.map((v) => String(v || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  $('shipper-list').innerHTML = uniq((data || []).map((r) => r.shipper)).map((v) => `<option value="${esc(v)}">`).join('');
+  $('pic-list').innerHTML = uniq((data || []).map((r) => r.pic)).map((v) => `<option value="${esc(v)}">`).join('');
+}
+
 try {
   await loadLookups();
+  loadNames();
   openProfile(null);
   await loadProfiles();
   await loadJobs();

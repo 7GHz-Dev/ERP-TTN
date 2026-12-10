@@ -17,6 +17,11 @@ describe('rateText', () => {
     expect(rateText([line({ vat_rate: 7 }), line({ vat_rate: 0 })], 'vat_rate')).toBe('0% 7%');
   });
 
+  it('"ไม่มี" (null) is listed apart from 0%', () => {
+    expect(rateText([line({ wht_rate: null })], 'wht_rate')).toBe('ไม่มี');
+    expect(rateText([line({ vat_rate: 7 }), line({ vat_rate: null }), line({ vat_rate: 0 })], 'vat_rate')).toBe('ไม่มี 0% 7%');
+  });
+
   it('no price lines yet', () => {
     expect(rateText([], 'vat_rate')).toBe('–');
     expect(rateText(undefined, 'wht_rate')).toBe('–');
@@ -103,5 +108,13 @@ describe('inEffectiveRange', () => {
   it('a job without an Effective date is hidden once a range is set', () => {
     expect(inEffectiveRange({ effective_date: null }, '', '')).toBe(true);
     expect(inEffectiveRange({ effective_date: null }, '2026-11-01', '')).toBe(false);
+  });
+});
+
+describe('buildInvoiceDraft · VAT / WHT "ไม่มี"', () => {
+  it('keeps a "ไม่มี" line apart from a 0% line; both count as no-VAT and no WHT is taken', () => {
+    const d = buildInvoiceDraft({ jobs: [job(1, [line({ vat_rate: 0, wht_rate: 0 })]), job(2, [line({ vat_rate: null, wht_rate: null })])], creditDays: 0, date: '2026-12-10' });
+    expect(d.lines.map((l) => [l.vat_rate, l.wht_rate, l.qty])).toEqual([[0, 0, 1], [null, null, 1]]);
+    expect(d.totals).toMatchObject({ excl: 46000, exempt: 46000, taxable: 0, vat: 0, wht: 0, net: 46000 });
   });
 });

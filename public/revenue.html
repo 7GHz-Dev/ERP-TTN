@@ -56,6 +56,12 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
               <div class="field"><label for="destination">ปลายทาง</label><select id="destination"></select></div>
               <div class="field"><label for="service_type">Service Type</label><select id="service_type"></select></div>
               <div class="field"><label for="description">Description</label><select id="description"></select></div>
+              <div class="field"><label for="shipper">Shipper</label><input id="shipper" class="in" list="shipper-list" autocomplete="off" placeholder="เว้นว่าง = ทุก Shipper"></div>
+              <div class="field"><label for="pic">PIC</label><input id="pic" class="in" list="pic-list" autocomplete="off" placeholder="เว้นว่าง = ทุก PIC"></div>
+              <div class="field"><label for="valid_from">มีผลตั้งแต่วันที่</label><input id="valid_from" class="in" type="date"></div>
+              <div class="field"><label for="valid_to">มีผลถึงวันที่</label><input id="valid_to" class="in" type="date"></div>
+              <datalist id="shipper-list"></datalist><datalist id="pic-list"></datalist>
+              <p class="muted" style="grid-column: 1 / -1; margin: 0; font-size: 12px">Shipper / PIC / วันที่ เว้นว่าง = ใช้ได้ทุกคน ทุกวัน · วันที่เทียบกับวัน Effective ของงาน · งานตรงหลายรูปแบบ ระบบใช้อันที่ระบุละเอียดกว่า (ลูกค้า › Shipper › PIC › ช่วงวันที่)</p>
               <label class="field" style="grid-column: 1 / -1">ชื่อรูปแบบ<input id="name" class="in" placeholder="ตั้งให้อัตโนมัติจากเงื่อนไข"></label>
             </div>
           </section>
@@ -93,7 +99,7 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
     <div class="tbl-wrap">
       <table class="tbl">
         <thead><tr><th>ชื่อ</th><th>ใบเสนอราคา</th><th>ลูกค้า</th><th>ต้นทาง → ปลายทาง</th><th>Service Type</th><th>Description</th>
-          <th class="num">สุทธิ/งาน</th><th>เครดิต</th><th>สถานะ</th></tr></thead>
+          <th>Shipper / PIC</th><th>ช่วงวันที่มีผล</th><th class="num">สุทธิ/งาน</th><th>เครดิต</th><th>สถานะ</th></tr></thead>
         <tbody id="profiles"></tbody>
       </table>
     </div>

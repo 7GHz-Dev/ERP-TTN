@@ -49,6 +49,11 @@ test('a matching job opens with the profile price; adding a line updates the fiv
   await line.getByLabel('VAT').selectOption('7');
   await line.getByLabel('WHT').selectOption('3');
   await expect(totals).toHaveText(['23,750.00', '52.50', '23,802.50', '252.50', '23,550.00']);
+  // VAT / WHT มีตัวเลือก "ไม่มี" (คิดเป็น 0 · เก็บเป็นค่าว่าง)
+  await expect(line.getByLabel('VAT').locator('option')).toHaveText(['ไม่มี', '0%', '7%']);
+  await expect(line.getByLabel('WHT').locator('option')).toHaveText(['ไม่มี', '0%', '1%', '3%', '5%']);
+  await line.getByLabel('WHT').selectOption({ label: 'ไม่มี' });
+  await expect(totals).toHaveText(['23,750.00', '52.50', '23,802.50', '230.00', '23,572.50']);
 
   await editor.getByRole('button', { name: 'ตรวจแล้ว', exact: true }).click();
   await expect(page.locator('.toast.ok')).toContainText('ตรวจแล้ว');
@@ -57,7 +62,7 @@ test('a matching job opens with the profile price; adding a line updates the fiv
   const lines = await sql(`select revenue_type, unit_price::float p, vat_rate::float v, wht_rate::float w from public.job_lines where job_id = $1 order by sort`, [jobId]);
   expect(lines).toEqual([
     { revenue_type: 'ค่าขนส่ง', p: 23000, v: 0, w: 1 },
-    { revenue_type: 'ค่าบริการ', p: 750, v: 7, w: 3 },
+    { revenue_type: 'ค่าบริการ', p: 750, v: 7, w: null },
   ]);
   await expect(page.getByRole('tab', { name: /3 · รวมชุดส่งบัญชี/ })).toContainText('(');
 });

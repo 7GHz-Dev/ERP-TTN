@@ -4,7 +4,7 @@
 // "ตรวจแล้ว" = งาน TR ขึ้น Transport plan ทันที · งานที่ Fleet ยกเลิกแพลนตามคำขอของ ERP KOLA กลับมาที่นี่ให้กด "รับทราบ · ยกเลิกงาน" (หรือกดจากป๊อปอัป sale-cancel-popup.js)
 import { sb, rpc } from '../sb.js';
 import { esc, toast, toastError, fmtMoney, confirmDialog } from '../ui.js';
-import { lineAmounts, sumAmounts, num } from '../lib/money.js';
+import { lineAmounts, sumAmounts, num, rateOf, rateOptions, VAT_RATES, WHT_RATES } from '../lib/money.js';
 import { matchProfile, profileWhyNot } from '../lib/profileMatch.js';
 import { fmtDate } from '../lib/dates.js';
 import { rateText, inEffectiveRange } from '../lib/invoiceDraft.js';
@@ -310,7 +310,7 @@ export async function mount(root, ctx) {
   function renderLines() {
     const ro = !canEdit || cur.job.status !== 'draft' || waitingCancel(cur.job);
     const dis = ro ? ' disabled' : '';
-    const sel = (vals, cur_, label) => `<select class="in" aria-label="${label}"${dis} data-f="${label === 'VAT' ? 'vat_rate' : 'wht_rate'}">${vals.map((v) => `<option value="${v}"${num(cur_) === v ? ' selected' : ''}>${v}%</option>`).join('')}</select>`;
+    const sel = (vals, cur_, label) => `<select class="in" aria-label="${label}"${dis} data-f="${label === 'VAT' ? 'vat_rate' : 'wht_rate'}">${rateOptions(vals, cur_)}</select>`;
     $('#lines').innerHTML = cur.lines.map((l, i) => {
       const a = lineAmounts(l);
       const typeOpts = [...new Set([l.revenue_type, ...types.map((t) => t.label)])].filter(Boolean)
@@ -320,7 +320,7 @@ export async function mount(root, ctx) {
         <td><div class="row" style="gap: 4px; flex-wrap: nowrap"><input class="in" style="width: 64px; text-align: right" aria-label="Unit" data-f="unit" inputmode="decimal" value="${esc(l.unit)}"${dis}>
           <select class="in" aria-label="หน่วย" data-f="unit_label"${dis}>${[...new Set([l.unit_label || units[0], ...units])].map((u) => `<option${u === (l.unit_label || units[0]) ? ' selected' : ''}>${esc(u)}</option>`).join('')}</select></div></td>
         <td class="num"><input class="in" style="width: 120px; text-align: right" aria-label="Unit Price" data-f="unit_price" inputmode="decimal" value="${esc(l.unit_price)}"${dis}></td>
-        <td>${sel([0, 7], l.vat_rate, 'VAT')}</td><td>${sel([0, 1, 3, 5], l.wht_rate, 'WHT')}</td>
+        <td>${sel(VAT_RATES, l.vat_rate, 'VAT')}</td><td>${sel(WHT_RATES, l.wht_rate, 'WHT')}</td>
         ${['excl', 'vat', 'incl', 'wht', 'net'].map((k) => `<td class="num" data-amt="${k}">${fmtMoney(a[k])}</td>`).join('')}
         <td><button class="btn sm danger" type="button" data-del aria-label="ลบรายการ ${i + 1}"${dis}>×</button></td></tr>`;
     }).join('') || '<tr><td colspan="11" class="muted">ยังไม่มีรายการ</td></tr>';
@@ -382,7 +382,7 @@ export async function mount(root, ctx) {
       if (del.error) throw del.error;
       const ins = await sb.from('job_lines').insert(cur.lines.map((l, i) => ({
         job_id: job.id, sort: i + 1, revenue_type: l.revenue_type, unit: num(l.unit), unit_label: l.unit_label || units[0], unit_price: num(l.unit_price),
-        vat_rate: num(l.vat_rate), wht_rate: num(l.wht_rate),
+        vat_rate: rateOf(l.vat_rate), wht_rate: rateOf(l.wht_rate),
       })));
       if (ins.error) throw ins.error;
       await rpc('job_update', { p_id: job.id, p: { credit_days: num(cur.credit), invoice_note: cur.note.trim() } });

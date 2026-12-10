@@ -51,6 +51,20 @@ test('sale builds a profile by hand, sees the 5 amounts, activates; a duplicate 
   await expect(page.locator('#status')).toHaveText('ร่าง');
   await page.getByRole('button', { name: 'เปิดใช้งาน' }).click();
   await expect(page.locator('.toast.err')).toContainText('มีรูปแบบรายได้ที่ใช้งานอยู่แล้วสำหรับเงื่อนไขนี้');
+
+  // กำหนด Shipper / PIC / ช่วงวันที่มีผล = เงื่อนไขเจาะจงกว่า ใช้งานคู่กับรูปแบบทั่วไปได้
+  await page.getByLabel('Shipper', { exact: true }).fill('TEST SHIPPER');
+  await page.getByLabel('PIC', { exact: true }).fill('TEST PIC');
+  await page.getByLabel('มีผลตั้งแต่วันที่').fill('2026-12-01');
+  await page.getByLabel('มีผลถึงวันที่').fill('2026-12-31');
+  await expect(page.locator('#name')).toHaveValue(`${CUSTOMER} · LCH→MSFZ · Import Cons · Used car · Shipper TEST SHIPPER · PIC TEST PIC · มีผล 01/12/2026 – 31/12/2026`);
+  await page.getByRole('button', { name: 'บันทึกร่าง' }).click();
+  await expect(page.locator('.toast.ok', { hasText: 'บันทึกร่างแล้ว' }).last()).toBeVisible();
+  await page.getByRole('button', { name: 'เปิดใช้งาน' }).click();
+  await expect(page.locator('#status')).toHaveText('ใช้งาน');
+  const rows = await sql(`select shipper, pic, to_char(valid_from, 'YYYY-MM-DD') f, to_char(valid_to, 'YYYY-MM-DD') t, status from public.revenue_profiles where customer = $1 and status = 'active' order by shipper nulls first`, [CUSTOMER]);
+  expect(rows).toEqual([{ shipper: null, pic: null, f: null, t: null, status: 'active' }, { shipper: 'TEST SHIPPER', pic: 'TEST PIC', f: '2026-12-01', t: '2026-12-31', status: 'active' }]);
+  await expect(page.locator('#profiles tr', { hasText: 'TEST SHIPPER' })).toContainText('01/12/2026 – 31/12/2026');
 });
 
 test('planner can view profiles but not edit', async ({ page }) => {

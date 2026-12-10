@@ -25,7 +25,7 @@ table.jobs-tbl thead th { position: sticky; top: 0; z-index: 5; background: #fff
   .jobs-wrap { max-height: none; overflow: visible; }
   table.jobs-tbl thead th { top: calc(57px + var(--bar-h, 56px)); }
 }
-table.jobs-tbl tr.grp { cursor: pointer; }
+table.plan-tbl tr.grp { cursor: pointer; }
 table.jobs-tbl tr.grp td { padding: 10px 12px; }
 .grp-in { display: flex; align-items: center; gap: 10px; }
 .grp-in input[type="checkbox"] { width: 16px; height: 16px; flex: none; cursor: pointer; }

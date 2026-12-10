@@ -27,7 +27,24 @@ describe('revenue profiles and drafts', () => {
     const b = await makeProfile(sale, c);
     expect((await sale.rpc('profile_activate', { p_id: a.profile.id })).error).toBeNull();
     const r = await sale.rpc('profile_activate', { p_id: b.profile.id });
-    expect(r.error?.message).toBe('มีรูปแบบรายได้ที่ใช้งานอยู่แล้วสำหรับเงื่อนไขนี้');
+    expect(r.error?.message).toContain('มีรูปแบบรายได้ที่ใช้งานอยู่แล้วสำหรับเงื่อนไขนี้');
+  });
+
+  it('same conditions can be active together for different Shipper / PIC or for date ranges that do not overlap', async () => {
+    const sale = await asRole('sale');
+    const c = cond();
+    const all = await makeProfile(sale, c);
+    const shipper = await makeProfile(sale, c, { shipper: '  TEST SHIPPER  ', pic: 'TEST PIC' });
+    const dec = await makeProfile(sale, c, { shipper: 'TEST SHIPPER', pic: 'TEST PIC', valid_from: '2026-12-01', valid_to: '2026-12-31' });
+    const jan = await makeProfile(sale, c, { shipper: 'test shipper', pic: 'test pic', valid_from: '2027-01-01' });
+    expect(shipper.profile.shipper).toBe('TEST SHIPPER');   // ตัดช่องว่างหัวท้าย
+    for (const x of [all, dec, jan]) expect((await sale.rpc('profile_activate', { p_id: x.profile.id })).error).toBeNull();
+    // ไม่จำกัดวันที่ = ทับทุกช่วงของ Shipper / PIC เดียวกัน (ไม่สนตัวพิมพ์)
+    expect((await sale.rpc('profile_activate', { p_id: shipper.profile.id })).error?.message).toContain('ช่วงวันที่มีผลทับกัน');
+    const overlap = await makeProfile(sale, c, { shipper: 'TEST SHIPPER', pic: 'TEST PIC', valid_from: '2026-12-31', valid_to: '2027-01-15' });
+    expect((await sale.rpc('profile_activate', { p_id: overlap.profile.id })).error?.message).toContain('ช่วงวันที่มีผลทับกัน');
+    const bad = await sale.from('revenue_profiles').insert({ name: 'TEST', ...c, valid_from: '2026-12-31', valid_to: '2026-12-01' });
+    expect(bad.error?.message).toContain('revenue_profiles_valid_range');
   });
 
   it('job_apply_profile copies the lines, credit and notes; later profile edits do not touch the job', async () => {

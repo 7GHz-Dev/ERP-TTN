@@ -2,7 +2,7 @@
 // ใบที่ถูกรวมแสดงจาง "ถูกรวมเข้า …" และไม่นับในยอดรวม (นับครั้งเดียวที่ใบใหม่)
 import { sb } from '../sb.js';
 import { esc, toastError, fmtMoney } from '../ui.js';
-import { sumAmounts } from '../lib/money.js';
+import { sumAmounts, rateLabel } from '../lib/money.js';
 import { requestLabel, STATUS_LABEL } from '../lib/jobs.js';
 import { fmtDate } from '../lib/dates.js';
 
@@ -100,7 +100,7 @@ export async function mount(root, ctx) {
               <td>${bkkDate(r.confirmed_at || r.numbered_at || r.requested_at)}</td>
               <td><span class="badge">${esc(label)}</span></td>
               <td><details><summary>${mine.length} Job</summary>${mine.map((j) => `<div style="margin-top: 4px"><b>${esc(j.job_no)}</b> ${esc(j.container_no || '')}
-                ${[...j.job_lines].sort((a, b) => a.sort - b.sort).map((l) => `<div class="muted" style="font-size: 12px">${esc(l.revenue_type)} · ${fmtMoney(l.unit_price)} × ${l.unit} · VAT ${l.vat_rate}% · WHT ${l.wht_rate}%</div>`).join('')}</div>`).join('')}</details></td>
+                ${[...j.job_lines].sort((a, b) => a.sort - b.sort).map((l) => `<div class="muted" style="font-size: 12px">${esc(l.revenue_type)} · ${fmtMoney(l.unit_price)} × ${l.unit} · VAT ${rateLabel(l.vat_rate)} · WHT ${rateLabel(l.wht_rate)}</div>`).join('')}</div>`).join('')}</details></td>
               ${PARTS.map(([k]) => `<td class="num">${fmtMoney(t[k])}</td>`).join('')}</tr>`;
           }).join('') : `<tr><td colspan="${4 + PARTS.length}" class="muted">ยังไม่มีใบแจ้งหนี้</td></tr>`}</tbody></table></div>
         ${pending.length ? `<div class="bd" data-pending><b>Job ที่ยังไม่มีใบแจ้งหนี้ (${pending.length})</b>

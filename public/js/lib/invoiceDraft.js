@@ -1,12 +1,12 @@
 // ใบแจ้งหนี้ฉบับร่าง (Draft) ของชุด Job ที่รวมเป็นใบเดียว — ใช้แสดงตัวอย่างเท่านั้น
 // ใบจริงออกจากระบบของสำนักงานบัญชี จึงไม่มีเลขที่ใบแจ้งหนี้ที่นี่
-import { lineAmounts, num, round2 } from './money.js';
+import { lineAmounts, num, round2, rateOf, rateLabel } from './money.js';
 import { addDays } from './dates.js';
 
 // อัตราในรายการราคา เช่น "7%" · "0%" · "1% 3% 5%" (ไม่ซ้ำ เรียงจากน้อย) · ยังไม่มีรายการ = "–"
 export function rateText(lines, key) {
-  const rates = [...new Set((lines || []).map((l) => num(l[key])))].sort((a, b) => a - b);
-  return rates.length ? rates.map((r) => `${r}%`).join(' ') : '–';
+  const rates = [...new Set((lines || []).map((l) => rateOf(l[key])))].sort((a, b) => (a ?? -1) - (b ?? -1));
+  return rates.length ? rates.map(rateLabel).join(' ') : '–';
 }
 
 const DIGIT = ['', 'หนึ่ง', 'สอง', 'สาม', 'สี่', 'ห้า', 'หก', 'เจ็ด', 'แปด', 'เก้า'];
@@ -62,8 +62,8 @@ export function buildInvoiceDraft({ jobs, creditDays, date }) {
     if (j.effective_date) dates.push(String(j.effective_date).slice(0, 10));
     for (const l of [...(j.job_lines || [])].sort((a, b) => num(a.sort) - num(b.sort))) {
       const a = lineAmounts(l);
-      const vat_rate = num(l.vat_rate);
-      const wht_rate = num(l.wht_rate);
+      const vat_rate = rateOf(l.vat_rate);   // null = ไม่มี (แยกบรรทัดจาก 0%)
+      const wht_rate = rateOf(l.wht_rate);
       const unitPrice = num(l.unit_price);
       const key = [l.revenue_type, unitPrice, vat_rate, wht_rate, l.unit_label || ''].join('|');
       const g = groups.get(key) || { description: l.revenue_type, qty: 0, unit: l.unit_label || undefined, unitPrice, vat_rate, wht_rate, amount: 0 };
