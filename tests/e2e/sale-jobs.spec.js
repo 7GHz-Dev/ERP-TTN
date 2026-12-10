@@ -53,12 +53,14 @@ test('sale opens a TR with two containers → two Draft jobs under one BL', asyn
   const rows = await sql(`select status, cargo_weight_kg::float w, to_draft_at from public.jobs where bl_no = $1`, [BL]);
   expect(rows).toEqual([{ status: 'draft', w: 27040, to_draft_at: null }, { status: 'draft', w: 27040, to_draft_at: null }]);
 
-  // ไม่มีปุ่มกรองและคอลัมน์ PIC แล้ว · หัวชุดงาน 2 บรรทัด: Service Type · BL · ลูกค้า · PIC · จำนวนตู้ / สถานะ
+  // จัดแบบหน้า Transport plan: หัวชุดงานบรรทัดเดียว BL · ลูกค้า · PIC · จำนวนตู้ (สถานะอยู่ขวาสุด) · Service Type เป็นคอลัมน์
   await expect(page.locator('#filters')).toHaveCount(0);
   await expect(page.locator('table.jobs-tbl thead th', { hasText: /^PIC$/ })).toHaveCount(0);
   const head = group.locator('tr.grp');
-  await expect(head.locator('.l1')).toHaveText(`Import Cons · BL ${BL} · ${CUSTOMER} · PIC – · 2 ตู้`);
+  await expect(head.locator('.l1')).toHaveText(`${BL} · ${CUSTOMER} · PIC – · 2 ตู้`);
   await expect(head.locator('.l2')).toContainText('Draft 2');
+  await expect(page.locator('table.jobs-tbl thead th').nth(1)).toHaveText('Service Type');
+  await expect(group.locator('tr[data-job]').first().locator('td').nth(1)).toHaveText('Import Cons');
   // เลขตู้เด่นกว่า Job No.
   const sizes = await group.locator('tr[data-job]').first().evaluate((tr) => ['.jobno', '.cno'].map((c) => {
     const cs = getComputedStyle(tr.querySelector(c));
@@ -66,10 +68,12 @@ test('sale opens a TR with two containers → two Draft jobs under one BL', asyn
   }));
   expect(sizes[1][0]).toBeGreaterThan(sizes[0][0]);
   expect(sizes[1][1]).toBeGreaterThan(sizes[0][1]);
-  // ทุกคอลัมน์อยู่กึ่งกลาง · ตอนเลื่อนลง แถบปุ่ม (เลือกทั้งหมด · ส่ง) และหัวคอลัมน์ตรึงตามมา
+  // ชิดซ้ายแบบ Transport plan (น้ำหนักชิดขวา) · ตอนเลื่อนลง แถบปุ่ม (เลือกทั้งหมด · ส่ง) และหัวคอลัมน์ตรึงตามมา
   expect(await page.locator('.jobs-card > .hd').evaluate((el) => getComputedStyle(el).position)).toBe('sticky');
-  expect(await group.locator('tr[data-job]').first().locator('td').nth(4).evaluate((td) => getComputedStyle(td).textAlign)).toBe('center');
-  expect(await page.locator('table.jobs-tbl thead th').nth(4).evaluate((th) => [getComputedStyle(th).textAlign, getComputedStyle(th).position])).toEqual(['center', 'sticky']);
+  const align = (loc) => loc.evaluate((c) => getComputedStyle(c).textAlign.replace('start', 'left'));
+  const cells = group.locator('tr[data-job]').first().locator('td');
+  expect([await align(cells.nth(4)), await align(cells.nth(5))]).toEqual(['left', 'right']);
+  expect(await page.locator('table.jobs-tbl thead th').nth(4).evaluate((th) => [getComputedStyle(th).textAlign.replace('start', 'left'), getComputedStyle(th).position])).toEqual(['left', 'sticky']);
 
   // หุบ / ขยายชุดงาน
   await head.getByRole('button', { name: `หุบ BL ${BL}` }).click();
@@ -173,7 +177,7 @@ test('a KOLA container shows shipper and PIC in the group header; sent-on and ca
   await expect(page.locator('tr[data-job] .badge', { hasText: 'จาก KOLA' })).toHaveCount(0);   // ฝั่ง Sale KOLA ทุกงานมาจาก KOLA อยู่แล้ว ไม่ติดป้ายซ้ำ
   // หัวชุดงาน: ลูกค้า · Shipper · PIC ที่ KOLA ส่งมา (ไม่มีคอลัมน์ PIC ในตารางแล้ว)
   const kHead = page.locator('tbody[data-bl]', { hasText: `${BL}K` }).locator('tr.grp .l1');
-  await expect(kHead).toHaveText(`Import Cons · BL ${BL}K · KOLA SHIPPING · Shipper TEST SHIPPER ${tag} · PIC TEST PIC ${tag} · 2 ตู้`);
+  await expect(kHead).toHaveText(`${BL}K · KOLA SHIPPING · Shipper TEST SHIPPER ${tag} · PIC TEST PIC ${tag} · 2 ตู้`);
   // งานจาก KOLA มาพร้อม Import Cons / Used car / KOLA SHIPPING / LCH · เลขตู้กับน้ำหนักแก้คนละช่อง
   await expect(page.locator('tr[data-job]', { hasText: `KOLU${N}9` })).toContainText('Used car');
   await page.locator('tr[data-job]', { hasText: `KOLU${N}9` }).getByRole('button', { name: 'แก้ไข' }).click();

@@ -3,17 +3,20 @@
 .filters button { height: 30px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: #fff; font: inherit; font-size: 13px; color: var(--muted); cursor: pointer; }
 .filters button:hover { color: var(--text); }
 .filters button[aria-pressed="true"] { background: var(--navy); border-color: var(--navy); color: #fff; }
-tbody[data-bl] tr.grp td { background: #FAFBFC; font-size: 13px; color: var(--muted); }
+/* ตารางแท็บ 1 และ 3 จัดแบบหน้า Transport plan: ชิดซ้าย (ตัวเลขชิดขวา) · หัวชุดงาน (BL) บรรทัดเดียวตัวหนา พื้นเทาอ่อน
+   Job No. เล็กจาง · เลขตู้ตัวหนาเด่น · ป้ายสถานะใต้เลขตู้ */
+table.plan-tbl tr.grp td { background: #FAFBFC; font-size: 13px; font-weight: 600; color: var(--text); border-top: 1px solid var(--line); }
+table.plan-tbl tr.grp td.grp-r { text-align: right; font-weight: 400; }
+table.plan-tbl .jobno { font-weight: 400; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+table.plan-tbl .cno { font-size: 15px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; letter-spacing: .01em; }
+table.plan-tbl .tags { margin-top: 4px; display: flex; gap: 4px; flex-wrap: wrap; }
 
-/* ตารางงานแท็บ 1: ทุกคอลัมน์อยู่กึ่งกลาง (คอลัมน์แรกชิดซ้าย) · ชุดงาน (BL) หุบ/ขยายได้
+/* ตารางงานแท็บ 1: ชุดงาน (BL) หุบ/ขยายได้
    ตอนเลื่อนลง: แถบปุ่มของการ์ด (เลือกทั้งหมด · ส่งไปหน้า Draft) ตรึงใต้แถบบนของหน้า (57px) · หัวคอลัมน์ตรึงต่อใต้แถบปุ่ม (--bar-h จาก sale-jobs.js) */
 .jobs-card > .hd { position: sticky; top: 57px; z-index: 6; background: #fff; border-radius: var(--radius) var(--radius) 0 0; }
 .jobs-card .pick-all, .jobs-card .show-all { gap: 6px; font-size: 13px; cursor: pointer; flex-wrap: nowrap; }
 .jobs-card .pick-all { margin-left: 8px; }
 .jobs-card .show-all { font-size: 12px; }
-table.jobs-tbl th, table.jobs-tbl td { text-align: center; }
-table.jobs-tbl th:first-child, table.jobs-tbl td:first-child { text-align: left; }
-table.jobs-tbl td.kg { font-variant-numeric: tabular-nums; }
 table.jobs-tbl thead th { position: sticky; top: 0; z-index: 5; background: #fff; border-bottom: 0; box-shadow: inset 0 -1px 0 var(--line); }
 /* จอแคบ: ตารางเลื่อนแนวนอนได้ จึงเลื่อนในกรอบของตัวเอง (หัวคอลัมน์ตรึงที่ขอบบนของกรอบ) */
 /* เผื่อระยะขอบล่างของหน้า (24px) — ไม่งั้นเลื่อนหน้าจนสุดแล้วหัวคอลัมน์จะมุดใต้แถบปุ่มที่ตรึงอยู่ */
@@ -23,15 +26,13 @@ table.jobs-tbl thead th { position: sticky; top: 0; z-index: 5; background: #fff
   table.jobs-tbl thead th { top: calc(57px + var(--bar-h, 56px)); }
 }
 table.jobs-tbl tr.grp { cursor: pointer; }
-table.jobs-tbl tr.grp td { padding: 10px 12px; border-top: 1px solid var(--line); }
+table.jobs-tbl tr.grp td { padding: 10px 12px; }
 .grp-in { display: flex; align-items: center; gap: 10px; }
 .grp-in input[type="checkbox"] { width: 16px; height: 16px; flex: none; cursor: pointer; }
 .grp-in input[type="checkbox"]:disabled { cursor: not-allowed; }
 .grp-tog { flex: none; width: 26px; height: 26px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--text); font: inherit; font-size: 18px; line-height: 1; cursor: pointer; padding: 0; }
 .grp-tog:hover { background: var(--bg); }
-.grp-in .l1 { font-size: 14px; color: var(--text); }
-.grp-in .l1 small { font-size: 11px; color: var(--muted); letter-spacing: .02em; }
-.grp-in .l2 { margin-top: 4px; font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+.grp-r .l2 { font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; justify-content: flex-end; }
 tbody.shut tr:not(.grp) { display: none; }
 
 /* แท็บ 2: รายการ Draft — Job No. เล็กจาง · วันรับตู้และเลขตู้เด่น */
@@ -49,10 +50,6 @@ tbody.shut tr:not(.grp) { display: none; }
 .cb .dd li { padding: 8px 10px; border-radius: 6px; cursor: pointer; font-size: 13px; line-height: 1.5; }
 .cb .dd li[aria-selected="true"], .cb .dd li:hover { background: #eef2fb; }
 .cb .dd li.sep { cursor: default; color: var(--muted); font-size: 12px; background: none; }
-table.jobs-tbl .jobno { font-weight: 400; font-size: 12px; color: var(--muted); }
-table.jobs-tbl .cno { font-size: 15px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; letter-spacing: .01em; }
-/* สถานะของงาน (ป้าย) อยู่ใต้เลขตู้ */
-table.jobs-tbl .tags { margin-top: 4px; display: flex; gap: 4px; flex-wrap: wrap; }
 tr.kola-warn td { background: var(--warn-bg); color: var(--warn); font-size: 12px; }
 .jobno { font-weight: 600; font-variant-numeric: tabular-nums; }
 .box { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }

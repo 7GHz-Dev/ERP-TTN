@@ -11,7 +11,7 @@ import { STATUS_LABEL, missingFields, parsePastedContainers, boxesFromRows, grou
 const STAGE_ORDER = ['wait_info', 'draft', 'moved', 'sent', 'cancelled'];
 const STAGE_LABEL = { ...STATUS_LABEL, moved: 'ส่งไปแท็บ 2 แล้ว' };
 const stageOf = (j) => (j.status === 'checked' || (j.status === 'draft' && !inJobsTab(j)) ? 'moved' : j.status);
-const COLS = 11;
+const COLS = 12;
 // ชุดงานที่ผู้ใช้กดหุบ/ขยายเอง (ฝั่ง|กลุ่ม → เปิดอยู่ไหม) — จำไว้ระหว่างสลับแท็บ · ชุดที่ไม่เคยกดใช้ค่าเริ่มต้นจาก groupSummary().open
 const openState = new Map();
 const BADGE = { wait_info: 'warn', draft: 'info', moved: 'ok', sent: 'navy', cancelled: 'err' };
@@ -61,9 +61,9 @@ export async function mount(root, ctx) {
         <button class="btn sm" type="button" id="shut-all">หุบทั้งหมด</button>
         <button class="btn sm primary" type="button" id="to-draft" disabled ${canEdit ? '' : 'hidden'}>ส่งไปหน้า Draft ใบแจ้งหนี้ (0)</button></div>
       <div class="tbl-wrap jobs-wrap">
-        <table class="tbl jobs-tbl" style="min-width: 1000px">
-          <thead><tr><th>Job No. / Container No.</th><th>Description</th><th>ETA</th><th>Effective</th>
-            <th>Cargo Weight (KG)</th><th>Shipping Line</th><th>Origin</th><th>Destination</th><th>POD</th>
+        <table class="tbl jobs-tbl plan-tbl" style="min-width: 1100px">
+          <thead><tr><th>Job No. / Container No.</th><th>Service Type</th><th>Description</th><th>ETA</th><th>Effective</th>
+            <th class="num">Cargo Weight (KG)</th><th>Shipping Line</th><th>Origin</th><th>POD</th><th>Destination</th>
             <th>Customer Requirement</th><th></th></tr></thead>
           <tbody id="empty"></tbody>
         </table>
@@ -130,7 +130,6 @@ export async function mount(root, ctx) {
 
   const gkey = (k) => `${ctx.desk}|${k}`;
   const isOpen = (k) => (openState.has(gkey(k)) ? openState.get(gkey(k)) : groupSummary(groups.get(k) || []).open);
-  const dates = (list) => list.map((d) => fmtDate(d)).join(', ');
 
   const keyOf = (j) => `${j.kind}|${j.bl_no || ''}|${j.customer || ''}`;
   const sendable = () => [...groups].filter(([, list]) => groupSummary(list).toSend.length).map(([k]) => k);
@@ -166,19 +165,15 @@ export async function mount(root, ctx) {
       tb.dataset.bl = g.bl_no || '';
       tb.dataset.g = key;
       tb.classList.toggle('shut', !open);
-      // บรรทัดบน: Service Type · BL · ลูกค้า · Shipper · PIC · จำนวนตู้ — บรรทัดล่าง: สถานะ · วันที่ · เส้นทาง
-      tb.innerHTML = `<tr class="grp"><td colspan="${COLS}"><div class="grp-in">
+      // หัวชุดงานแบบหน้า Transport plan: BL · ลูกค้า · Shipper · PIC · จำนวนตู้ (บรรทัดเดียว) — ขวาสุด: สถานะของงานในชุด
+      tb.innerHTML = `<tr class="grp"><td colspan="${COLS - 2}"><div class="grp-in">
         ${canEdit ? `<input type="checkbox" data-pick-g ${picked.has(key) ? 'checked' : ''} ${sum.toSend.length ? '' : 'disabled'}
           aria-label="เลือกชุดงาน BL ${esc(bl)} เพื่อส่งไปหน้า Draft ใบแจ้งหนี้"
           title="${sum.toSend.length ? `ส่งไปหน้า Draft ใบแจ้งหนี้ได้ ${sum.toSend.length} งาน` : 'ยังไม่มีงานสถานะ Draft ให้ส่ง (กรอกข้อมูลที่ขาดให้ครบก่อน)'}">` : ''}
         <button type="button" class="grp-tog" data-tog aria-expanded="${open}" aria-label="${open ? 'หุบ' : 'ขยาย'} BL ${esc(bl)}">${open ? '▾' : '▸'}</button>
-        <div class="grow">
-          <div class="l1"><b>${esc(sum.services.join(', ') || '(ยังไม่ระบุ Service Type)')}</b> · BL <b>${esc(bl)}</b> · ${esc(customer)}${shippers.length ? ` · <small>Shipper</small> ${esc(shippers.join(', '))}` : ''}
-            · <small>PIC</small> ${esc(sum.pics.join(', ') || '–')} · ${list.length} ${g.kind === 'TR' ? 'ตู้' : 'งาน'}</div>
-          <div class="l2">${STAGE_ORDER.filter((st) => stages[st]).map((st) => `<span class="badge ${BADGE[st]}">${STAGE_LABEL[st]} ${stages[st]}</span>`).join(' ')}
-            ${gone ? `<span>· ส่งไปแท็บ 2 แล้ว ${gone} ${g.kind === 'TR' ? 'ตู้' : 'งาน'}</span>` : ''}
-            ${sum.etas.length ? `<span>· ETA ${esc(dates(sum.etas))}</span>` : ''}${sum.effectives.length ? ` <span>· Effective ${esc(dates(sum.effectives))}</span>` : ''}${sum.routes.length ? ` <span>· ${esc(sum.routes.join(', '))}</span>` : ''}</div>
-        </div></div></td></tr>`
+        <div class="l1 grow">${esc(bl)} · ${esc(customer)}${shippers.length ? ` · Shipper ${esc(shippers.join(', '))}` : ''} · PIC ${esc(sum.pics.join(', ') || '–')} · ${list.length} ${g.kind === 'TR' ? 'ตู้' : 'งาน'}</div>
+        </div></td><td colspan="2" class="grp-r"><div class="l2">${STAGE_ORDER.filter((st) => stages[st]).map((st) => `<span class="badge ${BADGE[st]}">${STAGE_LABEL[st]} ${stages[st]}</span>`).join(' ')}
+          ${gone ? `<span>· ส่งไปแท็บ 2 แล้ว ${gone} ${g.kind === 'TR' ? 'ตู้' : 'งาน'}</span>` : ''}</div></td></tr>`
         + list.map(row).join('');
       table.append(tb);
     }
@@ -222,9 +217,9 @@ export async function mount(root, ctx) {
         <div class="cno">${esc(j.container_no || (j.kind === 'SV' ? 'งานบริการ' : '(ยังไม่มีเลขตู้)'))}</div>
         <div class="tags"><span class="badge ${BADGE[stageOf(j)]}">${STAGE_LABEL[stageOf(j)]}</span>${j.source_data?.test ? ' <span class="badge err" title="KOLA ส่งมาจากเมนูทดสอบส่งแพลน ไม่ใช่การสั่งลากจริง">ทดสอบ</span>' : ''}${j.plan_cancel ? ` <span class="badge err">${PLAN_CANCEL_LABEL[j.plan_cancel]}</span>` : ''}</div>
         ${j.status === 'wait_info' && miss.length ? `<div class="box" style="color: var(--warn)">ขาด: ${esc(miss.join(', '))}</div>` : ''}</td>
-      <td>${esc(j.description || '–')}</td><td>${fmtDate(j.eta) || '–'}</td><td>${fmtDate(j.effective_date) || '–'}</td>
-      <td class="kg">${kg(j.cargo_weight_kg)}</td><td>${esc(j.shipping_line || '–')}</td><td>${place(j.origin)}</td>
-      <td>${place(j.destination || j.source_data?.destination_raw)}</td><td>${esc(j.pod || '–')}</td>
+      <td>${esc(j.service_type || '–')}</td><td>${esc(j.description || '–')}</td><td>${fmtDate(j.eta) || '–'}</td><td>${fmtDate(j.effective_date) || '–'}</td>
+      <td class="num">${kg(j.cargo_weight_kg)}</td><td>${esc(j.shipping_line || '–')}</td><td>${place(j.origin)}</td>
+      <td>${esc(j.pod || '–')}</td><td>${place(j.destination || j.source_data?.destination_raw)}</td>
       <td style="max-width: 220px">${esc(j.customer_requirement || '')}</td><td style="white-space: nowrap">${actions}</td>
     </tr>${j.kola_resent_after_cancel ? `<tr class="kola-warn"><td colspan="${COLS}">⚠ KOLA ส่งตู้ ${esc(j.container_no)} มาอีกครั้งหลังงานนี้ถูกยกเลิก · ระบบไม่เปิดงานกลับเอง ถ้าต้องทำต่อให้เปิดงานใหม่</td></tr>` : ''}`;
   }
