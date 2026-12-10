@@ -49,7 +49,8 @@ test('sale opens a TR with two containers → two Draft jobs under one BL', asyn
   const group = page.locator('tbody[data-bl]', { hasText: BL });
   await expect(group.locator('tr[data-job]')).toHaveCount(2);
   await expect(group.locator('tr[data-job]').first()).toContainText(new RegExp(`TR${yymm()}\\d{4}`));
-  await expect(group.locator('tr[data-job]', { hasText: 'Draft' })).toHaveCount(2);
+  await expect(group.locator('tr[data-job] .badge')).toHaveCount(0);   // แท็บ 1 ไม่มีป้ายสถานะ
+  await expect(group.locator('tr[data-job]').first().getByRole('button')).toHaveText(['แก้ไข']);   // ไม่มีปุ่มยกเลิกงาน
   const rows = await sql(`select status, cargo_weight_kg::float w, to_draft_at from public.jobs where bl_no = $1`, [BL]);
   expect(rows).toEqual([{ status: 'draft', w: 27040, to_draft_at: null }, { status: 'draft', w: 27040, to_draft_at: null }]);
 
@@ -58,7 +59,6 @@ test('sale opens a TR with two containers → two Draft jobs under one BL', asyn
   await expect(page.locator('table.jobs-tbl thead th', { hasText: /^PIC$/ })).toHaveCount(0);
   const head = group.locator('tr.grp');
   await expect(head.locator('.l1')).toHaveText(`${BL} · ${CUSTOMER} · PIC – · 2 ตู้`);
-  await expect(head.locator('.l2')).toContainText('Draft 2');
   await expect(page.locator('table.jobs-tbl thead th').nth(1)).toHaveText('Service Type');
   await expect(group.locator('tr[data-job]').first().locator('td').nth(1)).toHaveText('Import Cons');
   // เลขตู้เด่นกว่า Job No.
@@ -108,13 +108,9 @@ test('sale opens a TR with two containers → two Draft jobs under one BL', asyn
   await expect(send).toHaveText('ส่งไปหน้า Draft ใบแจ้งหนี้ (1 ชุด · 2 งาน)');
   await send.click();
   await expect(page.getByText('ส่ง 2 งานไปหน้า Draft ใบแจ้งหนี้แล้ว')).toBeVisible();
-  // ส่งไปแท็บ 2 แล้ว = ไม่แสดงในแท็บ 1 · เปิด "ดูงานที่ส่งไปแล้ว / ยกเลิก" จึงเห็น
+  // ส่งไปแท็บ 2 แล้ว = ไม่แสดงในแท็บ 1 อีกเลย (ไม่มีมุมมองงานที่ส่งไปแล้ว)
   await expect(group).toHaveCount(0);
-  await page.getByLabel(/ดูงานที่ส่งไปแล้ว/).check();
-  await expect(head.locator('.l2')).toContainText('ส่งไปแท็บ 2 แล้ว 2');
-  await expect(pick).toBeDisabled();
-  await page.getByLabel(/ดูงานที่ส่งไปแล้ว/).uncheck();
-  await expect(group).toHaveCount(0);
+  await expect(page.getByLabel(/ดูงานที่ส่งไปแล้ว/)).toHaveCount(0);
   await page.getByRole('tab', { name: /สร้าง Draft ใบแจ้งหนี้/ }).click();
   await page.getByLabel('ค้นหา Draft').fill(BL);
   await expect(page.locator('#list [data-open]')).toHaveCount(2);
@@ -126,7 +122,7 @@ test('a job without Description waits for info', async ({ page }) => {
   const form = await openForm(page);
   await fill(form, { bl: `${BL}W`, description: '', containers: [[`TSTU${N}3`]] });
   await form.getByRole('button', { name: 'บันทึกงาน', exact: true }).click();
-  await expect(page.locator('tbody[data-bl]', { hasText: `${BL}W` }).locator('tr[data-job]')).toContainText('รอข้อมูล');
+  await expect(page.locator('tbody[data-bl]', { hasText: `${BL}W` }).locator('tr[data-job]')).toContainText('ขาด:');
 });
 
 test('rows pasted from Excel land in separate Container No. and Cargo Weight fields', async ({ page }) => {
@@ -154,7 +150,7 @@ test('rows pasted from Excel land in separate Container No. and Cargo Weight fie
   expect(await sql(`select 1 from public.jobs where container_no = $1`, [`TSTU${N}5`])).toEqual([]);
 });
 
-test('a KOLA container shows shipper and PIC in the group header; sent-on and cancelled jobs leave tab 1', async ({ page }) => {
+test('a KOLA container shows shipper and PIC in the group header; sent-on and cancelled jobs are not shown in tab 1', async ({ page }) => {
   const key = randomUUID();
   await sql(`insert into public.integration_keys (name, key_hash, note) values ('KOLA', $1, 'test')`, [createHash('sha256').update(key).digest('hex')]);
   const anonUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -201,21 +197,16 @@ test('a KOLA container shows shipper and PIC in the group header; sent-on and ca
 
   await loginAs(page, 'sale');
   await page.goto('/sale');
-  // งานรอข้อมูลของฝั่งนี้ยังอยู่ในแท็บ 1 · งานที่ส่งไปแท็บ 2 แล้ว (ชุด BL ของการทดสอบแรก) ไม่แสดง จนกว่าจะเปิด "ดูงานที่ส่งไปแล้ว / ยกเลิก"
-  await expect(page.locator('tr[data-job]', { hasText: `TSTU${N}3` })).toHaveCount(1);
-  const row = page.locator('tr[data-job]', { hasText: `TSTU${N}1` });
-  await expect(row).toHaveCount(0);
-  await expect(page.locator('tr[data-job]', { hasText: `KOLU${N}9` })).toHaveCount(0);
-  const showAll = page.getByLabel(/ดูงานที่ส่งไปแล้ว/);
-  await showAll.check();
+  // งานรอข้อมูลของฝั่งนี้ยังอยู่ในแท็บ 1 · งานที่ส่งไปแท็บ 2 แล้ว (ชุด BL ของการทดสอบแรก) ไม่แสดง
+  const row = page.locator('tr[data-job]', { hasText: `TSTU${N}3` });
   await expect(row).toHaveCount(1);
-  page.once('dialog', (d) => d.accept());
-  await row.getByRole('button', { name: 'ยกเลิกงาน' }).click();
-  // งานที่ยกเลิก: ติดป้าย "ยกเลิก" ไม่มีปุ่มให้กดต่อ และไม่แสดงในมุมมองปกติของแท็บ 1
-  await expect(row.locator('.badge', { hasText: 'ยกเลิก' })).toBeVisible();
-  await expect(row.getByRole('button')).toHaveCount(0);
-  await expect(row.locator('xpath=ancestor::tbody').locator('tr.grp .l2')).toContainText('ยกเลิก 1');
-  await showAll.uncheck();
+  await expect(page.locator('tr[data-job]', { hasText: `TSTU${N}1` })).toHaveCount(0);
+  await expect(page.locator('tr[data-job]', { hasText: `KOLU${N}9` })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'ยกเลิกงาน' })).toHaveCount(0);
+  // งานถูกยกเลิก (เช่น KOLA ยกเลิก) → ไม่แสดงในแท็บ 1 อีก ไม่มีป้าย "ยกเลิก" ค้าง
+  await sql(`update public.jobs set status = 'cancelled' where container_no = $1`, [`TSTU${N}3`]);
+  await page.reload();
+  await expect(page.locator('#empty td, tbody[data-bl]').first()).toBeVisible();
   await expect(row).toHaveCount(0);
-  await expect(page.locator('tr[data-job] .badge', { hasText: 'ยกเลิก' })).toHaveCount(0);
+  await expect(page.locator('tbody[data-bl]', { hasText: `${BL}W` })).toHaveCount(0);
 });

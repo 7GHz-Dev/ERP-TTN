@@ -111,9 +111,8 @@ test('while KOLA waits on Fleet, Sale cannot cancel or pull the job back; Fleet 
   await expect(r3.getByRole('button', { name: 'ดึงกลับไปแก้' })).toBeDisabled();
   await expect(r3.getByRole('button', { name: 'ดึงกลับไปแก้' })).toHaveAttribute('title', /ต้องให้ Fleet กดยกเลิกที่ Transport plan ก่อน/);
   await page.getByRole('tab', { name: /ใส่ข้อมูลงาน/ }).click();
-  await page.getByLabel(/ดูงานที่ส่งไปแล้ว/).check();
-  const r1 = page.locator('tr[data-job]', { hasText: BOX2 });
-  await expect(r1.getByRole('button', { name: 'ยกเลิกงาน' })).toBeDisabled();
+  await expect(page.locator('#empty td, tbody[data-bl]').first()).toBeVisible();
+  await expect(page.locator('tr[data-job]', { hasText: BOX2 })).toHaveCount(0);   // ขึ้น Transport plan แล้ว = ไม่อยู่ในแท็บ 1
   expect((await kola.rpc('job_cancel', { p_id: j2.id })).error?.message).toContain('ให้ Fleet กด "ยกเลิกแพลน" ก่อน');
 
   // Sale เปิดหน้าค้างไว้ · Fleet กดยกเลิกแพลน → ป๊อปอัปเด้งเองโดยไม่ต้องรีเฟรช → กดรับทราบ = งานยกเลิกสมบูรณ์

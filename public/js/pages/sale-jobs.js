@@ -1,20 +1,15 @@
 // Sale แท็บ 1: ใส่ข้อมูลงาน · จัดกลุ่มตาม Bill of Lading · เปิดงาน TR/SV · วางเลขตู้จาก Excel · งานจาก KOLA
 // ชุดงาน (BL) หุบ/ขยายได้ · ติ๊กชุดงาน (หรือเลือกทั้งหมด) แล้วส่งไปหน้า Draft ใบแจ้งหนี้ (แท็บ 2) — งาน Used car จาก KOLA ลัดไปเอง (lib/jobs.js inDraftStage)
-// แสดงเฉพาะงานที่ยังต้องทำในแท็บนี้ (lib/jobs.js inJobsTab) · งานที่ส่งไปแท็บ 2 แล้วและงานยกเลิกซ่อนไว้ เปิดดูได้ด้วย "ดูงานที่ส่งไปแล้ว / ยกเลิก"
+// แสดงเฉพาะงานที่ยังต้องทำในแท็บนี้ (lib/jobs.js inJobsTab) · งานที่ส่งไปแท็บอื่นแล้วและงานยกเลิกไม่แสดงเลย · ไม่มีป้ายสถานะ · ปุ่มในแถวมีแค่ "แก้ไข"
 import { sb, rpc } from '../sb.js';
 import { KOLA_POKE_URL } from '../config.js';
 import { esc, el, toast, toastError, confirmDialog } from '../ui.js';
 import { fmtDate, todayBkk } from '../lib/dates.js';
-import { STATUS_LABEL, missingFields, parsePastedContainers, boxesFromRows, groupSummary, inJobsTab, PLAN_CANCEL_LABEL, WAIT_FLEET_NOTE } from '../lib/jobs.js';
+import { missingFields, parsePastedContainers, boxesFromRows, groupSummary, inJobsTab } from '../lib/jobs.js';
 
-// ป้ายสถานะของแท็บ 1: งานที่ไปอยู่แท็บ 2 แล้ว (ร่างที่ส่งไปแล้ว / ตรวจแล้ว) ใช้ป้ายเดียว "ส่งไปแท็บ 2 แล้ว" — คำว่า "ตรวจแล้ว" เป็นเรื่องของแท็บ 2 ไม่แสดงที่นี่
-const STAGE_ORDER = ['wait_info', 'draft', 'moved', 'sent', 'cancelled'];
-const STAGE_LABEL = { ...STATUS_LABEL, moved: 'ส่งไปแท็บ 2 แล้ว' };
-const stageOf = (j) => (j.status === 'checked' || (j.status === 'draft' && !inJobsTab(j)) ? 'moved' : j.status);
 const COLS = 12;
 // ชุดงานที่ผู้ใช้กดหุบ/ขยายเอง (ฝั่ง|กลุ่ม → เปิดอยู่ไหม) — จำไว้ระหว่างสลับแท็บ · ชุดที่ไม่เคยกดใช้ค่าเริ่มต้นจาก groupSummary().open
 const openState = new Map();
-const BADGE = { wait_info: 'warn', draft: 'info', moved: 'ok', sent: 'navy', cancelled: 'err' };
 // รอบการส่งแพลนจาก ERP KOLA ที่รอรับทราบ (kola_plan_rounds · supabase/migrations/2026120715_kola_rounds.sql)
 const ROUND_ACTION = { add: ['เพิ่ม', 'ok'], edit: ['แก้', 'info'], move: ['ย้ายวัน', 'warn'], remove: ['ลด', 'err'] };
 const ROUND_FIELD = { bl: 'เลข BL', containers: 'ตู้', eta: 'ETA', port: 'ท่า', customer: 'ชิปเปอร์', vessel: 'สายเรือ', vesselName: 'เรือ', sheetCustomer: 'PIC', weightKg: 'น้ำหนัก' };
@@ -40,7 +35,6 @@ export async function mount(root, ctx) {
   let jobs = [];
   const picked = new Set();   // ชุดงาน (กลุ่ม BL) ที่ติ๊กไว้เพื่อส่งไปหน้า Draft ใบแจ้งหนี้
   let groups = new Map();
-  let showAll = false;        // ดูงานที่ส่งไปแท็บ 2 แล้ว / ยกเลิกด้วย
   let rounds = [];   // รอบจาก ERP KOLA ที่รอรับทราบ (เฉพาะฝั่ง Sale KOLA)
 
   root.innerHTML = `
@@ -56,7 +50,6 @@ export async function mount(root, ctx) {
       <div class="hd"><h2>ข้อมูลงาน</h2><span class="muted" id="jobs-sum" style="font-size: 12px"></span>
         <label class="row pick-all" ${canEdit ? '' : 'hidden'}><input type="checkbox" id="pick-all" disabled> เลือกทั้งหมด</label>
         <span class="grow"></span>
-        <label class="row show-all muted"><input type="checkbox" id="show-all"> ดูงานที่ส่งไปแล้ว / ยกเลิก <span id="hidden-n"></span></label>
         <button class="btn sm" type="button" id="open-all">ขยายทั้งหมด</button>
         <button class="btn sm" type="button" id="shut-all">หุบทั้งหมด</button>
         <button class="btn sm primary" type="button" id="to-draft" disabled ${canEdit ? '' : 'hidden'}>ส่งไปหน้า Draft ใบแจ้งหนี้ (0)</button></div>
@@ -136,11 +129,8 @@ export async function mount(root, ctx) {
 
   function render() {
     for (const tb of table.querySelectorAll('tbody[data-bl]')) tb.remove();
-    // แท็บนี้แสดงเฉพาะงานที่ยังต้องทำที่นี่ · งานที่ส่งไปแท็บ 2 แล้ว (รวมตรวจแล้ว / ส่งบัญชีแล้ว) และงานยกเลิก ซ่อนไว้
-    const show = showAll ? jobs : jobs.filter(inJobsTab);
-    const hidden = jobs.length - jobs.filter(inJobsTab).length;
-    const moved = new Map();   // ชุดงาน → จำนวนงานที่ส่งไปแท็บ 2 แล้ว (ไม่นับงานยกเลิก)
-    for (const j of jobs) if (!inJobsTab(j) && j.status !== 'cancelled') moved.set(keyOf(j), (moved.get(keyOf(j)) || 0) + 1);
+    // แท็บนี้แสดงเฉพาะงานที่ยังต้องทำที่นี่ · งานที่ส่งไปแท็บอื่นแล้วและงานยกเลิกไม่แสดงเลย (ไม่มีป้ายสถานะ)
+    const show = jobs.filter(inJobsTab);
     table.querySelector('#empty').innerHTML = show.length ? '' : `<tr><td colspan="${COLS}" class="muted" style="text-align: left; padding: 18px 16px">${
       jobs.length ? 'ไม่มีงานค้างในแท็บนี้ · งานที่ส่งไปหน้า Draft ใบแจ้งหนี้แล้วอยู่ที่แท็บ 2' : 'ยังไม่มีงาน'}</td></tr>`;
     groups = new Map();
@@ -154,31 +144,26 @@ export async function mount(root, ctx) {
       list.sort((a, b) => a.job_no.localeCompare(b.job_no));
       const g = list[0];
       const sum = groupSummary(list);
-      const stages = {};
-      for (const j of list) stages[stageOf(j)] = (stages[stageOf(j)] || 0) + 1;
       const open = isOpen(key);
       const bl = g.bl_no || '(ยังไม่มี)';
       const customer = g.customer || g.source_data?.customer_raw || '(ยังไม่ระบุลูกค้า)';
       const shippers = sum.shippers.filter((x) => x.toLowerCase() !== customer.toLowerCase());
-      const gone = showAll ? 0 : moved.get(key) || 0;
       const tb = document.createElement('tbody');
       tb.dataset.bl = g.bl_no || '';
       tb.dataset.g = key;
       tb.classList.toggle('shut', !open);
-      // หัวชุดงานแบบหน้า Transport plan: BL · ลูกค้า · Shipper · PIC · จำนวนตู้ (บรรทัดเดียว) — ขวาสุด: สถานะของงานในชุด
-      tb.innerHTML = `<tr class="grp"><td colspan="${COLS - 2}"><div class="grp-in">
+      // หัวชุดงานแบบหน้า Transport plan: BL · ลูกค้า · Shipper · PIC · จำนวนตู้ (บรรทัดเดียว)
+      tb.innerHTML = `<tr class="grp"><td colspan="${COLS}"><div class="grp-in">
         ${canEdit ? `<input type="checkbox" data-pick-g ${picked.has(key) ? 'checked' : ''} ${sum.toSend.length ? '' : 'disabled'}
           aria-label="เลือกชุดงาน BL ${esc(bl)} เพื่อส่งไปหน้า Draft ใบแจ้งหนี้"
           title="${sum.toSend.length ? `ส่งไปหน้า Draft ใบแจ้งหนี้ได้ ${sum.toSend.length} งาน` : 'ยังไม่มีงานสถานะ Draft ให้ส่ง (กรอกข้อมูลที่ขาดให้ครบก่อน)'}">` : ''}
         <button type="button" class="grp-tog" data-tog aria-expanded="${open}" aria-label="${open ? 'หุบ' : 'ขยาย'} BL ${esc(bl)}">${open ? '▾' : '▸'}</button>
         <div class="l1 grow">${esc(bl)} · ${esc(customer)}${shippers.length ? ` · Shipper ${esc(shippers.join(', '))}` : ''} · PIC ${esc(sum.pics.join(', ') || '–')} · ${list.length} ${g.kind === 'TR' ? 'ตู้' : 'งาน'}</div>
-        </div></td><td colspan="2" class="grp-r"><div class="l2">${STAGE_ORDER.filter((st) => stages[st]).map((st) => `<span class="badge ${BADGE[st]}">${STAGE_LABEL[st]} ${stages[st]}</span>`).join(' ')}
-          ${gone ? `<span>· ส่งไปแท็บ 2 แล้ว ${gone} ${g.kind === 'TR' ? 'ตู้' : 'งาน'}</span>` : ''}</div></td></tr>`
+        </div></td></tr>`
         + list.map(row).join('');
       table.append(tb);
     }
     root.querySelector('#jobs-sum').textContent = show.length ? `${groups.size} ชุดงาน · ${show.length} งาน` : '';
-    root.querySelector('#hidden-n').textContent = hidden ? `(${hidden})` : '';
     renderPick();
   }
 
@@ -205,23 +190,18 @@ export async function mount(root, ctx) {
 
   function row(j) {
     const miss = missingFields(j);
-    const actions = canEdit ? [
-      ['wait_info', 'draft'].includes(j.status) && j.plan_cancel !== 'fleet_done' ? `<button class="btn sm" data-act="edit">แก้ไข</button>` : '',
-      // KOLA ขอยกเลิกแพลนของงานที่ขึ้น Transport plan แล้ว: Sale ยกเลิกเองไม่ได้ ต้องรอ Fleet ยกเลิกก่อน
-      j.plan_cancel === 'requested' ? `<button class="btn sm danger" disabled title="${esc(WAIT_FLEET_NOTE)}">ยกเลิกงาน</button>`
-        : ['wait_info', 'draft', 'checked'].includes(j.status) ? `<button class="btn sm danger" data-act="cancel">ยกเลิกงาน</button>` : '',
-    ].join(' ') : '';
+    const actions = canEdit ? '<button class="btn sm" data-act="edit">แก้ไข</button>' : '';
     const place = (code) => esc(code || '–');
     return `<tr data-job="${j.id}">
       <td><div class="jobno">${esc(j.job_no)}</div>
         <div class="cno">${esc(j.container_no || (j.kind === 'SV' ? 'งานบริการ' : '(ยังไม่มีเลขตู้)'))}</div>
-        <div class="tags"><span class="badge ${BADGE[stageOf(j)]}">${STAGE_LABEL[stageOf(j)]}</span>${j.source_data?.test ? ' <span class="badge err" title="KOLA ส่งมาจากเมนูทดสอบส่งแพลน ไม่ใช่การสั่งลากจริง">ทดสอบ</span>' : ''}${j.plan_cancel ? ` <span class="badge err">${PLAN_CANCEL_LABEL[j.plan_cancel]}</span>` : ''}</div>
+        ${j.source_data?.test ? '<div class="tags"><span class="badge err" title="KOLA ส่งมาจากเมนูทดสอบส่งแพลน ไม่ใช่การสั่งลากจริง">ทดสอบ</span></div>' : ''}
         ${j.status === 'wait_info' && miss.length ? `<div class="box" style="color: var(--warn)">ขาด: ${esc(miss.join(', '))}</div>` : ''}</td>
       <td>${esc(j.service_type || '–')}</td><td>${esc(j.description || '–')}</td><td>${fmtDate(j.eta) || '–'}</td><td>${fmtDate(j.effective_date) || '–'}</td>
       <td class="num">${kg(j.cargo_weight_kg)}</td><td>${esc(j.shipping_line || '–')}</td><td>${place(j.origin)}</td>
       <td>${esc(j.pod || '–')}</td><td>${place(j.destination || j.source_data?.destination_raw)}</td>
       <td style="max-width: 220px">${esc(j.customer_requirement || '')}</td><td style="white-space: nowrap">${actions}</td>
-    </tr>${j.kola_resent_after_cancel ? `<tr class="kola-warn"><td colspan="${COLS}">⚠ KOLA ส่งตู้ ${esc(j.container_no)} มาอีกครั้งหลังงานนี้ถูกยกเลิก · ระบบไม่เปิดงานกลับเอง ถ้าต้องทำต่อให้เปิดงานใหม่</td></tr>` : ''}`;
+    </tr>`;
   }
 
   // เลือกทั้งหมด = ทุกชุดงานที่มีงานพร้อมส่ง (สถานะ Draft) ตามที่แสดงอยู่
@@ -231,7 +211,6 @@ export async function mount(root, ctx) {
     for (const box of table.querySelectorAll('input[data-pick-g]')) box.checked = picked.has(box.closest('tbody').dataset.g);
     renderPick();
   });
-  root.querySelector('#show-all').addEventListener('change', (e) => { showAll = e.target.checked; render(); });
   // แถบปุ่มของการ์ดตรึงใต้แถบบนของหน้า · หัวคอลัมน์ตรึงต่อใต้แถบปุ่ม — วัดความสูงแถบปุ่มไว้ให้ CSS (public/css/sale.css)
   const card = root.querySelector('.jobs-card');
   const bar = card.querySelector('.hd');
@@ -266,14 +245,7 @@ export async function mount(root, ctx) {
     const b = e.target.closest('button[data-act]');
     if (!b) return;
     const j = jobs.find((x) => x.id === b.closest('tr').dataset.job);
-    if (b.dataset.act === 'edit') return openForm(j);
-    if (!(await confirmDialog(`ยกเลิกงาน ${j.job_no}? เลข Job นี้จะถูกข้าม ไม่นำกลับมาใช้`))) return;
-    try {
-      await rpc('job_cancel', { p_id: j.id });
-      toast(`ยกเลิก ${j.job_no} แล้ว`, 'ok');
-      await load();
-      ctx.refreshCounts();
-    } catch (err) { toastError(err); }
+    if (b.dataset.act === 'edit') openForm(j);
   });
 
   // ---------- ฟอร์มเปิด/แก้งาน ----------
@@ -333,7 +305,7 @@ export async function mount(root, ctx) {
           </form>
         </div>
         <footer>
-          <span class="muted grow" style="font-size: 12px">ถ้ายกเลิกงาน เลข Job เดิมจะถูกข้าม ไม่นำกลับมาใช้ · ช่องที่ยังไม่ครบ งานจะเป็น "รอข้อมูล"</span>
+          <span class="muted grow" style="font-size: 12px">ช่องที่ยังไม่ครบ งานจะเป็น "รอข้อมูล"</span>
           <button class="btn" type="button" data-save="stay">บันทึกงาน</button>
           <button class="btn primary" type="button" data-save="draft">บันทึก แล้วทำร่างใบแจ้งหนี้</button>
         </footer>
