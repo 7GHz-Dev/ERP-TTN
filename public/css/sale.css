@@ -51,6 +51,8 @@ tbody.shut tr:not(.grp) { display: none; }
 .cb .dd li.sep { cursor: default; color: var(--muted); font-size: 12px; background: none; }
 table.jobs-tbl .jobno { font-weight: 400; font-size: 12px; color: var(--muted); }
 table.jobs-tbl .cno { font-size: 15px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; letter-spacing: .01em; }
+/* สถานะของงาน (ป้าย) อยู่ใต้เลขตู้ */
+table.jobs-tbl .tags { margin-top: 4px; display: flex; gap: 4px; flex-wrap: wrap; }
 tr.kola-warn td { background: var(--warn-bg); color: var(--warn); font-size: 12px; }
 .jobno { font-weight: 600; font-variant-numeric: tabular-nums; }
 .box { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }

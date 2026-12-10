@@ -218,10 +218,9 @@ export async function mount(root, ctx) {
     ].join(' ') : '';
     const place = (code) => esc(code || '–');
     return `<tr data-job="${j.id}">
-      <td><div class="jobno">${esc(j.job_no)} <span class="badge ${BADGE[stageOf(j)]}">${STAGE_LABEL[stageOf(j)]}</span>
-        ${j.source_data?.test ? '<span class="badge err" title="KOLA ส่งมาจากเมนูทดสอบส่งแพลน ไม่ใช่การสั่งลากจริง">ทดสอบ</span>' : ''}</div>
+      <td><div class="jobno">${esc(j.job_no)}</div>
         <div class="cno">${esc(j.container_no || (j.kind === 'SV' ? 'งานบริการ' : '(ยังไม่มีเลขตู้)'))}</div>
-        ${j.plan_cancel ? `<div><span class="badge err">${PLAN_CANCEL_LABEL[j.plan_cancel]}</span></div>` : ''}
+        <div class="tags"><span class="badge ${BADGE[stageOf(j)]}">${STAGE_LABEL[stageOf(j)]}</span>${j.source_data?.test ? ' <span class="badge err" title="KOLA ส่งมาจากเมนูทดสอบส่งแพลน ไม่ใช่การสั่งลากจริง">ทดสอบ</span>' : ''}${j.plan_cancel ? ` <span class="badge err">${PLAN_CANCEL_LABEL[j.plan_cancel]}</span>` : ''}</div>
         ${j.status === 'wait_info' && miss.length ? `<div class="box" style="color: var(--warn)">ขาด: ${esc(miss.join(', '))}</div>` : ''}</td>
       <td>${esc(j.description || '–')}</td><td>${fmtDate(j.eta) || '–'}</td><td>${fmtDate(j.effective_date) || '–'}</td>
       <td class="kg">${kg(j.cargo_weight_kg)}</td><td>${esc(j.shipping_line || '–')}</td><td>${place(j.origin)}</td>
