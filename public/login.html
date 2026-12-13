@@ -8,6 +8,12 @@
 </head>
 <body>
 <div class="login-wrap">
+  <aside class="login-side" aria-hidden="true">
+    <div class="brand"><span class="logo">T</span><span>TTN Fleet</span></div>
+    <div><b>ห้องควบคุมงานขนส่ง</b><p>Sale · บัญชี · Transport plan · ข้อมูลรถ ในที่เดียว</p></div>
+    <small>TTN Fleet</small>
+  </aside>
+  <div class="login-main">
   <form class="login-card" id="login-form" novalidate>
     <div class="brand"><span class="logo">T</span><span>TTN Fleet</span></div>
     <h1 style="font-size: 20px">เข้าสู่ระบบ</h1>
@@ -20,6 +26,7 @@
     <div id="msg" class="banner err" role="alert" hidden></div>
     <button class="btn primary" type="submit" style="justify-content: center">เข้าสู่ระบบ</button>
   </form>
+  </div>
 </div>
 <script type="module">
 import { sb, emailOf } from '/js/sb.js';

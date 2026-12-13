@@ -45,7 +45,7 @@ async function refreshCounts() {
   }
   for (const b of tabBtns) {
     b.querySelector('.count')?.remove();
-    if (n[b.dataset.tab]) b.insertAdjacentHTML('beforeend', `<span class="count">(${n[b.dataset.tab]})</span>`);
+    if (n[b.dataset.tab]) b.insertAdjacentHTML('beforeend', `<span class="count">${n[b.dataset.tab]}</span>`);
   }
 }
 

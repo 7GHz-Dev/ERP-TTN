@@ -67,3 +67,23 @@ test('searching a Bill of Lading shows its invoices; merged ones are greyed and 
   await page.getByLabel('ค้นหา').press('Enter');
   await expect(page.locator(`[data-bl="${BL}"] [data-inv]`)).toHaveCount(3);
 });
+
+test('the search box in the top bar: press / anywhere, type, Enter → Sale search tab with results', async ({ page }) => {
+  await loginAs(page, 'sale');
+  await page.goto('/revenue');
+  const box = page.getByRole('searchbox', { name: /ค้นทั้งระบบ/ });
+  await expect(box).toBeVisible();
+  await page.locator('body').press('/');
+  await expect(box).toBeFocused();
+  await box.fill(NO(3));
+  await box.press('Enter');
+  await expect(page).toHaveURL(/\/sale\?tab=find&q=/);
+  await expect(page.locator(`[data-bl="${BL}"] [data-inv]`)).toHaveCount(3);
+});
+
+test('Fleet roles have no invoice search in the top bar', async ({ page }) => {
+  await loginAs(page, 'planner');
+  await page.goto('/plan');
+  await expect(page.locator('.app-nav a').first()).toBeVisible();
+  await expect(page.getByRole('searchbox', { name: /ค้นทั้งระบบ/ })).toHaveCount(0);
+});

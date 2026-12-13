@@ -5,10 +5,10 @@
 .filters button[aria-pressed="true"] { background: var(--navy); border-color: var(--navy); color: #fff; }
 /* ตารางแท็บ 1 และ 3 จัดแบบหน้า Transport plan: ชิดซ้าย (ตัวเลขชิดขวา) · หัวชุดงาน (BL) บรรทัดเดียวตัวหนา พื้นเทาอ่อน
    Job No. เล็กจาง · เลขตู้ตัวหนาเด่น · ป้ายสถานะใต้เลขตู้ */
-table.plan-tbl tr.grp td { background: #FAFBFC; font-size: 13px; font-weight: 600; color: var(--text); border-top: 1px solid var(--line); }
+table.plan-tbl tr.grp td { background: var(--head-bg); font-size: 13px; font-weight: 600; color: var(--text); border-top: 1px solid var(--line); }
 table.plan-tbl tr.grp td.grp-r { text-align: right; font-weight: 400; }
-table.plan-tbl .jobno { font-weight: 400; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-table.plan-tbl .cno { font-size: 15px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; letter-spacing: .01em; }
+table.plan-tbl .jobno { font-family: var(--mono); font-weight: 500; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+table.plan-tbl .cno { font-family: var(--mono); font-size: 14px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; letter-spacing: .01em; }
 table.plan-tbl .tags { margin-top: 4px; display: flex; gap: 4px; flex-wrap: wrap; }
 
 /* ตารางงานแท็บ 1: ชุดงาน (BL) หุบ/ขยายได้
@@ -17,7 +17,7 @@ table.plan-tbl .tags { margin-top: 4px; display: flex; gap: 4px; flex-wrap: wrap
 .jobs-card .pick-all, .jobs-card .show-all { gap: 6px; font-size: 13px; cursor: pointer; flex-wrap: nowrap; }
 .jobs-card .pick-all { margin-left: 8px; }
 .jobs-card .show-all { font-size: 12px; }
-table.jobs-tbl thead th { position: sticky; top: 0; z-index: 5; background: #fff; border-bottom: 0; box-shadow: inset 0 -1px 0 var(--line); }
+table.jobs-tbl thead th { position: sticky; top: 0; z-index: 5; background: var(--head-bg); border-bottom: 0; box-shadow: inset 0 -1px 0 var(--line); }
 /* จอแคบ: ตารางเลื่อนแนวนอนได้ จึงเลื่อนในกรอบของตัวเอง (หัวคอลัมน์ตรึงที่ขอบบนของกรอบ) */
 /* เผื่อระยะขอบล่างของหน้า (24px) — ไม่งั้นเลื่อนหน้าจนสุดแล้วหัวคอลัมน์จะมุดใต้แถบปุ่มที่ตรึงอยู่ */
 .jobs-wrap { max-height: calc(100vh - 57px - var(--bar-h, 56px) - 40px); overflow: auto; }
@@ -38,19 +38,19 @@ tbody.shut tr:not(.grp) { display: none; }
 /* แท็บ 2: รายการ Draft — Job No. เล็กจาง · วันรับตู้และเลขตู้เด่น */
 .d-item { all: unset; cursor: pointer; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; font-size: 13px; color: var(--text); }
 .d-item:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 4px; }
-.d-item .d-job { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.d-item .d-job { font-family: var(--mono); font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .d-item .d-eff { font-size: 14px; font-weight: 700; }
 .d-item .d-rate { font-size: 11px; color: var(--muted); margin-left: 4px; }
-.d-item .d-cno { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: .01em; }
+.d-item .d-cno { font-family: var(--mono); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: .01em; }
 /* ช่องค้นหาพร้อมรายชื่อให้เลือก (แบบช่องค้นหาคนขับใน Transport plan) */
 .cb { position: relative; display: flex; gap: 4px; align-items: center; }
 .cb input { flex: 1; min-width: 0; }
 .cb .dd { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 30; background: #fff; border: 1px solid var(--line); border-radius: 10px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, .15); max-height: 320px; overflow: auto; margin: 0; padding: 4px; list-style: none; }
 .cb .dd li { padding: 8px 10px; border-radius: 6px; cursor: pointer; font-size: 13px; line-height: 1.5; }
-.cb .dd li[aria-selected="true"], .cb .dd li:hover { background: #eef2fb; }
+.cb .dd li[aria-selected="true"], .cb .dd li:hover { background: var(--primary-soft); }
 .cb .dd li.sep { cursor: default; color: var(--muted); font-size: 12px; background: none; }
-.jobno { font-weight: 600; font-variant-numeric: tabular-nums; }
+.jobno { font-family: var(--mono); font-weight: 600; font-variant-numeric: tabular-nums; }
 .box { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 .drawer-back { position: fixed; inset: 0; background: rgba(17, 24, 39, .3); z-index: 50; display: flex; justify-content: flex-end; }

@@ -64,7 +64,7 @@ test('a matching job opens with the profile price; adding a line updates the fiv
     { revenue_type: 'ค่าขนส่ง', p: 23000, v: 0, w: 1 },
     { revenue_type: 'ค่าบริการ', p: 750, v: 7, w: null },
   ]);
-  await expect(page.getByRole('tab', { name: /3 · รวมชุดส่งบัญชี/ })).toContainText('(');
+  await expect(page.getByRole('tab', { name: /3 · รวมชุดส่งบัญชี/ }).locator('.count')).toHaveText(/^\d+$/);
 });
 
 test('filter by Effective date → select all shown → Draft invoice form in the right drawer → send once', async ({ page }) => {

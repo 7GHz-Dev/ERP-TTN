@@ -1,9 +1,10 @@
-// ข้อมูลรถ: เมนูหัวข้อทางซ้ายแบบเดียวกับหน้าตั้งค่า
-// Data - รถบริษัท = พขร. (หัวลาก + หาง ผูก/สลับในฟอร์ม พขร.) · Data - รถร่วม · วันไม่ว่าง
+// ข้อมูลรถ (แบบ B-10): แท็บหัวข้อแนวนอน พขร. รถบริษัท · รถร่วม · วันไม่ว่าง
+// Data - รถบริษัท = พขร. (หัวลาก + หาง ผูก/สลับในฟอร์ม พขร.) · Data - รถร่วม · วันไม่ว่าง = ตารางวัน (พขร. × 14 วัน) แสดงลา / ซ่อมรถ / อื่นๆ
+// และวันที่มีงานในแพลน (วันรับตู้ + วันถัดไป ตาม lib/freeTrucks.js) + ฟอร์มเพิ่มด้านขวา + รายการด้านล่าง (ลบได้)
 import { initPage } from '../shell.js';
 import { sb, rpc } from '../sb.js';
 import { esc, toast, toastError, confirmDialog } from '../ui.js';
-import { fmtDate, todayBkk } from '../lib/dates.js';
+import { fmtDate, todayBkk, addDays } from '../lib/dates.js';
 import { readFleetBook, exportUrl } from '../lib/fleetSheet.js';
 
 const XLSX_URL = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs';
@@ -15,13 +16,10 @@ const canUnavail = ['admin', 'planner', 'readiness'].includes(user.role);
 const canSeePay = ['admin', 'planner', 'account'].includes(user.role);
 
 const TOPICS = [
-  { grp: 'Data - รถบริษัท' },
-  { key: 'drivers', label: 'พขร.', title: 'พขร. รถบริษัท', add: 'เพิ่ม พขร.',
-    desc: 'สถานะ เป็นพนักงาน / ลาออกแล้ว และหัวลาก + หางที่ผูกอยู่ · เลือกคันที่ผูกกับคนอื่นอยู่ = สลับกันให้อัตโนมัติ' },
-  { grp: 'Data - รถร่วม' },
+  { key: 'drivers', label: 'พขร. รถบริษัท', title: 'พขร. รถบริษัท', add: 'เพิ่ม พขร.',
+    desc: 'Data - รถบริษัท · สถานะ เป็นพนักงาน / ลาออกแล้ว และหัวลาก + หางที่ผูกอยู่ · เลือกคันที่ผูกกับคนอื่นอยู่ = สลับกันให้อัตโนมัติ' },
   { key: 'partners', label: 'รถร่วม', title: 'รถร่วม', add: 'เพิ่มรถร่วม',
-    desc: canSeePay ? 'คนขับ ทะเบียนรถร่วม (หัว - หาง) และผู้รับเงิน · ข้อมูลบัญชีเห็นเฉพาะแพลน บัญชี และผู้ดูแลระบบ' : 'คนขับและทะเบียนรถร่วม (หัว - หาง) ให้แพลนเลือกใช้' },
-  { grp: 'ตารางงาน' },
+    desc: canSeePay ? 'Data - รถร่วม · คนขับ ทะเบียนรถร่วม (หัว - หาง) และผู้รับเงิน · ข้อมูลบัญชีเห็นเฉพาะแพลน บัญชี และผู้ดูแลระบบ' : 'Data - รถร่วม · คนขับและทะเบียนรถร่วม (หัว - หาง) ให้แพลนเลือกใช้' },
   { key: 'unavail', label: 'วันไม่ว่าง', title: 'วันไม่ว่าง', add: 'เพิ่มวันไม่ว่าง', desc: 'ลา · ซ่อมรถ · อื่นๆ ที่กำลังจะถึง · ใช้คำนวณรถว่างในหน้าแพลน' },
 ];
 const topicOf = (k) => TOPICS.find((t) => t.key === k);
@@ -31,9 +29,23 @@ const side = document.getElementById('side');
 const panel = document.getElementById('panel');
 const wanted = new URL(location.href).searchParams.get('topic');
 let topic = topicOf(wanted) ? wanted : 'drivers';
-let data = { drivers: [], heads: [], trailers: [], unavail: [], payees: {} };
+let data = { drivers: [], heads: [], trailers: [], unavail: [], payees: {}, trips: [] };
 let editing = null; // null = ปิดฟอร์ม · {} = เพิ่มใหม่ · แถว = แก้ไข
 let q = '';
+
+// ตารางวัน: 14 วันเริ่มวันนี้ เลื่อนทีละ 7 วัน (ไปข้างหน้าได้ 12 สัปดาห์ = ช่วงที่โหลดงานในแพลนไว้)
+const DAYS = 14;
+const AHEAD = 84;
+const IN_PLAN = ['checked', 'sent'];   // งานที่อยู่ใน Transport plan (เหมือน plan.js)
+let offset = 0;
+let withPartners = false;
+const KIND_CLASS = { ลา: 'lv', ซ่อมรถ: 'rp', อื่นๆ: 'ot' };
+const DOW = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
+const MON = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+const dayParts = (iso) => {
+  const dt = new Date(`${iso}T00:00:00Z`);
+  return { d: dt.getUTCDate(), m: MON[dt.getUTCMonth()], w: DOW[dt.getUTCDay()], sun: dt.getUTCDay() === 0 };
+};
 
 // ---------- ข้อมูลและความสัมพันธ์ ----------
 const company = () => data.drivers.filter((d) => d.kind === 'company');
@@ -45,18 +57,23 @@ const plate = (x) => (x ? `${x.plate} ${x.province || ''}`.trim() : '');
 const pair = (d) => [plate(headById(d.head_id)), plate(trailerOfHead(d.head_id))].filter(Boolean).join(' - ');
 const status = (on, yes, no) => (on ? `<span class="badge ok">${yes}</span>` : `<span class="badge">${no}</span>`);
 const free = '<span class="badge warn">ว่าง</span>';
+// คนขับที่ลงวันไม่ว่างได้ (เหมือนรายชื่อในฟอร์ม)
+const workers = () => data.drivers.filter((d) => d.active && d.employment === 'employed');
 
 async function load() {
-  const [d, h, t, u, y] = await Promise.all([
+  const today = todayBkk();
+  const [d, h, t, u, y, j] = await Promise.all([
     sb.from('drivers').select('*').order('code'),
     sb.from('heads').select('*').order('plate'),
     sb.from('trailers').select('*').order('plate'),
-    sb.from('driver_unavailability').select('*').gte('date_to', todayBkk()).order('date_from'),
+    sb.from('driver_unavailability').select('*').gte('date_to', today).order('date_from'),
     canSeePay ? sb.from('partner_payees').select('*') : { data: [] },
+    sb.from('jobs').select('driver_id, effective_date').eq('kind', 'TR').in('status', IN_PLAN).not('driver_id', 'is', null)
+      .gte('effective_date', addDays(today, -1)).lte('effective_date', addDays(today, AHEAD + DAYS)).limit(5000),
   ]);
-  const err = d.error || h.error || t.error || u.error || y.error;
+  const err = d.error || h.error || t.error || u.error || y.error || j.error;
   if (err) return toastError(err);
-  data = { drivers: d.data, heads: h.data, trailers: t.data, unavail: u.data, payees: Object.fromEntries(y.data.map((x) => [x.driver_id, x])) };
+  data = { drivers: d.data, heads: h.data, trailers: t.data, unavail: u.data, payees: Object.fromEntries(y.data.map((x) => [x.driver_id, x])), trips: j.data };
   renderSide();
   render();
 }
@@ -67,10 +84,10 @@ function renderSide() {
     drivers: employed.length,
     partners: partners().filter((p) => p.active).length, unavail: data.unavail.length,
   };
-  side.innerHTML = TOPICS.map((t) => (t.grp ? `<div class="grp" role="presentation">${esc(t.grp)}</div>`
-    : `<button type="button" role="tab" data-topic="${t.key}" aria-selected="${t.key === topic}">${esc(t.label)}<small>${counts[t.key]}</small></button>`)).join('');
+  side.innerHTML = TOPICS.map((t) => `<button type="button" role="tab" data-topic="${t.key}" aria-selected="${t.key === topic}">${esc(t.label)}<span class="count">${counts[t.key]}</span></button>`).join('');
   const ready = employed.filter((d) => d.head_id && trailerOfHead(d.head_id)).length;
-  document.getElementById('summary').textContent = `ชุดพร้อมวิ่ง (คน + หัว + หาง) ${ready} ชุด · รถร่วมใช้งาน ${counts.partners} คัน`;
+  const away = new Set(data.unavail.filter((u) => u.date_from <= todayBkk()).map((u) => u.driver_id)).size;
+  document.getElementById('summary').textContent = `ชุดพร้อมวิ่ง (คน + หัว + หาง) ${ready} ชุด · รถร่วมใช้งาน ${counts.partners} คัน · ไม่ว่างวันนี้ ${away} คน`;
 }
 
 // ช่องผู้รับเงินของรถร่วม ตามชีต Data - รถร่วม
@@ -82,8 +99,8 @@ const TABLES = {
     head: ['No.', 'ชื่อคนขับรถ', 'ทะเบียนรถ (หัว - หาง)', 'โทรศัพท์', 'สถานะ'],
     rows: company().map((d, i) => ({
       id: d.id, off: d.employment === 'resigned',
-      cells: [i + 1, `<b>${esc(d.name)}</b>`, pair(d) ? esc(pair(d)) : free, esc(d.phone || '–'),
-        status(d.employment === 'employed', 'เป็นพนักงาน', 'ลาออกแล้ว')],
+      cells: [`<span class="mono muted">${i + 1}</span>`, `<b>${esc(d.name)}</b>`, pair(d) ? `<span class="mono">${esc(pair(d))}</span>` : free,
+        `<span class="mono">${esc(d.phone || '–')}</span>`, status(d.employment === 'employed', 'เป็นพนักงาน', 'ลาออกแล้ว')],
       text: [d.code, d.name, pair(d), d.phone],
     })),
   }),
@@ -94,7 +111,8 @@ const TABLES = {
       const pay = canSeePay ? PAY.map(([k]) => y[k]) : [];
       return {
         id: p.id, off: !p.active,
-        cells: [esc(p.code), `<b>${esc(p.name)}</b>`, esc(p.plate_text || '–'), esc(p.phone || '–'), ...pay.map((v) => esc(v || '–')),
+        cells: [`<span class="mono">${esc(p.code)}</span>`, `<b>${esc(p.name)}</b>`, `<span class="mono">${esc(p.plate_text || '–')}</span>`,
+          `<span class="mono">${esc(p.phone || '–')}</span>`, ...pay.map((v) => esc(v || '–')),
           `<span class="muted">${esc(p.note || '')}</span>`, status(p.active, 'ใช้งาน', 'ปิดใช้งาน')],
         text: [p.code, p.name, p.plate_text, p.phone, p.note, ...pay],
       };
@@ -108,14 +126,25 @@ const TABLES = {
         const d = byId[u.driver_id];
         return {
           id: u.id,
-          cells: [`${esc(d?.code || '')} · <b>${esc(d?.name || '')}</b>`, fmtDate(u.date_from), fmtDate(u.date_to),
-            `<span class="badge warn">${esc(u.reason)}</span>`, esc(u.note || '')],
+          cells: [`<span class="mono muted">${esc(d?.code || '')}</span> · <b>${esc(d?.name || '')}</b>`, `<span class="mono">${fmtDate(u.date_from)}</span>`,
+            `<span class="mono">${fmtDate(u.date_to)}</span>`, `<span class="badge ${{ ลา: 'err', ซ่อมรถ: 'warn' }[u.reason] || ''}">${esc(u.reason)}</span>`, esc(u.note || '')],
           text: [d?.code, d?.name, u.reason, u.note],
         };
       }),
     };
   },
 };
+
+const tableCard = (t, k, list = false) => `
+  <section class="card">
+    <div class="hd">
+      <div class="grow"><h2>${esc(list ? 'รายการวันไม่ว่าง' : t.title)}</h2><p class="muted">${esc(list ? 'ทุกรายการที่ยังไม่สิ้นสุด · ลบเมื่อยกเลิกวันลา / ซ่อมเสร็จก่อนกำหนด' : t.desc)}</p></div>
+      <input class="in" type="search" id="q" aria-label="ค้นหาในหัวข้อนี้" placeholder="ค้นหา">
+      ${list ? '' : `<button class="btn primary" type="button" id="add"${editable(k) ? '' : ' hidden'}>+ ${esc(t.add)}</button>`}
+    </div>
+    ${list ? '' : '<form id="editor" class="bd" autocomplete="off" hidden></form>'}
+    <div class="tbl-wrap"><table class="tbl"><thead id="head"></thead><tbody id="rows"></tbody></table></div>
+  </section>`;
 
 function open(k) {
   topic = k;
@@ -126,18 +155,90 @@ function open(k) {
   history.replaceState(null, '', url);
   for (const b of side.querySelectorAll('[role="tab"]')) b.setAttribute('aria-selected', String(b.dataset.topic === k));
   const t = topicOf(k);
+  if (k !== 'unavail') {
+    panel.innerHTML = tableCard(t, k);
+    return render();
+  }
+  // วันไม่ว่าง: ตารางวัน + ฟอร์มเพิ่ม (ผู้ที่ลงวันไม่ว่างได้) + รายการ
   panel.innerHTML = `
-    <div class="hd">
-      <div class="grow"><h2>${esc(t.title)}</h2><p class="muted">${esc(t.desc)}</p></div>
-      <input class="in" type="search" id="q" aria-label="ค้นหาในหัวข้อนี้" placeholder="ค้นหา">
-      <button class="btn primary" type="button" id="add"${editable(k) ? '' : ' hidden'}>+ ${esc(t.add)}</button>
+    <div class="fd-split">
+      <section class="card">
+        <div class="hd">
+          <div class="grow"><h2>${esc(t.title)}</h2><p class="muted">${esc(t.desc)} · กดช่องวันเพื่อกรอกฟอร์ม</p></div>
+          <span class="fd-legend">
+            <span><i class="x lv"></i>ลา</span><span><i class="x rp"></i>ซ่อมรถ</span><span><i class="x ot"></i>อื่นๆ</span><span><i class="x jb"></i>มีงานในแพลน</span>
+          </span>
+        </div>
+        <div class="bd row" style="padding-top: 10px; padding-bottom: 10px; gap: 10px">
+          <span class="fd-range" role="group" aria-label="ช่วงวันที่">
+            <button class="btn sm" type="button" data-shift="-7" aria-label="ย้อน 7 วัน">‹</button>
+            <button class="btn sm" type="button" data-shift="0">วันนี้</button>
+            <button class="btn sm" type="button" data-shift="7" aria-label="ถัดไป 7 วัน">›</button>
+          </span>
+          <b id="range"></b>
+          <span class="grow"></span>
+          <label class="row" style="gap: 6px; font-size: 13px; cursor: pointer"><input type="checkbox" id="with-partners"${withPartners ? ' checked' : ''}> แสดงรถร่วมทั้งหมด</label>
+        </div>
+        <div class="tbl-wrap"><table class="dgrid" aria-label="ตารางวันไม่ว่างและงานในแพลนของ พขร."><thead id="g-head"></thead><tbody id="g-rows"></tbody></table></div>
+      </section>
+      ${canUnavail ? `<form id="editor" class="card fd-form" autocomplete="off" aria-labelledby="ed-h">${unavailForm()}</form>` : ''}
     </div>
-    <form id="editor" class="bd" autocomplete="off" hidden></form>
-    <div class="tbl-wrap"><table class="tbl"><thead id="head"></thead><tbody id="rows"></tbody></table></div>`;
+    ${tableCard(t, k, true)}`;
   render();
 }
 
+// ตารางวัน: แถว = พขร. รถบริษัท (+ รถร่วมที่มีวันไม่ว่าง / งานในช่วงนี้ หรือทั้งหมดถ้าเลือก) · ช่อง = วัน
+function renderGrid() {
+  const gh = document.getElementById('g-head');
+  if (!gh) return;
+  const today = todayBkk();
+  const start = addDays(today, offset);
+  const days = Array.from({ length: DAYS }, (_, i) => addDays(start, i));
+  const end = days[days.length - 1];
+  const a = dayParts(start);
+  const b = dayParts(end);
+  document.getElementById('range').textContent = `${a.d} ${a.m} – ${b.d} ${b.m}`;
+  for (const btn of panel.querySelectorAll('[data-shift]')) {
+    const s = Number(btn.dataset.shift);
+    btn.disabled = (s < 0 && offset === 0) || (s > 0 && offset + s > AHEAD) || (s === 0 && offset === 0);
+  }
+  const off = data.unavail.filter((u) => u.date_from <= end && u.date_to >= start);
+  // งานหนึ่งเที่ยวใช้รถ 2 วัน: วันรับตู้ (เต็ม) และวันถัดไป (จาง)
+  const trip = new Map();
+  for (const x of data.trips) {
+    const k1 = `${x.driver_id}|${x.effective_date}`;
+    const k2 = `${x.driver_id}|${addDays(x.effective_date, 1)}`;
+    trip.set(k1, { n: (trip.get(k1)?.n || 0) + 1, first: true });
+    if (!trip.get(k2)?.first) trip.set(k2, { n: 0, first: false });
+  }
+  const busy = new Set([...off.map((u) => u.driver_id), ...data.trips.filter((x) => x.effective_date >= addDays(start, -1) && x.effective_date <= end).map((x) => x.driver_id)]);
+  const comp = workers().filter((d) => d.kind === 'company');
+  const part = data.drivers.filter((d) => d.kind === 'partner' && (withPartners ? d.active : busy.has(d.id)));
+  gh.innerHTML = `<tr><th scope="col">พขร.</th>${days.map((iso) => {
+    const p = dayParts(iso);
+    return `<th scope="col" class="${iso === today ? 'today' : ''}${p.sun ? ' sun' : ''}" aria-label="${fmtDate(iso)}"><span class="mono">${p.d}</span><small>${iso === today ? 'วันนี้' : p.w}</small></th>`;
+  }).join('')}</tr>`;
+  const cell = (d, iso) => {
+    const u = off.find((x) => x.driver_id === d.id && x.date_from <= iso && iso <= x.date_to);
+    const t = trip.get(`${d.id}|${iso}`);
+    const td = `data-day="${iso}" data-drv="${d.id}"${iso === today ? ' class="today"' : ''}`;
+    if (u) {
+      const tip = `${u.reason}${u.note ? ` · ${u.note}` : ''} (${fmtDate(u.date_from)}–${fmtDate(u.date_to)})${t ? ' · มีงานในแพลนวันนี้' : ''}`;
+      return `<td ${td} title="${esc(tip)}"><i class="x ${KIND_CLASS[u.reason] || 'ot'}${t ? ' clash' : ''}"></i></td>`;
+    }
+    if (t) return `<td ${td} title="${t.first ? `รับตู้ ${t.n} ตู้` : 'วิ่งต่อจากวันรับตู้'}"><i class="x ${t.first ? 'jb' : 'jb2'}"></i></td>`;
+    return `<td ${td}></td>`;
+  };
+  const line = (d) => `<tr><th scope="row" title="${esc(d.name)}"><small>${esc(d.code)}</small>${esc(d.name)}</th>${days.map((iso) => cell(d, iso)).join('')}</tr>`;
+  const sep = (label) => `<tr class="sep"><th scope="rowgroup" colspan="${DAYS + 1}">${label}</th></tr>`;
+  document.getElementById('g-rows').innerHTML = [
+    ...(part.length ? [sep('รถบริษัท')] : []), ...comp.map(line),
+    ...(part.length ? [sep('รถร่วม'), ...part.map(line)] : []),
+  ].join('') || `<tr><td colspan="${DAYS + 1}" class="empty">ยังไม่มี พขร.</td></tr>`;
+}
+
 function render() {
+  if (topic === 'unavail') renderGrid();
   const body = document.getElementById('rows');
   if (!body) return;
   const { head, rows } = TABLES[topic]();
@@ -181,6 +282,22 @@ function payFields(y) {
     + PAY.slice(1).map(([k, label]) => text(`f-${k}`, k, label, y[k])).join('');
 }
 
+// ฟอร์มวันไม่ว่าง (กล่องด้านขวาของตารางวัน แสดงตลอด)
+function unavailForm(drv = '', day = todayBkk()) {
+  const list = workers();
+  return `<h2 id="ed-h">เพิ่มวันไม่ว่าง</h2>
+    ${field('f-drv', 'พขร.', `<select id="f-drv" name="driver_id" required>${list.filter((d) => d.kind === 'company').map((d) => option(d.id, `${d.code} · ${d.name}`, drv)).join('')}
+      ${list.some((d) => d.kind !== 'company') ? `<optgroup label="รถร่วม">${list.filter((d) => d.kind !== 'company').map((d) => option(d.id, `${d.code} · ${d.name}`, drv)).join('')}</optgroup>` : ''}</select>`)}
+    <fieldset><legend>ประเภท</legend><div class="kind">
+      ${['ลา', 'ซ่อมรถ', 'อื่นๆ'].map((k, i) => `<label><input type="radio" name="reason" value="${k}"${i === 0 ? ' checked' : ''}><span>${k}</span></label>`).join('')}
+    </div></fieldset>
+    <div class="two">${field('f-from', 'ตั้งแต่', `<input id="f-from" name="date_from" type="date" required value="${day}">`)}
+      ${field('f-to', 'ถึง', `<input id="f-to" name="date_to" type="date" required value="${day}">`)}</div>
+    ${text('f-note', 'note', 'หมายเหตุ', '', ' placeholder="ไม่บังคับ"')}
+    <button class="btn orange" type="submit">บันทึก</button>
+    <p class="hint">รถว่างในหน้าแพลนคำนวณใหม่ทันทีหลังบันทึก</p>`;
+}
+
 const FORMS = {
   drivers: (r) => text('f-name', 'name', 'ชื่อคนขับรถ', r.name, ' required')
     + text('f-phone', 'phone', 'โทรศัพท์', r.phone)
@@ -191,12 +308,6 @@ const FORMS = {
   partners: (r) => text('f-name', 'name', 'ชื่อคนขับรถ', r.name, ' required')
     + text('f-plate', 'plate_text', 'ทะเบียนรถ (หัว - หาง)', r.plate_text, ' placeholder="70-0000 กรุงเทพฯ - 70-0001"')
     + text('f-phone', 'phone', 'โทรศัพท์', r.phone) + payFields(data.payees[r.id] || {}) + text('f-note', 'note', 'หมายเหตุ', r.note) + activeBox(r),
-  unavail: () => field('f-drv', 'คนขับ', `<select id="f-drv" name="driver_id" required>${data.drivers.filter((d) => d.active && d.employment === 'employed')
-    .map((d) => option(d.id, `${d.code} · ${d.name}`)).join('')}</select>`)
-    + field('f-from', 'ตั้งแต่', `<input id="f-from" name="date_from" type="date" required value="${todayBkk()}">`)
-    + field('f-to', 'ถึง', `<input id="f-to" name="date_to" type="date" required value="${todayBkk()}">`)
-    + field('f-reason', 'เหตุผล', '<select id="f-reason" name="reason"><option>ลา</option><option>ซ่อมรถ</option><option>อื่นๆ</option></select>')
-    + text('f-note', 'note', 'หมายเหตุ', ''),
 };
 
 function showEditor(row) {
@@ -241,11 +352,21 @@ async function saveDriver(f, row) {
 
 async function save(f) {
   if (!f.reportValidity()) return;
+  if (topic === 'unavail') {
+    // ฟอร์มวันไม่ว่างเปิดค้างไว้: บันทึกแล้วล้างหมายเหตุ เก็บ พขร. / วันที่ไว้ลงต่อได้
+    if (f.date_to.value < f.date_from.value) throw new Error('วันสิ้นสุดต้องไม่ก่อนวันเริ่ม');
+    check(await sb.from('driver_unavailability').insert({
+      driver_id: f.driver_id.value, date_from: f.date_from.value, date_to: f.date_to.value, reason: f.reason.value, note: val(f, 'note'),
+    }));
+    toast('เพิ่มแล้ว', 'ok');
+    f.note.value = '';
+    await load();
+    return;
+  }
   const row = editing;
   const isNew = !row.id;
-  const upsert = async (table, rec) => check(isNew ? await sb.from(table).insert(rec) : await sb.from(table).update(rec).eq('id', row.id));
   if (topic === 'drivers') await saveDriver(f, row);
-  else if (topic === 'partners') {
+  else {
     const rec = { name: val(f, 'name'), plate_text: val(f, 'plate_text'), phone: val(f, 'phone'), note: val(f, 'note') };
     let id = row.id;
     if (isNew) id = check(await sb.from('drivers').insert({ ...rec, code: nextCode('P'), kind: 'partner' }).select('id').single()).data.id;
@@ -255,11 +376,6 @@ async function save(f) {
       check(Object.values(pay).some(Boolean) ? await sb.from('partner_payees').upsert({ driver_id: id, ...pay, updated_at: new Date().toISOString() })
         : await sb.from('partner_payees').delete().eq('driver_id', id));
     }
-  } else {
-    if (f.date_to.value < f.date_from.value) throw new Error('วันสิ้นสุดต้องไม่ก่อนวันเริ่ม');
-    await upsert('driver_unavailability', {
-      driver_id: f.driver_id.value, date_from: f.date_from.value, date_to: f.date_to.value, reason: f.reason.value, note: val(f, 'note'),
-    });
   }
   toast(isNew ? 'เพิ่มแล้ว' : 'บันทึกแล้ว', 'ok');
   closeEditor();
@@ -273,6 +389,7 @@ side.addEventListener('click', (e) => {
 });
 panel.addEventListener('input', (e) => { if (e.target.id === 'q') { q = e.target.value; render(); } });
 panel.addEventListener('change', (e) => {
+  if (e.target.id === 'with-partners') { withPartners = e.target.checked; return renderGrid(); }
   const f = e.target.form;
   if (!f || f.id !== 'editor') return;
   if (e.target.name === 'head_id' || e.target.name === 'employment') {
@@ -287,11 +404,29 @@ panel.addEventListener('submit', async (e) => {
   e.preventDefault();
   const btn = e.target.querySelector('[type="submit"]');
   btn.disabled = true;
-  try { await save(e.target); } catch (err) { toastError(err); btn.disabled = false; }
+  try { await save(e.target); } catch (err) { toastError(err); }
+  if (btn.isConnected) btn.disabled = false;
 });
 panel.addEventListener('click', async (e) => {
   if (e.target.id === 'add') return showEditor({});
   if (e.target.id === 'cancel') return closeEditor();
+  const sh = e.target.closest('[data-shift]');
+  if (sh) {
+    const s = Number(sh.dataset.shift);
+    offset = s === 0 ? 0 : Math.min(AHEAD, Math.max(0, offset + s));
+    return renderGrid();
+  }
+  // กดช่องวันในตาราง → กรอก พขร. และวันนั้นในฟอร์ม
+  const td = e.target.closest('td[data-day]');
+  if (td) {
+    const f = document.getElementById('editor');
+    if (!f || topic !== 'unavail') return;
+    f.driver_id.value = td.dataset.drv;
+    f.date_from.value = td.dataset.day;
+    f.date_to.value = td.dataset.day;
+    f.reason.value = 'ลา';
+    return f.note.focus();
+  }
   const b = e.target.closest('button[data-act]');
   if (!b) return;
   const id = b.closest('tr').dataset.id;

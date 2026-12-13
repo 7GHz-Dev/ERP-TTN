@@ -58,12 +58,20 @@ test('accounting has its own page with a separate queue per desk; the menu follo
   await expect(page).toHaveURL(/\/account/);
   await expect(page.locator('.app-nav a')).toHaveText(['Sale', 'บัญชี', 'Transport plan', 'ข้อมูลรถ', 'รูปแบบรายได้']);
 
-  await page.getByRole('tab', { name: /งาน KOLA/ }).click();
+  // ฝั่ง Sale สลับที่ปุ่มด้านบน · ขั้นตอนของบัญชีเป็นแท็บแบบหน้า Sale
+  const desk = page.getByRole('group', { name: 'ฝั่ง Sale' });
+  await expect(page.getByRole('tablist', { name: 'ขั้นตอนบัญชี' }).getByRole('tab'))
+    .toHaveText([/^1 · ตรวจคำขอ/, /^2 · Export Excel/, /^3 · ใส่เลข \+ PDF · ยืนยัน/, /^4 · ส่งลูกค้า · รับเงิน/, /^5 · ทั้งหมด/]);
+  await desk.getByRole('button', { name: /งาน KOLA/ }).click();
   await expect(page.locator('[data-req]', { hasText: kolaReq.req_no })).toBeVisible();
   await expect(page.locator('[data-req]', { hasText: genReq.req_no })).toHaveCount(0);
-  await page.getByRole('tab', { name: /งานทั่วไป/ }).click();
+  await desk.getByRole('button', { name: /งานทั่วไป/ }).click();
+  await expect(page).toHaveURL(/desk=general/);
   await expect(page.locator('[data-req]', { hasText: genReq.req_no })).toBeVisible();
   await expect(page.locator('[data-req]', { hasText: kolaReq.req_no })).toHaveCount(0);
   await page.locator('[data-req]', { hasText: genReq.req_no }).getByRole('button', { name: 'ตรวจผ่าน' }).click();
+  await expect(page.locator('[data-req]', { hasText: genReq.req_no })).toHaveCount(0);
+  await page.getByRole('tab', { name: /Export Excel/ }).click();
+  await expect(page).toHaveURL(/tab=export/);
   await expect(page.locator('[data-req]', { hasText: genReq.req_no })).toContainText('บัญชีตรวจผ่าน');
 });

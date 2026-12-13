@@ -27,7 +27,7 @@ const tomorrow = () => {
 };
 const row = (page, text) => page.locator('#rows tr', { hasText: text });
 
-test('fleet data is a list of topics in the same layout as settings', async ({ page }) => {
+test('fleet data has topic tabs (company drivers · partner trucks · unavailable days) with counts', async ({ page }) => {
   await loginAs(page, 'planner');
   await page.goto('/fleet-data');
   await expect(page.getByRole('heading', { name: 'ข้อมูลรถ', level: 1 })).toBeVisible();
@@ -109,15 +109,18 @@ test('planner adds a partner truck, edits it, and turns it off', async ({ page }
 test('planner adds an unavailability day for C03', async ({ page }) => {
   await loginAs(page, 'planner');
   await page.goto('/fleet-data?topic=unavail');
-  await page.getByRole('button', { name: '+ เพิ่มวันไม่ว่าง' }).click();
+  // ฟอร์ม "เพิ่มวันไม่ว่าง" อยู่ข้างตารางวันตลอด (แบบ B-10)
   const f = page.locator('#editor');
+  await expect(f.getByRole('heading', { name: 'เพิ่มวันไม่ว่าง' })).toBeVisible();
   const [c03] = await sql(`select id from public.drivers where code = 'C03'`);
-  await f.getByLabel('คนขับ').selectOption(c03.id);
+  await f.getByLabel('พขร.').selectOption(c03.id);
   await f.getByLabel('ตั้งแต่').fill(tomorrow());
   await f.getByLabel('ถึง').fill(tomorrow());
-  await f.getByLabel('เหตุผล').selectOption('ซ่อมรถ');
+  await f.getByText('ซ่อมรถ', { exact: true }).click();
   await f.getByRole('button', { name: 'บันทึก' }).click();
   await expect(row(page, 'พงศ์ธร สิงห์ลอ')).toContainText('ซ่อมรถ');
+  // ตารางวันแสดงแถบซ่อมรถในช่องของวันนั้น
+  await expect(page.locator(`td[data-drv="${c03.id}"][data-day="${tomorrow()}"] i.rp`)).toBeVisible();
 });
 
 test('readiness sees fleet data read-only but can add unavailability', async ({ page }) => {
@@ -127,7 +130,8 @@ test('readiness sees fleet data read-only but can add unavailability', async ({ 
   await expect(page.locator('#rows').getByRole('button', { name: 'แก้ไข' })).toHaveCount(0);
   await expect(page.locator('#add')).toBeHidden();
   await page.getByRole('tab', { name: /^วันไม่ว่าง/ }).click();
-  await expect(page.getByRole('button', { name: '+ เพิ่มวันไม่ว่าง' })).toBeVisible();
+  await expect(page.locator('#editor').getByRole('heading', { name: 'เพิ่มวันไม่ว่าง' })).toBeVisible();
+  await expect(page.locator('#editor').getByRole('button', { name: 'บันทึก' })).toBeVisible();
 });
 
 // ไฟล์ .xlsx จำลองโครงชีตจริง (ไม่มีข้อมูลบัญชีจริง) · ทดสอบแค่ดูตัวอย่างแล้วยกเลิก การนำเข้าจริงทดสอบใน tests/db/fleetSync.test.js

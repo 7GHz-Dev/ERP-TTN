@@ -9,15 +9,21 @@ export const ROLE_LABEL = {
 };
 export const ALL_ROLES = Object.keys(ROLE_LABEL);
 
-// เรียงตามลำดับงาน: Sale → บัญชี → Fleet → ข้อมูลตั้งต้น
+// เรียงตามลำดับงาน: Sale → บัญชี → Fleet → ข้อมูลตั้งต้น · ไอคอนเส้น 24×24 ของแถบเมนูซ้าย (แบบ B)
 const NAV = [
-  { key: 'sale', href: '/sale', label: 'Sale' },
-  { key: 'account', href: '/account', label: 'บัญชี' },
-  { key: 'plan', href: '/plan', label: 'Transport plan' },
-  { key: 'fleet-data', href: '/fleet-data', label: 'ข้อมูลรถ' },
-  { key: 'revenue', href: '/revenue', label: 'รูปแบบรายได้' },
-  { key: 'settings', href: '/settings', label: 'ตั้งค่า', roles: ['admin'] },
+  { key: 'sale', href: '/sale', label: 'Sale', icon: 'M3 9a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2' },
+  { key: 'account', href: '/account', label: 'บัญชี', icon: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6' },
+  { key: 'plan', href: '/plan', label: 'Transport plan',
+    icon: 'M3 6h11v10H3zM14 9h4l3 3v4h-7M5.2 17.5a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0-3.6 0M15.2 17.5a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0-3.6 0' },
+  { key: 'fleet-data', href: '/fleet-data', label: 'ข้อมูลรถ',
+    icon: 'M5.5 8a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 4.5a3.5 3.5 0 0 1 0 7M21 20c0-2.6-1.6-4.8-4-5.6' },
+  { key: 'revenue', href: '/revenue', label: 'รูปแบบรายได้', rail: ['รูปแบบ', 'รายได้'], icon: 'M20 12l-8 8-9-9V3h8zM6 7.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0' },
+  { key: 'settings', href: '/settings', label: 'ตั้งค่า', roles: ['admin'],
+    icon: 'M4 6h10M4 12h4M12 12h8M4 18h12M14 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0M8 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0M16 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0' },
 ];
+const icon = (d) => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"></path></svg>`;
+// ค้นหาทั้งระบบ (แถบบน) → แท็บ 5 ค้นหาของหน้า Sale · Fleet ไม่มีงานค้นใบแจ้งหนี้ จึงไม่แสดง
+const SEARCH_ROLES = ['admin', 'sale_kola', 'sale', 'account', 'manager'];
 
 export function homeFor(role) {
   if (role === 'planner' || role === 'readiness') return '/plan';
@@ -51,19 +57,32 @@ export async function initPage({ page, roles = ALL_ROLES }) {
     location.replace(page === 'index' ? homeFor(user.role) : '/');
     return new Promise(() => {});
   }
-  const nav = NAV.filter((n) => !n.roles || n.roles.includes(user.role))
-    .map((n) => `<a href="${n.href}"${n.key === page ? ' aria-current="page"' : ''}>${esc(n.label)}</a>`).join('');
+  const items = NAV.filter((n) => !n.roles || n.roles.includes(user.role));
+  // ชื่อเมนูภาษาไทยไม่มีช่องว่าง: กำหนดจุดตัดบรรทัดเอง (rail) ไม่ให้ตัดกลางคำในแถบแคบ
+  const label = (n) => (n.rail ? n.rail.map((w) => `<span class="nw">${esc(w)}</span>`).join('<wbr>') : esc(n.label));
+  const nav = items.map((n) => `<a href="${n.href}"${n.key === page ? ' aria-current="page"' : ''}>${icon(n.icon)}<span>${label(n)}</span></a>`).join('');
+  const here = items.find((n) => n.key === page);
+  const rail = el(`
+    <aside class="app-rail">
+      <a class="logo" href="/" aria-label="TTN Fleet หน้าแรก">T</a>
+      <nav class="app-nav" aria-label="เมนูหลัก">${nav}</nav>
+    </aside>`);
   const header = el(`
     <header class="app-header"><div class="in">
-      <a class="brand" href="/"><span class="logo">T</span><span>TTN Fleet</span></a>
-      <nav class="app-nav" aria-label="เมนูหลัก">${nav}</nav>
+      <span class="crumb"><span>TTN Fleet /</span><b>${esc(here?.label || 'TTN Fleet')}</b></span>
+      ${SEARCH_ROLES.includes(user.role) ? `<form class="gsearch" role="search" id="gsearch">${icon('M4 11a7 7 0 1 0 14 0a7 7 0 1 0-14 0M20 20l-3.5-3.5')}
+        <input type="search" name="q" aria-label="ค้นทั้งระบบ: BL, เลขตู้, Job No. หรือเลขใบแจ้งหนี้" placeholder="ค้น BL, เลขตู้, Job No., เลขใบแจ้งหนี้" autocomplete="off">
+        <kbd aria-hidden="true">/</kbd></form>` : ''}
+      <span class="sp"></span>
       <div class="who">
         <div class="av" aria-hidden="true">${esc((user.display_name || user.username).slice(0, 1))}</div>
         <div class="nm"><b>${esc(user.display_name || user.username)}</b><span>${esc(ROLE_LABEL[user.role])}</span></div>
         <button type="button" id="logout">ออกจากระบบ</button>
       </div>
     </div></header>`);
-  document.body.prepend(header);
+  document.body.classList.add('has-rail');
+  document.body.prepend(rail, header);
+  bindSearch(header.querySelector('#gsearch'));
   header.querySelector('#logout').addEventListener('click', async () => {
     await sb.auth.signOut();
     location.replace('/login');
@@ -73,6 +92,28 @@ export async function initPage({ page, roles = ALL_ROLES }) {
   // ผู้ใช้ถูกปิดหรือออกจากระบบในแท็บอื่น
   sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') location.replace('/login'); });
   return { user };
+}
+
+// ค้นหาทั้งระบบ: กด / ที่ไหนก็ได้ (นอกช่องพิมพ์) เพื่อเริ่มค้น · Enter → หน้า Sale แท็บค้นหา ของฝั่งที่ดูอยู่ (?desk=)
+function bindSearch(form) {
+  if (!form) return;
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const q = form.q.value.trim();
+    if (!q) return;
+    const url = new URL('/sale', location.origin);
+    url.searchParams.set('tab', 'find');
+    url.searchParams.set('q', q);
+    const desk = new URL(location.href).searchParams.get('desk');
+    if (desk) url.searchParams.set('desk', desk);
+    location.href = url.pathname + url.search;
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+    e.preventDefault();
+    form.q.focus();
+  });
 }
 
 // กระดิ่ง + pop-up + เสียงเตือน การเปลี่ยนแพลนจาก ERP KOLA (ส่งแพลนใหม่ · แก้ไข · เลื่อนวันลาก · ขอยกเลิก) ที่หัวทุกหน้า — ผู้ใช้กำหนด 9 ธ.ค. 69

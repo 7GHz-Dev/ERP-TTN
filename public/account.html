@@ -13,10 +13,17 @@
       <h1 class="desk-name">บัญชี · ใบแจ้งหนี้</h1>
       <p class="muted">ตรวจคำขอ → Export Excel ส่งสำนักงานบัญชี → ใส่เลขใบแจ้งหนี้ + PDF → ยืนยัน → รับเงิน · แยกคิวตามฝั่ง Sale</p>
     </div>
+    <div class="seg" id="desk-switch" role="group" aria-label="ฝั่ง Sale">
+      <button type="button" data-desk="kola">งาน KOLA</button>
+      <button type="button" data-desk="general">งานทั่วไป</button>
+    </div>
   </div>
-  <div class="tabs" role="tablist" aria-label="คิวบัญชี" id="queues">
-    <button type="button" role="tab" data-desk="kola">งาน KOLA</button>
-    <button type="button" role="tab" data-desk="general">งานทั่วไป</button>
+  <div class="tabs acc-tabs" role="tablist" aria-label="ขั้นตอนบัญชี">
+    <button type="button" role="tab" data-tab="check">1 · ตรวจคำขอ</button>
+    <button type="button" role="tab" data-tab="export">2 · Export Excel</button>
+    <button type="button" role="tab" data-tab="office">3 · ใส่เลข + PDF · ยืนยัน</button>
+    <button type="button" role="tab" data-tab="collect">4 · ส่งลูกค้า · รับเงิน</button>
+    <button type="button" role="tab" data-tab="all">5 · ทั้งหมด</button>
   </div>
   <div id="board"></div>
 </main>

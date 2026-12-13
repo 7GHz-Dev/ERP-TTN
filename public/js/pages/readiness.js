@@ -30,7 +30,7 @@ export async function mount(root, { user, date, embedded = false }) {
     <div class="row" style="gap: 8px; margin-bottom: 12px">
       <div class="field"><label for="rd-date">วันรับตู้</label><input class="in" type="date" id="rd-date"></div>
       <span class="grow"></span>
-      <div class="tabs" role="tablist" aria-label="มุมมอง" ${isSenior && isFleet ? '' : 'hidden'}>
+      <div class="tabs compact" role="tablist" aria-label="มุมมอง" ${isSenior && isFleet ? '' : 'hidden'}>
         <button type="button" role="tab" data-view="senior">มุมมองไลอ้อน</button>
         <button type="button" role="tab" data-view="fleet">มุมมองสตางค์</button>
       </div>

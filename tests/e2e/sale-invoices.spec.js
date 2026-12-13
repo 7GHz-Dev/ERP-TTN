@@ -27,11 +27,15 @@ test.beforeAll(async () => {
 test.afterAll(cleanup);
 
 const card = (page, reqNo) => page.locator('[data-req]', { hasText: reqNo });
+// หน้าบัญชีแยกแท็บตามขั้นตอน: 1 ตรวจคำขอ · 2 Export Excel · 3 ใส่เลข + PDF · ยืนยัน · 4 ส่งลูกค้า · รับเงิน · 5 ทั้งหมด
+const accTab = (page, name) => page.getByRole('tab', { name }).click();
 
 async function exportAndCheckExcel(page, reqNos) {
+  await accTab(page, /Export Excel/);
   for (const r of reqNos) await page.getByLabel(`เลือก ${r}`).check();
   await page.getByRole('button', { name: /Export Excel ส่งสำนักงานบัญชี/ }).click();
   await expect(page.locator('.toast.ok', { hasText: /SB\d{12}/ })).toBeVisible();
+  await accTab(page, /ใส่เลข \+ PDF/);
   const [b] = await sql(`select b.batch_no, b.excel_path from public.office_batches b join public.invoice_requests r on r.office_batch_id = b.id
                          where r.req_no = $1`, [reqNos[0]]);
   expect(b.excel_path).toBe(`${b.batch_no}.xlsx`);
@@ -61,8 +65,10 @@ test('accounting cycle, then merging two confirmed invoices into a third', async
   await page.goto('/account?desk=general');
   for (const r of reqs) {
     await card(page, r.req_no).getByRole('button', { name: 'ตรวจผ่าน' }).click();
-    await expect(card(page, r.req_no)).toContainText('บัญชีตรวจผ่าน');
+    await expect(card(page, r.req_no)).toHaveCount(0);   // ไปอยู่แท็บ 2
   }
+  await accTab(page, /Export Excel/);
+  for (const r of reqs) await expect(card(page, r.req_no)).toContainText('บัญชีตรวจผ่าน');
   await exportAndCheckExcel(page, reqs.map((r) => r.req_no));
 
   await setInvoice(page, reqs[0].req_no, NO(1));
@@ -71,8 +77,10 @@ test('accounting cycle, then merging two confirmed invoices into a third', async
   await expect(card(page, reqs[1].req_no)).toContainText('ได้เลข + PDF');
   for (const r of reqs) {
     await card(page, r.req_no).getByRole('button', { name: 'ยืนยัน', exact: true }).click();
-    await expect(card(page, r.req_no)).toContainText('ยืนยันแล้ว');
+    await expect(card(page, r.req_no)).toHaveCount(0);   // ไปอยู่แท็บ 4
   }
+  await accTab(page, /ส่งลูกค้า · รับเงิน/);
+  for (const r of reqs) await expect(card(page, r.req_no)).toContainText('ยืนยันแล้ว');
 
   // Sale ขอรวม 2 ใบเป็นใบใหม่ที่แท็บ 3
   await logout(page);
@@ -89,7 +97,7 @@ test('accounting cycle, then merging two confirmed invoices into a third', async
   await loginAs(page, 'account');
   await page.goto('/account?desk=general');
   await card(page, m.req_no).getByRole('button', { name: 'ตรวจผ่าน' }).click();
-  await expect(card(page, m.req_no)).toContainText('บัญชีตรวจผ่าน');
+  await expect(card(page, m.req_no)).toHaveCount(0);
   await exportAndCheckExcel(page, [m.req_no]);
   await setInvoice(page, m.req_no, NO(1));
   await expect(page.locator('.toast.err')).toContainText('เลขใบแจ้งหนี้นี้มีในระบบแล้ว');
@@ -97,7 +105,9 @@ test('accounting cycle, then merging two confirmed invoices into a third', async
   await expect(card(page, m.req_no)).toContainText('ได้เลข + PDF');
   page.once('dialog', (d) => d.accept()); // เตือนว่าใบเดิมจะถูกรวม
   await card(page, m.req_no).getByRole('button', { name: 'ยืนยัน', exact: true }).click();
+  await accTab(page, /ส่งลูกค้า · รับเงิน/);
   await expect(card(page, m.req_no)).toContainText('ยืนยันแล้ว');
+  await accTab(page, /ทั้งหมด/);
   for (const r of reqs) await expect(card(page, r.req_no)).toContainText(`ถูกรวมเข้า ${NO(3)}`);
 });
 
@@ -115,7 +125,7 @@ test('a batch whose Excel upload failed can build its Excel again from the batch
   const b = (await acc.rpc('office_batch_create', { p_request_ids: [r.id] })).data; // ไฟล์ไม่ได้อัปโหลด
 
   await loginAs(page, 'account');
-  await page.goto('/account?desk=general');
+  await page.goto('/account?desk=general&tab=office');
   await page.getByRole('button', { name: `สร้างไฟล์ Excel ${b.batch_no}` }).click();
   await expect(page.getByRole('link', { name: `⬇ ${b.batch_no}.xlsx` })).toBeVisible();
   const [row] = await sql(`select excel_path from public.office_batches where id = $1`, [b.id]);

@@ -12,7 +12,7 @@
 .parts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
 .parts > div { background: #F8FAFC; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; display: flex; flex-direction: column; }
 .parts span:first-child { font-size: 11px; color: var(--muted); }
-.parts [data-part] { font-weight: 600; font-variant-numeric: tabular-nums; }
+.parts [data-part] { font-family: var(--mono); font-weight: 600; font-variant-numeric: tabular-nums; }
 .parts > div:last-child { background: #ECFDF5; border-color: #A7F3D0; }
 .job-pick { display: flex; flex-direction: column; gap: 6px; max-height: 320px; overflow: auto; }
 .job-pick button { text-align: left; border: 1px solid var(--line); border-radius: 10px; background: #fff; padding: 8px 10px; font: inherit; cursor: pointer; display: flex; gap: 8px; justify-content: space-between; }
