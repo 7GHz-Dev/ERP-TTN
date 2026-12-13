@@ -131,6 +131,19 @@ test('after the plan is saved, the BL copies as one SHIPME message and each cont
   await expect(row(0).getByRole('button', { name: /^คัดลอกข้อความให้ พขร\./ })).toHaveCount(0);
 });
 
+test('each container shows the Shipper that KOLA sent, in its own column after Job No.', async ({ page }) => {
+  await sql(`update public.jobs set source_data = jsonb_build_object('shipper', $2::text) where id = $1`, [jobs[0].id, ` TEST SHIPPER ${tag} `]);
+  await loginAs(page, 'planner');
+  await page.goto(`/plan?date=${DAY}`);
+  const heads = page.locator('thead th');
+  await expect(heads.nth(1)).toHaveText('Shipper');
+  const cell = (i) => page.locator(`tr[data-job="${jobs[i].id}"] > td`).nth(1);
+  await expect(cell(0)).toHaveText(`TEST SHIPPER ${tag}`);
+  await expect(cell(1)).toHaveText(''); // งานที่เปิดเองที่ TTN ไม่มี Shipper
+  // แถว BL ยาวถึงช่องคนขับพอดี
+  await expect(page.locator(`[data-bl="TESTBL${tag}"] > td`).first()).toHaveAttribute('colspan', String(await heads.count() - 1));
+});
+
 test('เช็คพขร. opens as a window over the plan: same page, no new tab', async ({ page, context }) => {
   await loginAs(page, 'planner');
   await page.goto(`/plan?date=${DAY}`);

@@ -8,6 +8,7 @@ import { esc, el, toast, toastError, confirmDialog } from '../ui.js';
 import { todayBkk, addDays, fmtDate } from '../lib/dates.js';
 import { freeCompanyDrivers } from '../lib/freeTrucks.js';
 import { platesOf, shipmeText, driverText } from '../lib/planText.js';
+import { shipperOf } from '../lib/jobs.js'; // Shipper ที่ ERP KOLA ส่งมา · งานที่เปิดเองที่ TTN ไม่มี
 
 const { user } = await initPage({ page: 'plan' });
 const root = document.getElementById('root');
@@ -58,8 +59,8 @@ async function mountPlan() {
     </div>
     <div id="notice"></div>
     <div id="cancel-notice"></div>
-    <section class="card"><div class="tbl-wrap"><table class="tbl" style="min-width: 1400px">
-      <thead><tr><th>Job No. / Container No.</th><th>Service Type</th><th>ETA</th><th>วันที่รับตู้</th><th class="num">น้ำหนักตามเอกสาร</th>
+    <section class="card"><div class="tbl-wrap"><table class="tbl" style="min-width: 1520px">
+      <thead><tr><th>Job No. / Container No.</th><th>Shipper</th><th>Service Type</th><th>ETA</th><th>วันที่รับตู้</th><th class="num">น้ำหนักตามเอกสาร</th>
         <th class="num">น้ำหนักจริง</th><th>สายเรือ</th><th>ต้นทาง</th><th>เลขท่าเรือ</th><th>ปลายทาง</th><th>ชิปปิ้ง</th><th class="drv">คนขับ</th></tr></thead>
       <tbody id="rows"></tbody></table></div></section>
     <div class="foot">
@@ -156,7 +157,7 @@ async function mountPlan() {
     $('#rows').innerHTML = groups.length ? groups.map((g) => {
       const f = g.list[0];
       const canCopy = g.list.every(saved) && g.list.some((x) => x.driver_id);
-      return `<tr class="grp" data-bl="${esc(g.k)}"><td colspan="11">${esc(g.k)} · ${esc(f.customer || '')} · PIC ${esc(f.pic || '–')} · ${g.list.length} ตู้</td>
+      return `<tr class="grp" data-bl="${esc(g.k)}"><td colspan="12">${esc(g.k)} · ${esc(f.customer || '')} · PIC ${esc(f.pic || '–')} · ${g.list.length} ตู้</td>
           <td class="drv"><button class="btn sm" type="button" data-copy-bl="${esc(g.k)}"${canCopy ? '' : ' disabled title="จับคู่คนขับและบันทึกแพลนก่อน แล้วจึงคัดลอก"'}>คัดลอกส่ง SHIPME</button></td></tr>` +
         g.list.map((x) => {
           const dId = assign.get(x.id);
@@ -168,6 +169,7 @@ async function mountPlan() {
             <td><div class="jobno">${esc(x.job_no)}</div><div class="box">${esc(x.container_no || '')}</div>
               ${ask ? `<div class="row" style="gap: 6px; margin-top: 4px"><span class="badge err">KOLA ขอยกเลิกแพลน</span>
                 ${canEdit ? `<button class="btn sm danger" type="button" data-plan-cancel="${x.id}">ยกเลิกแพลน</button>` : ''}</div>` : ''}</td>
+            <td>${esc(shipperOf(x))}</td>
             <td><select class="in" data-svc aria-label="Service Type ${esc(x.job_no)}"${dis}>${opts.map((o) => `<option${o === st ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select></td>
             <td>${fmtDate(x.eta)}</td><td>${fmtDate(x.effective_date)}</td>
             <td class="num">${fmtNum(x.cargo_weight_kg)}</td><td class="num">–</td>
@@ -179,7 +181,7 @@ async function mountPlan() {
             </div>${d ? `<div class="picked">${kindBadge(d)}<span class="grow">${esc(platesOf(d))}${d.phone ? ` · <span class="nw">${esc(d.phone.trim())}</span>` : ''}</span>
               <button class="btn sm" type="button" data-copy-job="${x.id}" aria-label="คัดลอกข้อความให้ พขร. ${esc(x.job_no)}"${saved(x) ? '' : ' disabled title="บันทึกแพลนก่อน แล้วจึงคัดลอก"'}>คัดลอกให้ พขร.</button></div>` : ''}</td></tr>`;
         }).join('');
-    }).join('') : `<tr><td colspan="12" class="muted">ไม่มีงานลากตู้ที่ Sale ตรวจแล้วสำหรับวันรับตู้ ${fmtDate(day)}</td></tr>`;
+    }).join('') : `<tr><td colspan="13" class="muted">ไม่มีงานลากตู้ที่ Sale ตรวจแล้วสำหรับวันรับตู้ ${fmtDate(day)}</td></tr>`;
 
     const st = planDay?.status;
     const pill = $('#plan-status');
