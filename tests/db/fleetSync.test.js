@@ -123,9 +123,12 @@ describe('partner payee data (bank accounts)', () => {
     const [after] = await sql('select account_no from public.partner_payees where driver_id = $1', [d.id]);
     expect(after.account_no).toBe('000-0-00000-0');
 
-    for (const role of ['sale', 'sale_kola', 'manager', 'readiness']) {
+    for (const role of ['sale', 'sale_kola', 'readiness']) {
       const c = await asRole(role);
       expect((await c.from('partner_payees').select('driver_id')).data, role).toEqual([]);
     }
+    // Fleet Manager ทำได้ทุกอย่างของ Senior Fleet — เห็นข้อมูลผู้รับเงินรถร่วมด้วย
+    const fm = await asRole('manager');
+    expect((await fm.from('partner_payees').select('account_no').eq('driver_id', d.id)).data).toEqual([{ account_no: '000-0-00000-0' }]);
   });
 });
