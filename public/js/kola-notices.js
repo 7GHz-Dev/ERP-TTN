@@ -149,13 +149,23 @@
     return { list: out, cache: next };
   }
   function blKey(bl) { return String(bl).toUpperCase().replace(/[^A-Z0-9]/g, ''); }
-  /** ชนิดการเปลี่ยนที่มี เรียงตามความสำคัญ + จำนวน BL (BL เดียวกันหลายวันลาก = 1) */
+  /** ชนิดการเปลี่ยนที่มี เรียงตามความสำคัญ + จำนวน BL (BL เดียวกันหลายวันลาก = 1) + จำนวนตู้ (รวมทุกวันลาก) */
   function kindsOf(items) {
-    var by = {};
-    (items || []).forEach(function (i) { (by[i.action] = by[i.action] || {})[blKey(i.bl)] = true; });
-    return ACTIONS.filter(function (a) { return by[a]; }).map(function (a) { return { action: a, bls: Object.keys(by[a]).length }; });
+    var by = {}, box = {};
+    (items || []).forEach(function (i) {
+      (by[i.action] = by[i.action] || {})[blKey(i.bl)] = true;
+      box[i.action] = (box[i.action] || 0) + (Number(i.boxes) || 0);
+    });
+    return ACTIONS.filter(function (a) { return by[a]; }).map(function (a) { return { action: a, bls: Object.keys(by[a]).length, boxes: box[a] }; });
   }
-  function kindsText(items) { return kindsOf(items).map(function (k) { return KIND[k.action].label + ' ' + k.bls + ' BL'; }).join(' · '); }
+  function kindsText(items) {
+    return kindsOf(items).map(function (k) { return KIND[k.action].label + ' ' + k.bls + ' BL' + (k.boxes ? ' (' + k.boxes + ' ตู้)' : ''); }).join(' · ');
+  }
+  /** สรุปบนหัว pop-up: ทุกชนิด + จำนวนตู้รวม (ผู้ใช้ขอ 13 ธ.ค. 69) */
+  function sumText(items) {
+    var total = kindsOf(items).reduce(function (t, k) { return t + k.boxes; }, 0);
+    return kindsText(items) + (total ? ' · รวม ' + total + ' ตู้' : '');
+  }
   function headline(n) { return 'ERP KOLA ' + (kindsText(n.items) || 'เปลี่ยนแพลน'); }
   function topKind(n) { var k = kindsOf(n.items); return k.length ? k[0].action : ''; }
   function allItems(list) { return list.reduce(function (all, n) { return all.concat(n.items || []); }, []); }
@@ -497,7 +507,7 @@
       var wait = shown.some(function (n) { return n.pending; });
       var items = allItems(shown);
       var info = !items.some(function (i) { return i.action === 'remove'; }) ? ' kn-info' : '';   // มีขอยกเลิก = แดง · นอกนั้น = น้ำเงิน
-      var sum = kindsText(items);
+      var sum = sumText(items);
       modal.el.firstChild.innerHTML = '<div class="kn-mh' + info + '"><span class="kn-mi" aria-hidden="true">' + (info ? '🔔' : '⚠️') + '</span>'
         + '<div><h2 id="kn-mt">' + esc(modalTitle(shown)) + '</h2>'
         + '<small>' + (shown.length > 1 ? shown.length + ' รอบ' + (sum ? ' · ' : '') : '') + esc(sum) + '</small></div>'
@@ -648,7 +658,7 @@
     _core: {
       readState: readState, unreadOf: unreadOf, popupOf: popupOf, markSeen: markSeen, ringOf: ringOf, badgeText: badgeText,
       titleWith: titleWith, relTime: relTime, whenText: whenText, dm: dm, clean: clean, readBodies: readBodies, fillBodies: fillBodies,
-      kindsText: kindsText, headline: headline, topKind: topKind, modalTitle: modalTitle, changeText: changeText, blList: blList, srcShort: srcShort
+      kindsText: kindsText, sumText: sumText, headline: headline, topKind: topKind, modalTitle: modalTitle, changeText: changeText, blList: blList, srcShort: srcShort
     }
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

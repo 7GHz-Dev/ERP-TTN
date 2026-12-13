@@ -86,8 +86,8 @@ describe('shared bell file (same file as ERP-SHIPME public/kola-notices.js)', ()
     ], new Map([['W', [add()]], ['S', [rm()]], ['D', [{ ...add(), action: 'move', fromDate: '2026-12-09' }]], ['OLD', [rm()]]])));
     expect(core.popupOf(list, st).map((n) => n.id)).toEqual(['W', 'D']);   // D: Sale รับทราบแล้ว แต่คนนี้ยังไม่เห็น
     expect(core.badgeText(core.unreadOf(list, st).length)).toBe('2');
-    expect(core.headline(list[0])).toBe('ERP KOLA ส่งแพลนใหม่ 1 BL');
-    expect(core.headline(list[2])).toBe('ERP KOLA เลื่อนวันลาก 1 BL');
+    expect(core.headline(list[0])).toBe('ERP KOLA ส่งแพลนใหม่ 1 BL (2 ตู้)');
+    expect(core.headline(list[2])).toBe('ERP KOLA เลื่อนวันลาก 1 BL (2 ตู้)');
     expect(core.changeText(core.clean(noticesFromRounds([head()], new Map([['TRB-NEW', [add({ fields: { weightKg: ['1000', '1200'], sheetCustomer: ['', 'PIC B'] } })]]])))[0].items[0]))
       .toBe('น้ำหนัก 1,000 → 1,200 · PIC – → PIC B');
     expect(core.relTime('2026-12-09T06:55:00.000Z', Date.parse('2026-12-09T07:00:00.000Z'))).toBe('5 นาทีที่แล้ว');
@@ -107,5 +107,23 @@ describe('รับทราบจาก pop-up', () => {
     expect(ackText(undefined)).toBe('ไม่มีรอบที่รอรับทราบแล้ว (อาจมีคนรับทราบไปก่อน)');
     expect(ackText([{ id: 'a', summary: 'งานใหม่ 2' }, { id: 'b', summary: 'งานใหม่ 2' }, { id: 'c', summary: 'ยกเลิก 1' }]))
       .toBe('รับทราบแล้ว 3 รอบ — ปรับงานใน TTN ตาม ERP KOLA แล้ว\nงานใหม่ 2 · ยกเลิก 1');
+  });
+});
+
+// สรุปจำนวนตู้ใน pop-up / กระดิ่ง (ผู้ใช้ขอ 13 ธ.ค. 69)
+describe('จำนวนตู้ในแจ้งเตือน', () => {
+  const items = () => core.clean(noticesFromRounds([head()], new Map([['TRB-NEW', [
+    add({ bl: 'A1', boxes: 3 }), add({ bl: 'A2', boxes: 5 }), add({ bl: 'A2', boxes: 1, transportDate: '2026-12-11' }), rm({ bl: 'R1', boxes: 2 }),
+  ]]])))[0].items;
+  it('each kind says how many BL and how many containers (most important first)', () => {
+    expect(core.kindsText(items())).toBe('ขอยกเลิก 1 BL (2 ตู้) · ส่งแพลนใหม่ 2 BL (9 ตู้)');
+  });
+  it('the pop-up summary adds the total containers', () => {
+    expect(core.sumText(items())).toBe('ขอยกเลิก 1 BL (2 ตู้) · ส่งแพลนใหม่ 2 BL (9 ตู้) · รวม 11 ตู้');
+  });
+  it('a BL without a container count shows only the BL count', () => {
+    const none = core.clean(noticesFromRounds([head()], new Map([['TRB-NEW', [rm({ boxes: 0 })]]])))[0].items;
+    expect(core.kindsText(none)).toBe('ขอยกเลิก 1 BL');
+    expect(core.sumText(none)).toBe('ขอยกเลิก 1 BL');
   });
 });
