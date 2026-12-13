@@ -1,7 +1,7 @@
 // ข้อมูลรถ (แบบ B-10): แท็บหัวข้อแนวนอน พขร. รถบริษัท · รถร่วม · วันไม่ว่าง
 // Data - รถบริษัท = พขร. (หัวลาก + หาง ผูก/สลับในฟอร์ม พขร.) · Data - รถร่วม · วันไม่ว่าง = ตารางวัน (พขร. × 14 วัน) แสดงลา / ซ่อมรถ / อื่นๆ
 // และวันที่มีงานในแพลน (วันรับตู้ + วันถัดไป ตาม lib/freeTrucks.js) + ฟอร์มเพิ่มด้านขวา + รายการด้านล่าง (ลบได้)
-import { initPage } from '../shell.js';
+import { initPage, hasRole } from '../shell.js';
 import { sb, rpc } from '../sb.js';
 import { esc, toast, toastError, confirmDialog } from '../ui.js';
 import { fmtDate, todayBkk, addDays } from '../lib/dates.js';
@@ -10,10 +10,10 @@ import { readFleetBook, exportUrl } from '../lib/fleetSheet.js';
 const XLSX_URL = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs';
 
 const { user } = await initPage({ page: 'fleet-data' });
-const canEdit = ['admin', 'planner'].includes(user.role);
-const canUnavail = ['admin', 'planner', 'readiness'].includes(user.role);
+const canEdit = hasRole(user.role, 'admin', 'planner');
+const canUnavail = hasRole(user.role, 'admin', 'planner', 'readiness');
 // ข้อมูลผู้รับเงิน / บัญชีธนาคารของรถร่วม: เห็นเฉพาะ admin planner account (ฐานข้อมูลบังคับสิทธิ์ซ้ำ)
-const canSeePay = ['admin', 'planner', 'account'].includes(user.role);
+const canSeePay = hasRole(user.role, 'admin', 'planner', 'account');
 
 const TOPICS = [
   { key: 'drivers', label: 'พขร. รถบริษัท', title: 'พขร. รถบริษัท', add: 'เพิ่ม พขร.',

@@ -6,13 +6,14 @@ import { esc, toast, toastError } from '../ui.js';
 import { addDays, fmtDate, todayBkk } from '../lib/dates.js';
 import { busyReason } from '../lib/freeTrucks.js';
 import { platesOf } from '../lib/planText.js';
+import { hasRole } from '../lib/roles.js';
 
 const RESULT = { ready: ['พร้อม', 'ok'], not_ready: ['ไม่พร้อม', 'err'] };
 
 // embedded = อยู่ในหน้าต่างของหน้าแพลน: ไม่มีปุ่มกลับ ไม่เปลี่ยนที่อยู่ของหน้า · คืน { destroy, dirty } ให้ผู้เปิดใช้ตอนปิด
 export async function mount(root, { user, date, embedded = false }) {
-  const isSenior = ['planner', 'admin'].includes(user.role);
-  const isFleet = ['readiness', 'admin'].includes(user.role);
+  const isSenior = hasRole(user.role, 'planner', 'admin');
+  const isFleet = hasRole(user.role, 'readiness', 'admin'); // Fleet Manager = ทั้งสองฝั่ง
   let view = isSenior ? 'senior' : 'fleet';
   let day = date;
   let drivers = [];

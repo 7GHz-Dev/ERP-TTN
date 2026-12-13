@@ -19,16 +19,16 @@ const TOPICS = [
 ];
 const topicOf = (k) => TOPICS.find((t) => t.key === k);
 // สิทธิ์แก้ไขของแต่ละบทบาทต่อหน้า — ต้องตรงกับที่แต่ละหน้าตรวจ: Sale = lib/desk.js canEditDesk · บัญชี = sale-invoices.js (acc)
-// แพลน = plan.js / readiness.js · ข้อมูลรถ = fleet-data.js (canEdit · canUnavail) · รายได้ = revenue.js · ตั้งค่า = admin เท่านั้น
+// แพลน = plan.js / readiness.js (กฎบทบาท = lib/roles.js hasRole) · ข้อมูลรถ = fleet-data.js (canEdit · canUnavail) · รายได้ = revenue.js · ตั้งค่า = admin เท่านั้น
 const PAGES = ['Sale', 'บัญชี', 'แพลน', 'รถ', 'รายได้', 'ตั้งค่า'];
 const PERMS = {
   admin: ['แก้', 'แก้', 'แก้', 'แก้', 'แก้', 'แก้'],
   sale_kola: ['แก้¹', 'ดู', 'ดู', 'ดู', 'แก้', '—'],
   sale: ['แก้¹', 'ดู', 'ดู', 'ดู', 'แก้', '—'],
   account: ['ดู', 'แก้', 'ดู', 'ดู²', 'แก้', '—'],
-  manager: ['ดู', 'ดู', 'ดู', 'ดู', 'ดู', '—'],
+  manager: ['ดู', 'ดู', 'แก้⁴', 'แก้', 'ดู', '—'],
   planner: ['ดู', 'ดู', 'แก้', 'แก้', 'ดู', '—'],
-  readiness: ['ดู', 'ดู', 'เช็ค³', 'แก้³', 'ดู', '—'],
+  readiness: ['ดู', 'ดู', 'น้ำหนัก³', 'แก้³', 'ดู', '—'],
 };
 const permBox = (role) => `
   <h2 id="perm-h">บทบาทแก้อะไรได้บ้าง</h2>
@@ -40,7 +40,8 @@ const permBox = (role) => `
   </table>
   <p>¹ Sale KOLA แก้ได้เฉพาะฝั่ง KOLA · Sale งานทั่วไปแก้ได้เฉพาะฝั่งงานทั่วไป</p>
   <p>² บัญชีเห็นข้อมูลผู้รับเงินและบัญชีธนาคารของรถร่วม (แก้ไม่ได้)</p>
-  <p>³ Fleet office ตอบผลเช็คความพร้อม พขร. และแก้ได้เฉพาะวันไม่ว่าง</p>`;
+  <p>³ Fleet Officer กรอกน้ำหนักจริง ตอบผลเช็คความพร้อม พขร. และแก้ได้เฉพาะวันไม่ว่าง</p>
+  <p>⁴ Fleet Manager ทำได้ทุกอย่างของ Senior Fleet และ Fleet Officer</p>`;
 const roleOpts = (sel) => Object.entries(ROLE_LABEL).map(([v, l]) => `<option value="${v}"${v === sel ? ' selected' : ''}>${esc(l)}</option>`).join('');
 
 const side = document.getElementById('side');

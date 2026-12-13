@@ -3,12 +3,10 @@ import { sb, rpc } from './sb.js';
 import { KOLA_POKE_URL } from './config.js';
 import { esc, el } from './ui.js';
 import { ACK_ROLES, NOTICE_DAYS, NOTICE_MAX, NOTICE_ROLES, ackText, noticesFromRounds, noticeTarget } from './lib/kola-notices.js';
+import { ROLE_LABEL, ALL_ROLES, homeFor } from './lib/roles.js';
 
-export const ROLE_LABEL = {
-  admin: 'ผู้ดูแลระบบ', sale_kola: 'Sale KOLA', sale: 'Sale งานทั่วไป', account: 'บัญชี', manager: 'Manager',
-  planner: 'Senior Fleet', readiness: 'Fleet office',
-};
-export const ALL_ROLES = Object.keys(ROLE_LABEL);
+// ชื่อบทบาท · หน้าแรก · กฎสิทธิ์ อยู่ที่ lib/roles.js (ส่งต่อให้หน้าที่ import จาก shell.js เดิม)
+export { ROLE_LABEL, ALL_ROLES, homeFor, hasRole } from './lib/roles.js';
 
 // เรียงตามลำดับงาน: Sale → บัญชี → Fleet → ข้อมูลตั้งต้น · ไอคอนเส้น 24×24 ของแถบเมนูซ้าย (แบบ B)
 const NAV = [
@@ -25,11 +23,6 @@ const NAV = [
 const icon = (d) => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"></path></svg>`;
 // ค้นหาทั้งระบบ (แถบบน) → แท็บ 5 ค้นหาของหน้า Sale · Fleet ไม่มีงานค้นใบแจ้งหนี้ จึงไม่แสดง
 const SEARCH_ROLES = ['admin', 'sale_kola', 'sale', 'account', 'manager'];
-
-export function homeFor(role) {
-  if (role === 'planner' || role === 'readiness') return '/plan';
-  return role === 'account' ? '/account' : '/sale';
-}
 
 export function applyRoleGates(root, role) {
   for (const n of root.querySelectorAll('[data-roles]')) {
