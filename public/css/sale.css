@@ -11,22 +11,69 @@ table.plan-tbl .jobno { font-family: var(--mono); font-weight: 500; font-size: 1
 table.plan-tbl .cno { font-family: var(--mono); font-size: 14px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; letter-spacing: .01em; }
 table.plan-tbl .tags { margin-top: 4px; display: flex; gap: 4px; flex-wrap: wrap; }
 
-/* ตารางงานแท็บ 1: ชุดงาน (BL) หุบ/ขยายได้
-   ตอนเลื่อนลง: แถบปุ่มของการ์ด (เลือกทั้งหมด · ส่งไปหน้า Draft) ตรึงใต้แถบบนของหน้า (57px) · หัวคอลัมน์ตรึงต่อใต้แถบปุ่ม (--bar-h จาก sale-jobs.js) */
-.jobs-card > .hd { position: sticky; top: 57px; z-index: 6; background: #fff; border-radius: var(--radius) var(--radius) 0 0; }
-.jobs-card .pick-all, .jobs-card .show-all { gap: 6px; font-size: 13px; cursor: pointer; flex-wrap: nowrap; }
-.jobs-card .pick-all { margin-left: 8px; }
-.jobs-card .show-all { font-size: 12px; }
-table.jobs-tbl thead th { position: sticky; top: 0; z-index: 5; background: var(--head-bg); border-bottom: 0; box-shadow: inset 0 -1px 0 var(--line); }
-/* จอแคบ: ตารางเลื่อนแนวนอนได้ จึงเลื่อนในกรอบของตัวเอง (หัวคอลัมน์ตรึงที่ขอบบนของกรอบ) */
-/* เผื่อระยะขอบล่างของหน้า (24px) — ไม่งั้นเลื่อนหน้าจนสุดแล้วหัวคอลัมน์จะมุดใต้แถบปุ่มที่ตรึงอยู่ */
-.jobs-wrap { max-height: calc(100vh - 57px - var(--bar-h, 56px) - 40px); overflow: auto; }
-@media (min-width: 1100px) {   /* จอกว้างพอ: ตารางไม่ต้องเลื่อนแนวนอน เลื่อนทั้งหน้า หัวคอลัมน์ตรึงใต้แถบปุ่ม */
-  .jobs-wrap { max-height: none; overflow: visible; }
-  table.jobs-tbl thead th { top: calc(57px + var(--bar-h, 56px)); }
+/* แท็บ 1 (แบบ B-02): ตัวเลขสรุปกดกรองได้ · รายการชุดงาน (BL) ซ้าย ตรึงไว้ตอนเลื่อน · รายละเอียดชุดที่เลือกขวา */
+/* แพลนจาก ERP KOLA รอรับทราบ: รายการยาวเลื่อนในกล่อง ไม่ดันรายการชุดงานลงไป */
+.rounds-bd { max-height: 260px; overflow-y: auto; }
+.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+.kpi { text-align: left; padding: 11px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; font: inherit; color: var(--text); cursor: pointer;
+  display: flex; flex-direction: column; gap: 2px; }
+.kpi:hover { border-color: var(--line-strong); }
+.kpi[aria-pressed="true"] { border: 2px solid var(--primary); padding: 10px 13px; }
+.kpi .lb { font-size: 12px; color: var(--text-2); display: flex; align-items: center; gap: 6px; }
+.kpi b { font-family: var(--mono); font-size: 22px; font-weight: 700; line-height: 1.2; }
+.kpi b span { font-family: 'IBM Plex Sans Thai', sans-serif; font-size: 13px; font-weight: 500; color: var(--text-2); }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.dot.warn { background: var(--orange); } .dot.ok { background: var(--ok); }
+.jobs-split { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 14px; align-items: start; }
+.bl-list { position: sticky; top: calc(var(--top-h) + 14px); display: flex; flex-direction: column; max-height: calc(100vh - var(--top-h) - 28px); }
+.bl-tools { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--line-soft); }
+.bl-tools .in { width: 100%; }
+.bl-tools .pick-all { gap: 6px; font-size: 13px; cursor: pointer; }
+.bl-tools .pick-all input { width: 16px; height: 16px; }
+.bl-items { list-style: none; margin: 0; padding: 6px; overflow-y: auto; flex: 1; min-height: 120px; display: flex; flex-direction: column; gap: 2px; }
+.bl-items .empty { padding: 20px 10px; font-size: 13px; }
+.bl-item { display: flex; align-items: flex-start; gap: 8px; padding: 0 0 0 10px; border-radius: 10px; }
+.bl-item > input { margin-top: 14px; width: 16px; height: 16px; flex: none; cursor: pointer; }
+.bl-item > input:disabled { cursor: not-allowed; }
+.bl-item:hover { background: var(--head-bg); }
+.bl-item[aria-current="true"] { background: #EFF4FF; box-shadow: inset 0 0 0 2px var(--primary); }
+.bl-btn { all: unset; box-sizing: border-box; cursor: pointer; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; padding: 10px 12px 10px 2px; }
+.bl-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 8px; }
+.bl-btn .r1 { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.bl-btn .r1 b { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bl-btn .r1 span { font-size: 12px; white-space: nowrap; }
+.bl-btn .miss { color: var(--warn); font-weight: 600; }
+.bl-btn .r2 { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bl-btn .pr { display: flex; gap: 2px; }
+.bl-btn .pr i { flex: 1; height: 5px; border-radius: 3px; background: var(--ok); }
+.bl-btn .pr i.w { background: var(--orange); }
+.bl-foot { padding: 10px 12px; border-top: 1px solid var(--line-soft); }
+.bl-foot .btn { width: 100%; justify-content: center; }
+.bl-detail { padding: 18px 20px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.bl-detail > .empty { padding: 40px 16px; }
+.dt-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.dt-head small { font-size: 12px; }
+.dt-bl { font-size: 22px; font-weight: 700; }
+.dt-facts { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 12px; padding: 12px 14px; border-radius: 10px; background: var(--head-bg); }
+.dt-facts dt { font-size: 12px; color: var(--muted); }
+.dt-facts dd { margin: 0; font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+.route { display: flex; align-items: center; gap: 10px; }
+.route > div { display: flex; flex-direction: column; min-width: 0; }
+.route > div.end { text-align: right; }
+.route span { font-size: 11px; color: var(--muted); letter-spacing: .04em; }
+.route b { font-size: 14px; }
+.route > i { flex: 1; min-width: 24px; height: 2px; background: repeating-linear-gradient(90deg, var(--faint) 0 6px, transparent 6px 12px); }
+.dt-wrap { border: 1px solid var(--line); border-radius: 10px; }
+table.dt-tbl tbody tr:last-child td { border-bottom: 0; }
+table.dt-tbl tr.mx td { background: #FFFBF2; }
+.st-ok { font-size: 12px; font-weight: 600; color: var(--ok); white-space: nowrap; }
+.st-miss { font-size: 12px; font-weight: 600; color: var(--warn); white-space: nowrap; }
+@media (max-width: 1000px) {
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .jobs-split { grid-template-columns: 1fr; }
+  .bl-list { position: static; max-height: 420px; }
 }
 table.plan-tbl tr.grp { cursor: pointer; }
-table.jobs-tbl tr.grp td { padding: 10px 12px; }
 .grp-in { display: flex; align-items: center; gap: 10px; }
 .grp-in input[type="checkbox"] { width: 16px; height: 16px; flex: none; cursor: pointer; }
 .grp-in input[type="checkbox"]:disabled { cursor: not-allowed; }

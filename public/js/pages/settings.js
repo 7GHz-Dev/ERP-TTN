@@ -1,4 +1,5 @@
-// ตั้งค่า: เมนูหัวข้อทางซ้าย · ทุกหัวข้อใช้รูปแบบเดียวกัน (ค้นหา + เพิ่ม → ฟอร์มเดียว → ตาราง + แก้ไข/ลบ)
+// ตั้งค่า (แบบ B-12): แท็บหัวข้อแนวนอนพร้อมจำนวน · ทุกหัวข้อใช้รูปแบบเดียวกัน (ค้นหา + เพิ่ม → ฟอร์มเดียว → ตาราง + แก้ไข/ลบ)
+// หัวข้อผู้ใช้มีกล่อง "บทบาทแก้อะไรได้บ้าง" ด้านขวา (PERMS)
 // ผู้ใช้จัดการผ่าน /api/users · หัวข้ออื่นคือรายการตั้งต้น (lookups)
 import { initPage, ROLE_LABEL } from '../shell.js';
 import { sb, api } from '../sb.js';
@@ -7,19 +8,39 @@ import { esc, toast, toastError, confirmDialog } from '../ui.js';
 const { user: me } = await initPage({ page: 'settings', roles: ['admin'] });
 
 const TOPICS = [
-  { grp: 'บัญชี' },
   { key: 'users', label: 'ผู้ใช้', desc: 'ผู้ที่เข้าระบบได้และบทบาทของแต่ละคน', add: 'เพิ่มผู้ใช้' },
-  { grp: 'ข้อมูลงาน' },
   { key: 'customer', label: 'ลูกค้า', desc: 'รายชื่อลูกค้าที่ให้ Sale เลือก และใช้จับคู่ชื่อลูกค้าจาก KOLA' },
   { key: 'place', label: 'สถานที่', desc: 'ต้นทาง / ปลายทาง · รหัสใช้จับคู่ปลายทางจาก KOLA (เช่น MSFZ)', code: true },
   { key: 'service_type', label: 'Service Type', desc: 'ประเภทบริการของงาน' },
   { key: 'description', label: 'Description', desc: 'ประเภทสินค้า' },
   { key: 'shipping_line', label: 'สายเรือ', desc: 'ตัวเลือกช่วยกรอกสายเรือ' },
-  { grp: 'ราคา' },
   { key: 'revenue_type', label: 'หัวข้อรายได้', desc: 'หัวข้อรายการในร่างใบแจ้งหนี้และรูปแบบรายได้' },
   { key: 'unit', label: 'หน่วย (Unit)', desc: 'หน่วยของรายการราคาในร่างใบแจ้งหนี้ เช่น ตู้ · BL' },
 ];
 const topicOf = (k) => TOPICS.find((t) => t.key === k);
+// สิทธิ์แก้ไขของแต่ละบทบาทต่อหน้า — ต้องตรงกับที่แต่ละหน้าตรวจ: Sale = lib/desk.js canEditDesk · บัญชี = sale-invoices.js (acc)
+// แพลน = plan.js / readiness.js · ข้อมูลรถ = fleet-data.js (canEdit · canUnavail) · รายได้ = revenue.js · ตั้งค่า = admin เท่านั้น
+const PAGES = ['Sale', 'บัญชี', 'แพลน', 'รถ', 'รายได้', 'ตั้งค่า'];
+const PERMS = {
+  admin: ['แก้', 'แก้', 'แก้', 'แก้', 'แก้', 'แก้'],
+  sale_kola: ['แก้¹', 'ดู', 'ดู', 'ดู', 'แก้', '—'],
+  sale: ['แก้¹', 'ดู', 'ดู', 'ดู', 'แก้', '—'],
+  account: ['ดู', 'แก้', 'ดู', 'ดู²', 'แก้', '—'],
+  manager: ['ดู', 'ดู', 'ดู', 'ดู', 'ดู', '—'],
+  planner: ['ดู', 'ดู', 'แก้', 'แก้', 'ดู', '—'],
+  readiness: ['ดู', 'ดู', 'เช็ค³', 'แก้³', 'ดู', '—'],
+};
+const permBox = (role) => `
+  <h2 id="perm-h">บทบาทแก้อะไรได้บ้าง</h2>
+  <p>ทุกบทบาทเปิดดูได้ทุกหน้า ยกเว้นตั้งค่า · <span class="e">แก้</span> = แก้ได้ · ดู = ดูอย่างเดียว</p>
+  <table class="perm">
+    <thead><tr><th scope="col" style="text-align: left">บทบาท</th>${PAGES.map((p) => `<th scope="col">${p}</th>`).join('')}</tr></thead>
+    <tbody>${Object.entries(PERMS).map(([r, list]) => `<tr${r === role ? ' class="me"' : ''}><th scope="row">${esc(ROLE_LABEL[r])}</th>
+      ${list.map((v) => `<td${v.startsWith('แก้') ? ' class="e"' : ''}>${v}</td>`).join('')}</tr>`).join('')}</tbody>
+  </table>
+  <p>¹ Sale KOLA แก้ได้เฉพาะฝั่ง KOLA · Sale งานทั่วไปแก้ได้เฉพาะฝั่งงานทั่วไป</p>
+  <p>² บัญชีเห็นข้อมูลผู้รับเงินและบัญชีธนาคารของรถร่วม (แก้ไม่ได้)</p>
+  <p>³ Fleet office ตอบผลเช็คความพร้อม พขร. และแก้ได้เฉพาะวันไม่ว่าง</p>`;
 const roleOpts = (sel) => Object.entries(ROLE_LABEL).map(([v, l]) => `<option value="${v}"${v === sel ? ' selected' : ''}>${esc(l)}</option>`).join('');
 
 const side = document.getElementById('side');
@@ -30,8 +51,16 @@ let rows = [];
 let editing = null; // null = ปิดฟอร์ม · {} = เพิ่มใหม่ · row = แก้ไข
 let q = '';
 
-side.innerHTML = TOPICS.map((t) => (t.grp ? `<div class="grp" role="presentation">${esc(t.grp)}</div>`
-  : `<button type="button" role="tab" data-topic="${t.key}">${esc(t.label)}</button>`)).join('');
+const aside = document.getElementById('aside');
+let counts = {};
+
+// แท็บหัวข้อพร้อมจำนวนรายการ (ผู้ใช้ = จำนวนบัญชี · หัวข้ออื่น = จำนวนรายการตั้งต้น)
+async function loadCounts() {
+  const [p, l] = await Promise.all([sb.from('profiles').select('id'), sb.from('lookups').select('kind')]);
+  counts = { users: (p.data || []).length };
+  for (const r of l.data || []) counts[r.kind] = (counts[r.kind] || 0) + 1;
+  side.innerHTML = TOPICS.map((t) => `<button type="button" role="tab" data-topic="${t.key}" aria-selected="${t.key === topic}">${esc(t.label)}<span class="count">${counts[t.key] || 0}</span></button>`).join('');
+}
 
 async function open(k) {
   topic = k;
@@ -42,11 +71,13 @@ async function open(k) {
   history.replaceState(null, '', url);
   for (const b of side.querySelectorAll('[role="tab"]')) b.setAttribute('aria-selected', String(b.dataset.topic === k));
   const t = topicOf(k);
+  aside.hidden = k !== 'users';
+  aside.innerHTML = k === 'users' ? permBox(me.role) : '';
   panel.innerHTML = `
     <div class="hd">
       <div class="grow"><h2>${esc(t.label)}</h2><p class="muted">${esc(t.desc)}</p></div>
       <input class="in" type="search" id="q" aria-label="ค้นหาในหัวข้อนี้" placeholder="ค้นหา">
-      <button class="btn primary" type="button" id="add">+ ${esc(t.add || `เพิ่ม ${t.label}`)}</button>
+      <button class="btn orange" type="button" id="add">+ ${esc(t.add || `เพิ่ม ${t.label}`)}</button>
     </div>
     <form id="editor" class="bd" autocomplete="off" hidden></form>
     <div class="tbl-wrap"><table class="tbl"><thead id="head"></thead><tbody id="rows"></tbody></table></div>`;
@@ -59,6 +90,11 @@ async function load() {
     : await sb.from('lookups').select('*').eq('kind', topic).order('sort').order('label');
   if (r.error) return toastError(r.error);
   rows = r.data;
+  if (counts[topic] !== rows.length) {   // เพิ่ม / ลบแล้ว จำนวนบนแท็บเปลี่ยนตาม
+    counts[topic] = rows.length;
+    const c = side.querySelector(`[data-topic="${topic}"] .count`);
+    if (c) c.textContent = rows.length;
+  }
   render();
 }
 
@@ -71,7 +107,7 @@ function render() {
   if (topic === 'users') {
     head.innerHTML = '<tr><th>ชื่อผู้ใช้</th><th>ชื่อที่แสดง</th><th>บทบาท</th><th>สถานะ</th><th></th></tr>';
     body.innerHTML = show.map((u) => `<tr data-id="${u.id}" class="${u.active ? '' : 'off'}">
-      <td><b>${esc(u.username)}</b>${u.id === me.id ? ' <span class="badge info">คุณ</span>' : ''}</td>
+      <td><b class="mono">${esc(u.username)}</b>${u.id === me.id ? ' <span class="badge info">คุณ</span>' : ''}</td>
       <td>${esc(u.display_name)}</td><td>${esc(ROLE_LABEL[u.role] || u.role)}</td>
       <td>${u.active ? '<span class="badge ok">ใช้งาน</span>' : '<span class="badge">ปิดใช้งาน</span>'}</td>
       <td class="act"><button class="btn sm" type="button" data-act="edit">แก้ไข</button>
@@ -81,7 +117,7 @@ function render() {
   } else {
     head.innerHTML = `<tr>${t.code ? '<th>รหัส</th>' : ''}<th>ชื่อ</th><th>รายละเอียด</th><th>สถานะ</th><th></th></tr>`;
     body.innerHTML = show.map((l) => `<tr data-id="${l.id}" class="${l.active ? '' : 'off'}">
-      ${t.code ? `<td><b>${esc(l.code || '–')}</b></td>` : ''}<td>${esc(l.label)}</td><td class="muted">${esc(l.detail || '')}</td>
+      ${t.code ? `<td><b class="mono">${esc(l.code || '–')}</b></td>` : ''}<td>${esc(l.label)}</td><td class="muted">${esc(l.detail || '')}</td>
       <td>${l.active ? '<span class="badge ok">ใช้งาน</span>' : '<span class="badge">ไม่ใช้</span>'}</td>
       <td class="act"><button class="btn sm" type="button" data-act="edit">แก้ไข</button>
         <button class="btn sm danger" type="button" data-act="delete">ลบ</button></td></tr>`).join('');
@@ -187,4 +223,5 @@ panel.addEventListener('click', async (e) => {
   b.disabled = false;
 });
 
+await loadCounts();
 await open(topic);

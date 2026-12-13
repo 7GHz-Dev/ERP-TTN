@@ -187,17 +187,7 @@ table.tbl tr.off td { color: var(--faint); }
 .login-card .btn.primary:hover { background: var(--orange-dk); border-color: var(--orange-dk); }
 @media (max-width: 800px) { .login-wrap { grid-template-columns: 1fr; } .login-side { display: none; } }
 
-/* ---------- หน้าแบบหัวข้อ (ตั้งค่า): เมนูหัวข้อซ้าย + แผงเดียว (หัวข้อ ค้นหา เพิ่ม → ฟอร์ม → ตาราง) ---------- */
-.topics { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 16px; align-items: start; }
-.side { display: flex; flex-direction: column; gap: 2px; position: sticky; top: calc(var(--top-h) + 16px); background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 6px; }
-.side .grp { font-size: 11px; font-weight: 600; color: var(--faint); letter-spacing: .04em; padding: 10px 10px 4px; }
-.side .grp:first-child { padding-top: 4px; }
-.side [role="tab"] { text-align: left; height: 36px; padding: 0 10px; border: 0; border-radius: 8px; background: none; font: inherit; color: var(--text-2); cursor: pointer;
-  display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.side [role="tab"]:hover { background: var(--head-bg); color: var(--text); }
-.side [role="tab"][aria-selected="true"] { background: var(--navy); color: #fff; font-weight: 600; }
-.side [role="tab"] small { font-family: var(--mono); font-size: 12px; color: var(--faint); font-weight: 500; }
-.side [role="tab"][aria-selected="true"] small { color: var(--orange); }
+/* ---------- แผงหัวข้อ (ตั้งค่า · ข้อมูลรถ): หัวข้อ ค้นหา เพิ่ม → ฟอร์ม → ตาราง ---------- */
 #panel .hd p { margin: 2px 0 0; font-size: 13px; }
 #panel .hd .in { width: 220px; }
 #editor { border-bottom: 1px solid var(--line-soft); background: var(--head-bg); }
@@ -210,11 +200,6 @@ table.tbl tr.off td { color: var(--faint); }
 @media (max-width: 1100px) {
   .who .nm { display: none; }
   .crumb span { display: none; }
-}
-@media (max-width: 860px) {
-  .topics { grid-template-columns: 1fr; }
-  .side { position: static; flex-direction: row; flex-wrap: wrap; }
-  .side .grp { display: none; }
 }
 /* จอแคบ: แถบเมนูย้ายไปเป็นแถบล่าง */
 @media (max-width: 720px) {

@@ -46,7 +46,13 @@ test('sale opens a TR with two containers → two Draft jobs under one BL', asyn
   await fill(form, { bl: BL, containers: [[`TSTU${N}1`, '27,040'], [`TSTU${N}2`, '27040']] });
   await form.getByRole('button', { name: 'บันทึกงาน', exact: true }).click();
   await expect(form).toBeHidden();
-  const group = page.locator('tbody[data-bl]', { hasText: BL });
+  // แบบ B-02: รายการชุดงานซ้าย · ชุดที่เพิ่งบันทึกถูกเลือกและแสดงรายละเอียดด้านขวา
+  const item = page.locator(`.bl-item[data-bl="${BL}"]`);
+  await expect(item).toHaveAttribute('aria-current', 'true');
+  await expect(item).toContainText(`${BL}`);
+  await expect(item).toContainText(`${CUSTOMER}`);
+  await expect(item).toContainText('2 ตู้');
+  const group = page.locator(`#detail tbody[data-bl="${BL}"]`);
   await expect(group.locator('tr[data-job]')).toHaveCount(2);
   await expect(group.locator('tr[data-job]').first()).toContainText(new RegExp(`TR${yymm()}\\d{4}`));
   await expect(group.locator('tr[data-job] .badge')).toHaveCount(0);   // แท็บ 1 ไม่มีป้ายสถานะ
@@ -54,13 +60,17 @@ test('sale opens a TR with two containers → two Draft jobs under one BL', asyn
   const rows = await sql(`select status, cargo_weight_kg::float w, to_draft_at from public.jobs where bl_no = $1`, [BL]);
   expect(rows).toEqual([{ status: 'draft', w: 27040, to_draft_at: null }, { status: 'draft', w: 27040, to_draft_at: null }]);
 
-  // จัดแบบหน้า Transport plan: หัวชุดงานบรรทัดเดียว BL · ลูกค้า · PIC · จำนวนตู้ (สถานะอยู่ขวาสุด) · Service Type เป็นคอลัมน์
-  await expect(page.locator('#filters')).toHaveCount(0);
-  await expect(page.locator('table.jobs-tbl thead th', { hasText: /^PIC$/ })).toHaveCount(0);
-  const head = group.locator('tr.grp');
-  await expect(head.locator('.l1')).toHaveText(`${BL} · ${CUSTOMER} · PIC – · 2 ตู้`);
-  await expect(page.locator('table.jobs-tbl thead th').nth(1)).toHaveText('Service Type');
+  // รายละเอียดชุด: BL ลูกค้า ป้ายข้อมูลครบ · ข้อมูลร่วม (PIC ไม่ได้กรอก = –) · เส้นทาง · ตารางตู้ (Service Type เป็นคอลัมน์)
+  const detail = page.locator('#detail');
+  await expect(detail.locator('.dt-bl')).toHaveText(BL);
+  await expect(detail.locator('.dt-head')).toContainText(`BL · ${CUSTOMER}`);
+  await expect(detail.locator('.dt-head .badge')).toHaveText('ข้อมูลครบ 2 ตู้');
+  await expect(detail.locator('.dt-facts div', { hasText: 'PIC' }).locator('dd')).toHaveText('–');
+  await expect(detail.locator('.route')).toContainText('LCH');
+  await expect(detail.locator('.route')).toContainText('MSFZ');
+  await expect(page.locator('table.dt-tbl thead th').nth(1)).toHaveText('Service Type');
   await expect(group.locator('tr[data-job]').first().locator('td').nth(1)).toHaveText('Import Cons');
+  await expect(group.locator('tr[data-job]').first().locator('td').nth(6)).toHaveText('ครบ');
   // เลขตู้เด่นกว่า Job No.
   const sizes = await group.locator('tr[data-job]').first().evaluate((tr) => ['.jobno', '.cno'].map((c) => {
     const cs = getComputedStyle(tr.querySelector(c));
@@ -68,23 +78,23 @@ test('sale opens a TR with two containers → two Draft jobs under one BL', asyn
   }));
   expect(sizes[1][0]).toBeGreaterThan(sizes[0][0]);
   expect(sizes[1][1]).toBeGreaterThan(sizes[0][1]);
-  // ชิดซ้ายแบบ Transport plan (น้ำหนักชิดขวา) · ตอนเลื่อนลง แถบปุ่ม (เลือกทั้งหมด · ส่ง) และหัวคอลัมน์ตรึงตามมา
-  expect(await page.locator('.jobs-card > .hd').evaluate((el) => getComputedStyle(el).position)).toBe('sticky');
   const align = (loc) => loc.evaluate((c) => getComputedStyle(c).textAlign.replace('start', 'left'));
   const cells = group.locator('tr[data-job]').first().locator('td');
-  expect([await align(cells.nth(4)), await align(cells.nth(5))]).toEqual(['left', 'right']);
-  expect(await page.locator('table.jobs-tbl thead th').nth(4).evaluate((th) => [getComputedStyle(th).textAlign.replace('start', 'left'), getComputedStyle(th).position])).toEqual(['left', 'sticky']);
+  expect([await align(cells.nth(3)), await align(cells.nth(4))]).toEqual(['left', 'right']);
+  // รายการชุดงานตรึงไว้ตอนเลื่อนหน้า
+  expect(await page.locator('.bl-list').evaluate((el) => getComputedStyle(el).position)).toBe('sticky');
 
-  // หุบ / ขยายชุดงาน
-  await head.getByRole('button', { name: `หุบ BL ${BL}` }).click();
-  await expect(group.locator('tr[data-job]').first()).toBeHidden();
-  await page.getByRole('button', { name: 'ขยายทั้งหมด' }).click();
-  await expect(group.locator('tr[data-job]').first()).toBeVisible();
-  await page.getByRole('button', { name: 'หุบทั้งหมด' }).click();
-  await expect(group.locator('tr[data-job]').first()).toBeHidden();
-  await head.locator('.l1').click();
-  await expect(group.locator('tr[data-job]')).toHaveCount(2);
-  await expect(group.locator('tr[data-job]').first()).toBeVisible();
+  // ตัวเลขสรุปกดกรองได้ · ค้นหาด้วยเลขตู้
+  await page.locator('.kpi[data-filter="wait"]').click();
+  await expect(page.locator('.kpi[data-filter="wait"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(item).toHaveCount(0);   // ชุดนี้ข้อมูลครบ
+  await page.locator('.kpi[data-filter="ready"]').click();
+  await expect(item).toBeVisible();
+  await page.locator('.kpi[data-filter="all"]').click();
+  await page.getByLabel('ค้นหาชุดงาน').fill(`tstu${N}2`);
+  await expect(page.locator('.bl-item')).toHaveCount(1);
+  await expect(item).toBeVisible();
+  await page.getByLabel('ค้นหาชุดงาน').fill('');
 
   // ติ๊กชุดงานแล้วส่งไปหน้า Draft ใบแจ้งหนี้ → งานขึ้นแท็บ 2
   await page.getByRole('tab', { name: /สร้าง Draft ใบแจ้งหนี้/ }).click();
@@ -94,7 +104,7 @@ test('sale opens a TR with two containers → two Draft jobs under one BL', asyn
   await page.getByRole('tab', { name: /ใส่ข้อมูลงาน/ }).click();
   const send = page.getByRole('button', { name: /^ส่งไปหน้า Draft ใบแจ้งหนี้/ });
   await expect(send).toBeDisabled();
-  const pick = group.getByLabel(`เลือกชุดงาน BL ${BL} เพื่อส่งไปหน้า Draft ใบแจ้งหนี้`);
+  const pick = item.getByLabel(`เลือกชุดงาน BL ${BL} เพื่อส่งไปหน้า Draft ใบแจ้งหนี้`);
   // "เลือกทั้งหมด" ติ๊กทุกชุดงานที่พร้อมส่ง · เอาออกแล้วติ๊กเฉพาะชุดทดสอบ (ไม่กดส่งงานจริงของผู้ใช้)
   const all = page.getByLabel('เลือกทั้งหมด');
   await all.check();
@@ -104,11 +114,11 @@ test('sale opens a TR with two containers → two Draft jobs under one BL', asyn
   await expect(pick).not.toBeChecked();
   await expect(send).toBeDisabled();
   await pick.check();
-  await expect(group.locator('tr[data-job]').first()).toBeVisible();   // ติ๊กแล้วชุดงานไม่หุบ
   await expect(send).toHaveText('ส่งไปหน้า Draft ใบแจ้งหนี้ (1 ชุด · 2 งาน)');
   await send.click();
   await expect(page.getByText('ส่ง 2 งานไปหน้า Draft ใบแจ้งหนี้แล้ว')).toBeVisible();
   // ส่งไปแท็บ 2 แล้ว = ไม่แสดงในแท็บ 1 อีกเลย (ไม่มีมุมมองงานที่ส่งไปแล้ว)
+  await expect(item).toHaveCount(0);
   await expect(group).toHaveCount(0);
   await expect(page.getByLabel(/ดูงานที่ส่งไปแล้ว/)).toHaveCount(0);
   await page.getByRole('tab', { name: /สร้าง Draft ใบแจ้งหนี้/ }).click();
@@ -122,7 +132,13 @@ test('a job without Description waits for info', async ({ page }) => {
   const form = await openForm(page);
   await fill(form, { bl: `${BL}W`, description: '', containers: [[`TSTU${N}3`]] });
   await form.getByRole('button', { name: 'บันทึกงาน', exact: true }).click();
-  await expect(page.locator('tbody[data-bl]', { hasText: `${BL}W` }).locator('tr[data-job]')).toContainText('ขาด:');
+  // ชุดที่เพิ่งบันทึกถูกเลือก · แถวสีเหลืองบอกช่องที่ขาด · ป้ายหัวชุด "ขาดข้อมูล"
+  await expect(page.locator(`.bl-item[data-bl="${BL}W"]`)).toContainText('ขาด 1');
+  const r = page.locator(`#detail tbody[data-bl="${BL}W"] tr[data-job]`);
+  await expect(r).toContainText('ขาด:');
+  await expect(r).toHaveClass(/mx/);
+  await expect(page.locator('#detail .dt-head .badge')).toHaveText('ขาดข้อมูล 1 ตู้');
+  await expect(page.getByRole('button', { name: /ส่งไป Draft · 0 ตู้ที่ครบ/ })).toBeDisabled();
 });
 
 test('rows pasted from Excel land in separate Container No. and Cargo Weight fields', async ({ page }) => {
@@ -150,7 +166,7 @@ test('rows pasted from Excel land in separate Container No. and Cargo Weight fie
   expect(await sql(`select 1 from public.jobs where container_no = $1`, [`TSTU${N}5`])).toEqual([]);
 });
 
-test('a KOLA container shows shipper and PIC in the group header; sent-on and cancelled jobs are not shown in tab 1', async ({ page }) => {
+test('a KOLA container shows shipper and PIC in the BL details; sent-on and cancelled jobs are not shown in tab 1', async ({ page }) => {
   const key = randomUUID();
   await sql(`insert into public.integration_keys (name, key_hash, note) values ('KOLA', $1, 'test')`, [createHash('sha256').update(key).digest('hex')]);
   const anonUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -169,11 +185,18 @@ test('a KOLA container shows shipper and PIC in the group header; sent-on and ca
   // งาน KOLA อยู่ที่ Sale KOLA เท่านั้น
   await loginAs(page, 'sale_kola');
   await page.goto('/sale');
+  const kItem = page.locator(`.bl-item[data-bl="${BL}K"]`);
+  await kItem.locator('[data-sel]').click();
+  await expect(kItem).toHaveAttribute('aria-current', 'true');
   await expect(page.locator('tr[data-job]', { hasText: `KOLU${N}9` })).toHaveCount(1);
   await expect(page.locator('tr[data-job] .badge', { hasText: 'จาก KOLA' })).toHaveCount(0);   // ฝั่ง Sale KOLA ทุกงานมาจาก KOLA อยู่แล้ว ไม่ติดป้ายซ้ำ
-  // หัวชุดงาน: ลูกค้า · Shipper · PIC ที่ KOLA ส่งมา (ไม่มีคอลัมน์ PIC ในตารางแล้ว)
-  const kHead = page.locator('tbody[data-bl]', { hasText: `${BL}K` }).locator('tr.grp .l1');
-  await expect(kHead).toHaveText(`${BL}K · KOLA SHIPPING · Shipper TEST SHIPPER ${tag} · PIC TEST PIC ${tag} · 2 ตู้`);
+  // รายละเอียดชุด: ลูกค้า · Shipper · PIC ที่ KOLA ส่งมา (ไม่มีคอลัมน์ PIC ในตาราง)
+  await expect(kItem).toContainText('KOLA SHIPPING');
+  await expect(kItem.locator('.pr')).toHaveAttribute('aria-label', /จาก 2 ตู้$/);
+  const fact = (name) => page.locator('#detail .dt-facts div', { has: page.locator('dt', { hasText: new RegExp(`^${name}$`) }) }).locator('dd');
+  await expect(fact('ลูกค้า')).toHaveText('KOLA SHIPPING');
+  await expect(fact('Shipper')).toHaveText(`TEST SHIPPER ${tag}`);
+  await expect(fact('PIC')).toHaveText(`TEST PIC ${tag}`);
   // งานจาก KOLA มาพร้อม Import Cons / Used car / KOLA SHIPPING / LCH · เลขตู้กับน้ำหนักแก้คนละช่อง
   await expect(page.locator('tr[data-job]', { hasText: `KOLU${N}9` })).toContainText('Used car');
   await page.locator('tr[data-job]', { hasText: `KOLU${N}9` }).getByRole('button', { name: 'แก้ไข' }).click();
@@ -198,15 +221,16 @@ test('a KOLA container shows shipper and PIC in the group header; sent-on and ca
   await loginAs(page, 'sale');
   await page.goto('/sale');
   // งานรอข้อมูลของฝั่งนี้ยังอยู่ในแท็บ 1 · งานที่ส่งไปแท็บ 2 แล้ว (ชุด BL ของการทดสอบแรก) ไม่แสดง
+  await page.locator(`.bl-item[data-bl="${BL}W"] [data-sel]`).click();
   const row = page.locator('tr[data-job]', { hasText: `TSTU${N}3` });
   await expect(row).toHaveCount(1);
-  await expect(page.locator('tr[data-job]', { hasText: `TSTU${N}1` })).toHaveCount(0);
-  await expect(page.locator('tr[data-job]', { hasText: `KOLU${N}9` })).toHaveCount(0);
+  await expect(page.locator(`.bl-item[data-bl="${BL}"]`)).toHaveCount(0);
+  await expect(page.locator(`.bl-item[data-bl="${BL}K"]`)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'ยกเลิกงาน' })).toHaveCount(0);
   // งานถูกยกเลิก (เช่น KOLA ยกเลิก) → ไม่แสดงในแท็บ 1 อีก ไม่มีป้าย "ยกเลิก" ค้าง
   await sql(`update public.jobs set status = 'cancelled' where container_no = $1`, [`TSTU${N}3`]);
   await page.reload();
-  await expect(page.locator('#empty td, tbody[data-bl]').first()).toBeVisible();
+  await expect(page.locator('#bl-items[data-ready]')).toBeAttached();
   await expect(row).toHaveCount(0);
-  await expect(page.locator('tbody[data-bl]', { hasText: `${BL}W` })).toHaveCount(0);
+  await expect(page.locator(`.bl-item[data-bl="${BL}W"]`)).toHaveCount(0);
 });
