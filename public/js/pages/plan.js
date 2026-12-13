@@ -8,9 +8,9 @@ import { esc, el, toast, toastError, confirmDialog } from '../ui.js';
 import { todayBkk, addDays, fmtDate } from '../lib/dates.js';
 import { freeCompanyDrivers } from '../lib/freeTrucks.js';
 import { platesOf, shipmeText, driverText } from '../lib/planText.js';
-import { shipperOf } from '../lib/jobs.js';
+import { shipperOf } from '../lib/jobs.js'; // Shipper ที่ ERP KOLA ส่งมา · งานที่เปิดเองที่ TTN ไม่มี
 import { hasRole } from '../lib/roles.js';
-import { parseKg } from '../lib/weight.js'; // Shipper ที่ ERP KOLA ส่งมา · งานที่เปิดเองที่ TTN ไม่มี
+import { parseKg } from '../lib/weight.js';
 
 const { user } = await initPage({ page: 'plan' });
 const root = document.getElementById('root');
