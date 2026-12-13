@@ -72,6 +72,13 @@ export async function mount(root, ctx) {
     await loadRounds();
   }
 
+  // กด "รับทราบและปรับแพลน" ที่ pop-up กระดิ่ง (shell.js) ขณะเปิดหน้านี้ — โหลดงาน + แถบรอบใหม่ให้เห็นผลทันที
+  const onNoticeAck = (e) => {
+    if (!root.isConnected) { window.removeEventListener('kola-rounds-acked', onNoticeAck); return; }
+    load().then(() => { if (ctx.desk === 'kola') renderRounds(e.detail?.done || []); ctx.refreshCounts?.(); });
+  };
+  window.addEventListener('kola-rounds-acked', onNoticeAck);
+
   // ---------- แพลนจาก ERP KOLA รอรับทราบ ----------
   // KOLA เป็นหลัก: การเพิ่ม / แก้ / ย้ายวัน / ลดแพลนมาเป็นรอบ งานในหน้านี้ยังไม่เปลี่ยนจนกว่าจะกดรับทราบ
   async function loadRounds() {

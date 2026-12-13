@@ -1,7 +1,8 @@
 // ทุกหน้าเรียก initPage ก่อน: ตรวจล็อกอิน · บทบาท · แถบเมนู · ซ่อนปุ่มที่บทบาทนี้ใช้ไม่ได้
-import { sb } from './sb.js';
+import { sb, rpc } from './sb.js';
+import { KOLA_POKE_URL } from './config.js';
 import { esc, el } from './ui.js';
-import { NOTICE_DAYS, NOTICE_MAX, NOTICE_ROLES, noticesFromRounds, noticeTarget } from './lib/kola-notices.js';
+import { ACK_ROLES, NOTICE_DAYS, NOTICE_MAX, NOTICE_ROLES, ackText, noticesFromRounds, noticeTarget } from './lib/kola-notices.js';
 
 export const ROLE_LABEL = {
   admin: 'ผู้ดูแลระบบ', sale_kola: 'Sale KOLA', sale: 'Sale งานทั่วไป', account: 'บัญชี', manager: 'Manager',
@@ -127,6 +128,9 @@ async function startKolaNotices(header, user) {
       load: loadKolaNotices,
       goLabel: target.label,
       hint: target.hint,
+      ackHint: target.ackHint,
+      // Sale KOLA / admin กด "รับทราบและปรับแพลน" ใน pop-up ได้เลย (ผู้ใช้กำหนด 13 ธ.ค. 69) — ตัวเดียวกับปุ่มที่หน้า Sale
+      ack: ACK_ROLES.includes(user.role) ? ackFromNotice : undefined,
       go: () => {
         // แถบรอรับทราบเปิดอยู่ในหน้านี้ (Sale KOLA แท็บ 1) = เลื่อนไปที่แถบ · อยู่หน้า Transport plan แล้ว = อยู่ต่อ · นอกนั้นเปิดหน้าที่ต้องไป
         const box = document.getElementById('kola-rounds');
@@ -137,6 +141,14 @@ async function startKolaNotices(header, user) {
   } catch {
     // กระดิ่งโหลดไม่ได้ต้องไม่ทำให้หน้านั้นใช้งานไม่ได้
   }
+}
+
+// รับทราบทุกรอบที่รอจาก pop-up — ปรับงานด้วย kola_round_ack (กติกาเดียวกับหน้า Sale) · สะกิด KOLA · หน้า Sale ที่เปิดอยู่โหลดใหม่ (sale-jobs.js)
+async function ackFromNotice(ids) {
+  const res = await rpc('kola_round_ack', { p_ids: ids });
+  if (KOLA_POKE_URL) fetch(KOLA_POKE_URL, { method: 'POST', mode: 'no-cors', keepalive: true }).catch(() => {});
+  window.dispatchEvent(new CustomEvent('kola-rounds-acked', { detail: res }));
+  return ackText(res?.done);
 }
 
 // ถามทุก 30 วินาที: หัวของรอบ 14 วันล่าสุด (สถานะ · ไม่มี ops) — ops มีแถวรายตู้ (ใหญ่) ดึงเฉพาะรอบที่เบราว์เซอร์นี้ยังไม่มี (known)

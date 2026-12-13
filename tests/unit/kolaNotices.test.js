@@ -1,7 +1,7 @@
 // กระดิ่ง / pop-up / เสียง การเปลี่ยนแพลนจาก ERP KOLA — ผู้ใช้กำหนด 9 ธ.ค. 69 (เริ่มจากคำขอยกเลิก แล้วขยายเป็นทุกการเปลี่ยนแพลน)
 // lib/kola-notices.js (รอบจาก kola_plan_rounds → รายการแจ้งเตือน · ใครเห็น · ไปไหน) + ไฟล์กระดิ่งที่ใช้ร่วมกับ ERP-SHIPME
 import { describe, it, expect } from 'vitest';
-import { noticesFromRounds, noticeTarget, NOTICE_ROLES } from '../../public/js/lib/kola-notices.js';
+import { ACK_ROLES, ackText, noticesFromRounds, noticeTarget, NOTICE_ROLES } from '../../public/js/lib/kola-notices.js';
 import '../../public/js/kola-notices.js';
 
 const core = globalThis.KolaNotices._core;
@@ -91,5 +91,21 @@ describe('shared bell file (same file as ERP-SHIPME public/kola-notices.js)', ()
     expect(core.changeText(core.clean(noticesFromRounds([head()], new Map([['TRB-NEW', [add({ fields: { weightKg: ['1000', '1200'], sheetCustomer: ['', 'PIC B'] } })]]])))[0].items[0]))
       .toBe('น้ำหนัก 1,000 → 1,200 · PIC – → PIC B');
     expect(core.relTime('2026-12-09T06:55:00.000Z', Date.parse('2026-12-09T07:00:00.000Z'))).toBe('5 นาทีที่แล้ว');
+  });
+});
+
+// ปุ่ม "รับทราบและปรับแพลน" ใน pop-up / กระดิ่ง (ผู้ใช้กำหนด 13 ธ.ค. 69)
+describe('รับทราบจาก pop-up', () => {
+  it('กดได้เฉพาะบทบาทที่ kola_round_ack ยอม และทุกบทบาทนั้นเห็นกระดิ่ง', () => {
+    expect(ACK_ROLES).toEqual(['sale_kola', 'admin']);
+    for (const r of ACK_ROLES) expect(NOTICE_ROLES).toContain(r);
+    expect(noticeTarget('sale_kola').ackHint).toMatch(/ไม่ต้องไปกดที่หน้า Sale/);
+    expect(noticeTarget('planner').ackHint).toBeUndefined();
+  });
+  it('ข้อความผล', () => {
+    expect(ackText([])).toBe('ไม่มีรอบที่รอรับทราบแล้ว (อาจมีคนรับทราบไปก่อน)');
+    expect(ackText(undefined)).toBe('ไม่มีรอบที่รอรับทราบแล้ว (อาจมีคนรับทราบไปก่อน)');
+    expect(ackText([{ id: 'a', summary: 'งานใหม่ 2' }, { id: 'b', summary: 'งานใหม่ 2' }, { id: 'c', summary: 'ยกเลิก 1' }]))
+      .toBe('รับทราบแล้ว 3 รอบ — ปรับงานใน TTN ตาม ERP KOLA แล้ว\nงานใหม่ 2 · ยกเลิก 1');
   });
 });

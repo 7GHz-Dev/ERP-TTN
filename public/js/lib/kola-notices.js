@@ -5,6 +5,8 @@
 
 // คนที่ต้องรู้: Sale KOLA (กดรับทราบ) · Fleet (งานเพิ่ม / ย้ายวัน / ยกเลิก กระทบการจัดรถ — เห็นก่อนจะได้ไม่ปล่อยรถผิด) · Manager · admin
 export const NOTICE_ROLES = ['admin', 'manager', 'sale_kola', 'planner', 'readiness'];
+// กด "รับทราบและปรับแพลน" ใน pop-up / กระดิ่งได้เลย (ผู้ใช้กำหนด 13 ธ.ค. 69) — บทบาทเดียวกับที่ kola_round_ack ยอม
+export const ACK_ROLES = ['sale_kola', 'admin'];
 export const NOTICE_DAYS = 14;
 export const NOTICE_MAX = 30;
 
@@ -50,7 +52,17 @@ export function noticeTarget(role) {
   }
   return {
     href: '/sale?desk=kola',
+    ackHint: 'กด "รับทราบและปรับแพลน" ที่นี่ได้เลย — งานใน TTN เพิ่ม / แก้ / ย้ายวัน / ยกเลิกตาม ERP KOLA ทันที ไม่ต้องไปกดที่หน้า Sale อีก'
+      + ' · งานในวันที่ยืนยันแพลนแล้วไม่ย้ายวันเอง · งานที่ขึ้น Transport plan แล้วและ KOLA ขอยกเลิก Fleet ต้องกดยกเลิกแพลน แล้ว Sale ยืนยันอีกครั้ง',
     label: role === 'manager' ? 'ไปดูที่หน้า Sale KOLA' : 'ไปหน้า Sale KOLA (กดรับทราบ)',
     hint: 'งานใน TTN ยังไม่เปลี่ยนจนกว่า Sale KOLA จะกด "รับทราบและปรับแพลน" ที่หน้า Sale · งานที่ขึ้น Transport plan แล้วและ KOLA ขอยกเลิก Fleet ต้องกดยกเลิกแพลน แล้ว Sale ยืนยันอีกครั้ง',
   };
+}
+
+// ผลของ kola_round_ack (done = [{ id, summary }]) → ข้อความใน pop-up หลังกด "รับทราบและปรับแพลน"
+export function ackText(done) {
+  const list = Array.isArray(done) ? done : [];
+  if (!list.length) return 'ไม่มีรอบที่รอรับทราบแล้ว (อาจมีคนรับทราบไปก่อน)';
+  const sums = [...new Set(list.map((d) => String(d?.summary ?? '').trim()).filter(Boolean))];
+  return `รับทราบแล้ว ${list.length} รอบ — ปรับงานใน TTN ตาม ERP KOLA แล้ว${sums.length ? `\n${sums.join(' · ')}` : ''}`;
 }
