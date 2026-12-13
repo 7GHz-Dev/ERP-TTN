@@ -167,3 +167,92 @@ test('เช็คพขร. opens as a window over the plan: same page, no new 
   await page.keyboard.press('Escape');
   await expect(win).toBeHidden();
 });
+
+// ----- 3 ตำแหน่ง: Senior Fleet จัดแพลน · Fleet Officer กรอกน้ำหนักจริง · Fleet Manager ทำได้ทั้งสองอย่าง -----
+const weightBox = (scope, i) => scope.locator(`tr[data-job="${jobs[i].id}"]`).getByRole('textbox', { name: /^น้ำหนักจริง/ });
+const kgOf = async (i) => (await sql('select kg::float8 kg from public.job_weights where job_id = $1', [jobs[i].id]))[0]?.kg;
+const asUser = async (browser, role) => {
+  const ctx = await browser.newContext({ baseURL: test.info().project.use.baseURL, locale: 'th-TH', timezoneId: 'Asia/Bangkok' });
+  const p = await ctx.newPage();
+  await loginAs(p, role);
+  await p.goto(`/plan?date=${DAY}`);
+  return p;
+};
+
+test('Fleet Officer types the actual weight and cannot change drivers; Senior Fleet sees it but cannot type it', async ({ page, browser }) => {
+  await loginAs(page, 'readiness');
+  await page.goto(`/plan?date=${DAY}`);
+  const row = (i) => page.locator(`tr[data-job="${jobs[i].id}"]`);
+  await expect(row(0).getByRole('combobox', { name: /^คนขับ/ })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'บันทึกร่าง' })).toHaveCount(0);
+  await weightBox(page, 0).fill('12,345.5');
+  await weightBox(page, 0).press('Enter');
+  await expect(page.locator('.toast.ok', { hasText: 'บันทึกน้ำหนักจริงแล้ว' })).toBeVisible();
+  await expect(weightBox(page, 1)).toBeFocused(); // Enter ไปช่องของตู้ถัดไป
+  expect(await kgOf(0)).toBe(12345.5);
+  await expect(weightBox(page, 0)).toHaveValue('12,345.5');
+
+  const senior = await asUser(browser, 'planner');
+  await expect(senior.locator(`tr[data-job="${jobs[0].id}"] [data-weight-text]`)).toHaveText('12,345.5');
+  await expect(senior.locator(`tr[data-job="${jobs[0].id}"] [data-weight-text]`)).toHaveAttribute('title', /^กรอกโดย /);
+  await expect(senior.locator('[data-weight]')).toHaveCount(0);
+  await senior.context().close();
+});
+
+test("Fleet Officer's weight shows up live on Senior's screen without losing an unsaved driver choice", async ({ browser }) => {
+  const senior = await asUser(browser, 'planner');
+  const officer = await asUser(browser, 'readiness');
+  const pick = senior.locator(`tr[data-job="${jobs[1].id}"]`).getByRole('combobox', { name: /^คนขับ/ });
+  await pick.click();
+  await senior.locator('#dd').getByRole('option').first().click();
+  const chosen = await pick.inputValue();
+  expect(chosen).not.toBe('');
+
+  await weightBox(officer, 1).fill('8000');
+  await weightBox(officer, 1).press('Enter');
+  await expect(officer.locator('.toast.ok', { hasText: 'บันทึกน้ำหนักจริงแล้ว' })).toBeVisible();
+  await expect(senior.locator(`tr[data-job="${jobs[1].id}"] [data-weight-text]`)).toHaveText('8,000');
+  await expect(pick).toHaveValue(chosen);
+  await expect(senior.locator('#notice')).toHaveText('');
+  await senior.context().close();
+  await officer.context().close();
+});
+
+test('a plan saved by Senior Fleet does not wipe what Fleet Officer is typing', async ({ browser }) => {
+  const officer = await asUser(browser, 'readiness');
+  await weightBox(officer, 0).fill('777');
+  const planner = await asRole('planner');
+  ok(await planner.rpc('plan_save', { p_date: DAY, p_rows: [{ job_id: jobs[0].id, driver_id: c01.id, plan_service_type: 'Import Cons' }] }));
+  await officer.waitForTimeout(1500); // realtime ของ jobs มาถึงแล้ว
+  await expect(weightBox(officer, 0)).toHaveValue('777');
+  await expect(weightBox(officer, 0)).toBeFocused();
+  await weightBox(officer, 0).press('Enter');
+  await expect(officer.locator('.toast.ok', { hasText: 'บันทึกน้ำหนักจริงแล้ว' })).toBeVisible();
+  expect(await kgOf(0)).toBe(777);
+  await officer.context().close();
+});
+
+test('a bad weight is refused and the box goes back to the saved value', async ({ page }) => {
+  ok(await (await asRole('readiness')).rpc('plan_set_weight', { p_job: jobs[1].id, p_kg: 4321 }));
+  await loginAs(page, 'readiness');
+  await page.goto(`/plan?date=${DAY}`);
+  for (const bad of ['0', 'abc', '100000']) {
+    await weightBox(page, 1).fill(bad);
+    await weightBox(page, 1).press('Enter');
+    await expect(page.locator('.toast.err', { hasText: 'น้ำหนักจริงต้องมากกว่า 0 และไม่เกิน 99,999 กก.' }).first()).toBeVisible();
+    await expect(weightBox(page, 1)).toHaveValue('4,321');
+  }
+  expect(await kgOf(1)).toBe(4321);
+});
+
+test('Fleet Manager starts on the plan and can both pick drivers and type the weight', async ({ page }) => {
+  await loginAs(page, 'manager');
+  await expect(page).toHaveURL(/\/plan/);
+  await page.goto(`/plan?date=${DAY}`);
+  await expect(page.locator(`tr[data-job="${jobs[0].id}"]`).getByRole('combobox', { name: /^คนขับ/ })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'บันทึกร่าง' })).toBeVisible();
+  await weightBox(page, 0).fill('9,999');
+  await weightBox(page, 0).press('Enter');
+  await expect(page.locator('.toast.ok', { hasText: 'บันทึกน้ำหนักจริงแล้ว' })).toBeVisible();
+  expect(await kgOf(0)).toBe(9999);
+});

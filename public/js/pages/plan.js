@@ -8,16 +8,21 @@ import { esc, el, toast, toastError, confirmDialog } from '../ui.js';
 import { todayBkk, addDays, fmtDate } from '../lib/dates.js';
 import { freeCompanyDrivers } from '../lib/freeTrucks.js';
 import { platesOf, shipmeText, driverText } from '../lib/planText.js';
-import { shipperOf } from '../lib/jobs.js'; // Shipper ที่ ERP KOLA ส่งมา · งานที่เปิดเองที่ TTN ไม่มี
+import { shipperOf } from '../lib/jobs.js';
+import { hasRole } from '../lib/roles.js';
+import { parseKg } from '../lib/weight.js'; // Shipper ที่ ERP KOLA ส่งมา · งานที่เปิดเองที่ TTN ไม่มี
 
 const { user } = await initPage({ page: 'plan' });
 const root = document.getElementById('root');
 const url = new URL(location.href);
-const canEdit = ['planner', 'admin'].includes(user.role);
+const canEdit = hasRole(user.role, 'planner', 'admin');    // Senior Fleet (+ Fleet Manager): จับคู่ / บันทึก / ยืนยันแพลน
+const canWeigh = hasRole(user.role, 'readiness', 'admin'); // Fleet Officer (+ Fleet Manager): กรอกน้ำหนักจริง
 const DOW = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
 const dow = (iso) => DOW[new Date(`${iso}T00:00:00Z`).getUTCDay()];
 const IN_PLAN = ['checked', 'sent'];   // งานที่อยู่ใน Transport plan: Sale ตรวจ Draft แล้ว (ยังไม่ส่งบัญชี) / ส่งบัญชีแล้ว
 const fmtNum = (n) => (n == null || n === '' ? '–' : Number(n).toLocaleString('en-US'));
+const kgText = (kg) => (kg == null ? '' : Number(kg).toLocaleString('en-US'));
+const whenText = (ts) => new Date(ts).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok', dateStyle: 'short', timeStyle: 'short' });
 
 if (url.searchParams.get('view') === 'check') {
   try {
@@ -77,6 +82,19 @@ async function mountPlan() {
   const locked = () => planDay?.status === 'confirmed' || !canEdit;
   const labelOf = (d) => `${d.code} ${d.name.trim()}`; // ทะเบียนและเบอร์โทรอยู่บรรทัดใต้ช่อง
   const driverById = (id) => drivers.find((d) => d.id === id);
+  // น้ำหนักจริง: Fleet Officer / Manager กรอกได้ (บันทึกทันที) · คนอื่นเห็นเป็นตัวเลข · ชี้ = ใครกรอกเมื่อไร
+  const weightTitle = (w) => (w ? ` title="กรอกโดย ${esc(w.by_name || '-')} · ${esc(whenText(w.at))}"` : '');
+  const weightCell = (x) => (canWeigh
+    ? `<input class="in wt" data-weight="${x.id}" inputmode="decimal" aria-label="น้ำหนักจริง ${esc(x.job_no)}" value="${esc(kgText(x.job_weights?.kg))}"${weightTitle(x.job_weights)}>`
+    : `<span data-weight-text${weightTitle(x.job_weights)}>${fmtNum(x.job_weights?.kg)}</span>`);
+  function patchWeight(jobId, w) {
+    const x = jobs.find((j) => j.id === jobId);
+    if (!x) return;
+    x.job_weights = w;
+    const cell = root.querySelector(`tr[data-job="${jobId}"] [data-weight], tr[data-job="${jobId}"] [data-weight-text]`);
+    if (!cell || cell === document.activeElement) return; // กำลังพิมพ์ช่องนี้อยู่ ไม่ทับ
+    cell.outerHTML = weightCell(x);
+  }
   const kindBadge = (d) => (d.kind === 'partner' ? '<span class="badge partner">รถร่วม</span>' : '<span class="badge navy">รถบริษัทฯ</span>');
   // คัดลอกได้เมื่อคนขับของแถวนั้นบันทึกแล้ว (ที่เลือกบนจอ = ที่บันทึกไว้)
   const saved = (x) => (x.driver_id || null) === (assign.get(x.id) || null);
@@ -100,7 +118,7 @@ async function mountPlan() {
     const from = addDays(day, -1);
     const to = addDays(day, 3);
     const [j, pd, near, pds, dv, un, rr, lk, pc] = await Promise.all([
-      sb.from('jobs').select('*').eq('kind', 'TR').in('status', IN_PLAN).eq('effective_date', day).order('bl_no').order('job_no'),
+      sb.from('jobs').select('*, job_weights(kg, by_name, at)').eq('kind', 'TR').in('status', IN_PLAN).eq('effective_date', day).order('bl_no').order('job_no'),
       sb.from('plan_days').select('*').eq('plan_date', day).maybeSingle(),
       sb.from('jobs').select('driver_id, effective_date').eq('kind', 'TR').in('status', IN_PLAN).not('driver_id', 'is', null)
         .gte('effective_date', from).lte('effective_date', to),
@@ -172,7 +190,7 @@ async function mountPlan() {
             <td>${esc(shipperOf(x))}</td>
             <td><select class="in" data-svc aria-label="Service Type ${esc(x.job_no)}"${dis}>${opts.map((o) => `<option${o === st ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select></td>
             <td>${fmtDate(x.eta)}</td><td>${fmtDate(x.effective_date)}</td>
-            <td class="num">${fmtNum(x.cargo_weight_kg)}</td><td class="num">–</td>
+            <td class="num">${fmtNum(x.cargo_weight_kg)}</td><td class="num">${weightCell(x)}</td>
             <td>${esc(x.shipping_line || '')}</td><td>${esc(x.origin || '')}</td><td>${esc(x.pod || '')}</td><td>${esc(x.destination || '')}</td><td>${esc(x.shipping_agent || '')}</td>
             <td class="drv"><div class="cb">
               <input class="in" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="dd" aria-label="คนขับ ${esc(x.job_no)}"
@@ -259,6 +277,13 @@ async function mountPlan() {
     if (e.target.matches('[role="combobox"]')) { e.target.dataset.typed = '1'; openList(e.target); }
   });
   root.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target.matches('[data-weight]')) {
+      e.preventDefault();
+      const all = [...root.querySelectorAll('[data-weight]')];
+      const next = all[all.indexOf(e.target) + 1];
+      if (next) { next.focus(); next.select(); } else e.target.blur();
+      return;
+    }
     if (e.key === 'Escape') return closeList();
     if (e.key === 'Enter' && e.target.matches('[role="combobox"]')) {
       e.preventDefault();
@@ -273,6 +298,7 @@ async function mountPlan() {
   });
   document.addEventListener('mousedown', (e) => { if (!dd.hidden && !e.target.closest('#dd, .cb')) closeList(); });
   root.addEventListener('change', (e) => {
+    if (e.target.matches('[data-weight]')) return saveWeight(e.target);
     if (e.target.matches('[data-svc]')) { svc.set(e.target.closest('tr').dataset.job, e.target.value); dirty = true; }
   });
 
@@ -396,11 +422,32 @@ async function mountPlan() {
   });
   $('#date').addEventListener('change', (e) => { if (e.target.value) changeDay(e.target.value); });
 
+  // ----- น้ำหนักจริง: บันทึกทีละช่องทันที (ไม่ผูกกับปุ่มบันทึกร่าง — Senior จัดแพลนไปพร้อมกันได้) -----
+  async function saveWeight(input) {
+    const x = jobs.find((j) => j.id === input.dataset.weight);
+    if (!x) return;
+    const back = () => { input.value = kgText(x.job_weights?.kg); };
+    const p = parseKg(input.value);
+    if (!p.ok) { back(); return toastError(new Error(p.error)); }
+    if (p.kg === (x.job_weights?.kg == null ? null : Number(x.job_weights.kg))) return back();
+    let w;
+    try { w = await rpc('plan_set_weight', { p_job: x.id, p_kg: p.kg }); } catch (err) { back(); return toastError(err); }
+    x.job_weights = w.kg == null ? null : w;
+    if (document.activeElement !== input) input.outerHTML = weightCell(x); else input.value = kgText(w.kg);
+    toast(`บันทึกน้ำหนักจริงแล้ว · ${x.container_no || x.job_no}`, 'ok');
+  }
+
   // ----- Realtime: คนอื่นแก้แพลน / Sale ส่งงานเพิ่ม / ผลเช็คความพร้อม -----
   let timer;
+  let pendingLoad = false;
+  root.addEventListener('focusout', (e) => {
+    if (!pendingLoad || !e.target.matches('[data-weight]')) return;
+    setTimeout(() => { if (pendingLoad && !document.activeElement?.matches?.('[data-weight]') && !dirty && dd.hidden) { pendingLoad = false; load(); } }, 300);
+  });
   const onChange = () => {
     clearTimeout(timer);
     timer = setTimeout(() => {
+      if (document.activeElement?.matches?.('[data-weight]')) { pendingLoad = true; return; } // รอพิมพ์น้ำหนักเสร็จ
       if (!dirty && dd.hidden) return load();
       $('#notice').innerHTML = '<div class="banner warn" style="margin-bottom: 10px">มีการเปลี่ยนแปลงจากผู้ใช้อื่น · บันทึกหรือเปลี่ยนวันเพื่อดูข้อมูลล่าสุด</div>';
     }, 400);
@@ -409,6 +456,11 @@ async function mountPlan() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'jobs' }, onChange)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'plan_days' }, onChange)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'readiness_items' }, onChange)
+    // น้ำหนักจริงที่คนอื่นกรอก: แก้เฉพาะช่องนั้น ไม่รีเฟรชทั้งหน้า ไม่ขึ้นแถบเตือน (คนขับที่เลือกค้างไว้ไม่หาย)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'job_weights' }, (p) => {
+      const id = p.new?.job_id || p.old?.job_id;
+      if (id) patchWeight(id, p.eventType === 'DELETE' ? null : p.new);
+    })
     .subscribe();
 
   await load();
