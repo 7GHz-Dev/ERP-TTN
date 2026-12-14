@@ -13,7 +13,9 @@ export function hasRole(role, ...roles) {
     || (role === 'manager' && (roles.includes('planner') || roles.includes('readiness')));
 }
 
+// Fleet Officer เริ่มที่ จัดการ พขร. (ตั้งสถานะ พขร. / อัปเดตสถานะตู้) · Senior Fleet และ Fleet Manager เริ่มที่ Transport plan
 export function homeFor(role) {
+  if (role === 'readiness') return '/fleet-data';
   if (hasRole(role, 'planner', 'readiness')) return '/plan';
   return role === 'account' ? '/account' : '/sale';
 }

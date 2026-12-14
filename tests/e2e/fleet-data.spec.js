@@ -21,33 +21,33 @@ test.afterAll(async () => {
   await cleanup();
 });
 
-const tomorrow = () => {
-  const d = new Date(Date.now() + 7 * 3600e3 + 86400e3);
-  return d.toISOString().slice(0, 10);
-};
 const row = (page, text) => page.locator('#rows tr', { hasText: text });
 
-test('fleet data has topic tabs (company drivers · partner trucks · unavailable days) with counts', async ({ page }) => {
+test('จัดการ พขร. has 3 tabs (company driver schedule · company drivers · partner trucks) with counts', async ({ page }) => {
   await loginAs(page, 'planner');
   await page.goto('/fleet-data');
-  await expect(page.getByRole('heading', { name: 'ข้อมูลรถ', level: 1 })).toBeVisible();
-  const topics = page.getByRole('tablist', { name: 'หัวข้อข้อมูลรถ' }).getByRole('tab');
-  await expect(topics).toHaveText([/^พขร\./, /^รถร่วม/, /^วันไม่ว่าง/]);
-  await expect(page.locator('#panel h2')).toHaveText('พขร. รถบริษัท');
+  await expect(page.getByRole('heading', { name: 'จัดการ พขร.', level: 1 })).toBeVisible();
+  await expect(page).toHaveTitle(/^จัดการ พขร\./);
+  const topics = page.getByRole('tablist', { name: 'หัวข้อจัดการ พขร.' }).getByRole('tab');
+  await expect(topics).toHaveText([/^ตารางงาน พขร\. บริษัท/, /^ข้อมูล พขร\. บริษัท/, /^ข้อมูลรถร่วม/]);
+  await expect(topics.first()).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('tab', { name: /^ข้อมูล พขร\. บริษัท/ }).click();
+  await expect(page).toHaveURL(/topic=drivers/);
+  await expect(page.locator('#panel h2')).toHaveText('ข้อมูล พขร. บริษัท');
   // ตารางอ่านอย่างเดียว แก้ผ่านปุ่ม "แก้ไข"
   await expect(page.locator('#rows input, #rows select')).toHaveCount(0);
   // ทะเบียนรถแสดงแบบชีต: หัว - หาง
   await expect(row(page, 'บุญส่ง เคนดา')).toContainText('70-6588');
-  await page.getByRole('tab', { name: /^รถร่วม/ }).click();
-  await expect(page.locator('#panel h2')).toHaveText('รถร่วม');
+  await page.getByRole('tab', { name: /^ข้อมูลรถร่วม/ }).click();
+  await expect(page.locator('#panel h2')).toHaveText('ข้อมูลรถร่วม');
   await expect(page).toHaveURL(/topic=partners/);
   await page.getByLabel('ค้นหาในหัวข้อนี้').fill('กำพล');
   await expect(page.locator('#rows tr')).toHaveCount(1);
 });
 
-test('planner marks C10 as resigned through the edit form and it persists', async ({ page }) => {
-  await loginAs(page, 'planner');
-  await page.goto('/fleet-data');
+test('Fleet Officer marks C10 as resigned through the edit form and it persists', async ({ page }) => {
+  await loginAs(page, 'readiness');
+  await page.goto('/fleet-data?topic=drivers');
   await row(page, 'ถนอง ไชยยัน').getByRole('button', { name: 'แก้ไข' }).click();
   const form = page.locator('#editor');
   await form.getByLabel('สถานะ').selectOption('resigned');
@@ -60,9 +60,9 @@ test('planner marks C10 as resigned through the edit form and it persists', asyn
   expect(d).toEqual({ employment: 'resigned', head_id: null });
 });
 
-test('planner swaps the trailers of two heads', async ({ page }) => {
-  await loginAs(page, 'planner');
-  await page.goto('/fleet-data');
+test('Fleet Officer swaps the trailers of two heads', async ({ page }) => {
+  await loginAs(page, 'readiness');
+  await page.goto('/fleet-data?topic=drivers');
   const [t2] = await sql(`select t.id from public.trailers t where t.plate = '70-6591'`);
   await row(page, 'บุญส่ง เคนดา').getByRole('button', { name: 'แก้ไข' }).click();
   const form = page.locator('#editor');
@@ -75,8 +75,8 @@ test('planner swaps the trailers of two heads', async ({ page }) => {
   expect(rows).toEqual([{ plate: '70-6589', head: '70-6590' }, { plate: '70-6591', head: '70-6588' }]);
 });
 
-test('planner adds a partner truck, edits it, and turns it off', async ({ page }) => {
-  await loginAs(page, 'planner');
+test('Fleet Officer adds a partner truck, edits it, and turns it off', async ({ page }) => {
+  await loginAs(page, 'readiness');
   await page.goto('/fleet-data?topic=partners');
   await page.getByRole('button', { name: '+ เพิ่มรถร่วม' }).click();
   const form = page.locator('#editor');
@@ -106,34 +106,6 @@ test('planner adds a partner truck, edits it, and turns it off', async ({ page }
   expect(p.code).toMatch(/^P\d+$/);
 });
 
-test('planner adds an unavailability day for C03', async ({ page }) => {
-  await loginAs(page, 'planner');
-  await page.goto('/fleet-data?topic=unavail');
-  // ฟอร์ม "เพิ่มวันไม่ว่าง" อยู่ข้างตารางวันตลอด (แบบ B-10)
-  const f = page.locator('#editor');
-  await expect(f.getByRole('heading', { name: 'เพิ่มวันไม่ว่าง' })).toBeVisible();
-  const [c03] = await sql(`select id from public.drivers where code = 'C03'`);
-  await f.getByLabel('พขร.').selectOption(c03.id);
-  await f.getByLabel('ตั้งแต่').fill(tomorrow());
-  await f.getByLabel('ถึง').fill(tomorrow());
-  await f.getByText('ซ่อมรถ', { exact: true }).click();
-  await f.getByRole('button', { name: 'บันทึก' }).click();
-  await expect(row(page, 'พงศ์ธร สิงห์ลอ')).toContainText('ซ่อมรถ');
-  // ตารางวันแสดงแถบซ่อมรถในช่องของวันนั้น
-  await expect(page.locator(`td[data-drv="${c03.id}"][data-day="${tomorrow()}"] i.rp`)).toBeVisible();
-});
-
-test('readiness sees fleet data read-only but can add unavailability', async ({ page }) => {
-  await loginAs(page, 'readiness');
-  await page.goto('/fleet-data');
-  await expect(row(page, 'บุญส่ง เคนดา')).toBeVisible();
-  await expect(page.locator('#rows').getByRole('button', { name: 'แก้ไข' })).toHaveCount(0);
-  await expect(page.locator('#add')).toBeHidden();
-  await page.getByRole('tab', { name: /^วันไม่ว่าง/ }).click();
-  await expect(page.locator('#editor').getByRole('heading', { name: 'เพิ่มวันไม่ว่าง' })).toBeVisible();
-  await expect(page.locator('#editor').getByRole('button', { name: 'บันทึก' })).toBeVisible();
-});
-
 // ไฟล์ .xlsx จำลองโครงชีตจริง (ไม่มีข้อมูลบัญชีจริง) · ทดสอบแค่ดูตัวอย่างแล้วยกเลิก การนำเข้าจริงทดสอบใน tests/db/fleetSync.test.js
 async function sheetFile() {
   const XLSX = await import('xlsx');
@@ -153,14 +125,14 @@ async function sheetFile() {
   return path;
 }
 
-test('planner previews a fleet sheet: what will be added and what will be turned off', async ({ page }) => {
+test('Fleet Officer previews a fleet sheet: what will be added and what will be turned off', async ({ page }) => {
   const file = await sheetFile();
   const [{ employed }] = await sql(`select count(*)::int employed from public.drivers where kind = 'company' and employment = 'employed'`);
   const [{ partners }] = await sql(`select count(*)::int partners from public.drivers where kind = 'partner' and active`);
   const snapshot = () => sql(`select code, name, phone, employment, active, head_id, plate_text from public.drivers order by code`);
   const before = await snapshot();
 
-  await loginAs(page, 'planner');
+  await loginAs(page, 'readiness');
   await page.goto('/fleet-data');
   await page.getByRole('button', { name: 'ดึงข้อมูลจากชีต' }).click();
   const sync = page.locator('#sync');
@@ -179,23 +151,31 @@ test('planner previews a fleet sheet: what will be added and what will be turned
   expect(await snapshot()).toEqual(before);
 });
 
-test('payee and bank columns of partner trucks: account reads them, other roles do not see them', async ({ page }) => {
+test('payee and bank columns of partner trucks: account and Senior read them, Sale does not see them', async ({ page }) => {
   await loginAs(page, 'account');
   await page.goto('/fleet-data?topic=partners');
   await expect(row(page, 'กำพล แสงทิม')).toBeVisible();
   await expect(page.locator('#head')).toContainText('เลขที่บัญชี');
   await expect(page.locator('#rows').getByRole('button', { name: 'แก้ไข' })).toHaveCount(0);
   await logout(page);
-  await loginAs(page, 'readiness');
+  await loginAs(page, 'planner');
+  await page.goto('/fleet-data?topic=partners');
+  await expect(page.locator('#head')).toContainText('เลขที่บัญชี');
+  await expect(page.locator('#rows').getByRole('button', { name: 'แก้ไข' })).toHaveCount(0);
+  await logout(page);
+  await loginAs(page, 'sale');
   await page.goto('/fleet-data?topic=partners');
   await expect(row(page, 'กำพล แสงทิม')).toBeVisible();
   await expect(page.locator('#head')).not.toContainText('บัญชี');
   await expect(page.locator('#head')).not.toContainText('ผู้รับเงิน');
 });
 
-test('only planner and admin see the sheet import', async ({ page }) => {
-  await loginAs(page, 'readiness');
-  await page.goto('/fleet-data');
+test('Senior Fleet sees vehicle data read-only: no edit, add or sheet import', async ({ page }) => {
+  await loginAs(page, 'planner');
+  await page.goto('/fleet-data?topic=drivers');
+  await expect(row(page, 'บุญส่ง เคนดา')).toBeVisible();
+  await expect(page.locator('#rows').getByRole('button', { name: 'แก้ไข' })).toHaveCount(0);
+  await expect(page.locator('#add')).toBeHidden();
   await expect(page.locator('#rows tr').first()).toBeVisible();
   await expect(page.getByRole('button', { name: 'ดึงข้อมูลจากชีต' })).toHaveCount(0);
 });

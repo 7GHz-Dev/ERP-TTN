@@ -1,12 +1,13 @@
 // STEP 1 · Transport plan: Job TR ที่ Sale ตรวจ Draft แล้ว (หรือส่งบัญชีแล้ว) ของวันรับตู้ที่เลือก จัดกลุ่มตาม BL → จับคู่คนขับ → บันทึกร่าง / ยืนยันส่งงาน / แก้ไข
 // ERP KOLA ขอยกเลิกแพลน: งานติดป้าย + ปุ่ม "ยกเลิกแพลน" (Fleet กดก่อน) → งานกลับไปแท็บ 2 ของ Sale ให้ยืนยันอีกครั้ง
-// ชิป "รถว่าง N คัน" ของวันที่เลือกและอีก 2 วัน (สูตรใน lib/freeTrucks.js) · ปุ่ม "เช็คพขร. รถบริษัท" เปิดหน้าเช็คความพร้อมเป็นหน้าต่างทับหน้าแพลน
-// (?view=check ยังเปิดเป็นหน้าเต็มได้) · บันทึกแพลนแล้วคัดลอกข้อความส่ง SHIPME (ทั้ง BL) / ส่งให้ พขร. รายคน (สูตรใน lib/planText.js)
+// ชิป "รถว่าง N คัน" ของวันที่เลือกและอีก 2 วัน (สูตรใน lib/freeTrucks.js) · รถบริษัทเลือกได้เฉพาะคนพร้อมรับงาน: Fleet Officer ตั้งสถานะ
+// และส่งยืนยันรายชื่อของวันนั้นที่หน้า จัดการ พขร. ก่อน (ยังไม่ส่ง = ชิป "รอ Officer" ไม่มีรถบริษัทให้เลือก · รถร่วมเลือกได้ตามเดิม)
+// บันทึกแพลนแล้วคัดลอกข้อความส่ง SHIPME (ทั้ง BL) / ส่งให้ พขร. รายคน (สูตรใน lib/planText.js)
 import { initPage } from '../shell.js';
 import { sb, rpc } from '../sb.js';
 import { esc, el, toast, toastError, confirmDialog } from '../ui.js';
 import { todayBkk, addDays, fmtDate } from '../lib/dates.js';
-import { freeCompanyDrivers } from '../lib/freeTrucks.js';
+import { readyCompanyDrivers } from '../lib/freeTrucks.js';
 import { platesOf, shipmeText, driverText } from '../lib/planText.js';
 import { shipperOf } from '../lib/jobs.js'; // Shipper ที่ ERP KOLA ส่งมา · งานที่เปิดเองที่ TTN ไม่มี
 import { hasRole } from '../lib/roles.js';
@@ -24,17 +25,7 @@ const fmtNum = (n) => (n == null || n === '' ? '–' : Number(n).toLocaleString(
 const kgText = (kg) => (kg == null ? '' : Number(kg).toLocaleString('en-US'));
 const whenText = (ts) => new Date(ts).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok', dateStyle: 'short', timeStyle: 'short' });
 
-if (url.searchParams.get('view') === 'check') {
-  try {
-    const mod = await import('./readiness.js');
-    await mod.mount(root, { user, date: url.searchParams.get('date') || todayBkk() });
-  } catch (e) {
-    console.error(e);
-    root.innerHTML = '<div class="page-head"><div class="t"><h1>เช็คความพร้อม พขร.</h1></div></div><p class="muted">หน้านี้กำลังสร้าง</p>';
-  }
-} else {
-  await mountPlan();
-}
+await mountPlan();
 
 async function mountPlan() {
   let day = /^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get('date') || '') ? url.searchParams.get('date') : todayBkk();
@@ -52,7 +43,6 @@ async function mountPlan() {
   root.innerHTML = `
     <div class="page-head" style="margin-bottom: 12px">
       <div class="t"><small>STEP ที่ 1 · งานลากตู้ที่ Sale ตรวจ Draft แล้ว จับคู่คนขับตามวันรับตู้ · ยืนยันแล้วล็อกแพลนของวันนั้น</small><h1>Transport plan</h1></div>
-      <button class="btn orange" type="button" id="to-check">เช็คพขร. รถบริษัท</button>
     </div>
     <div class="datebar">
       <button class="btn sm" type="button" id="prev" aria-label="วันก่อนหน้า">‹</button>
@@ -124,9 +114,8 @@ async function mountPlan() {
         .gte('effective_date', from).lte('effective_date', to),
       sb.from('plan_days').select('plan_date, status').gte('plan_date', from).lte('plan_date', to),
       sb.from('drivers').select('*, heads(plate, province, trailers(plate, province))').order('code'),
-      sb.from('driver_unavailability').select('driver_id, date_from, date_to').lte('date_from', addDays(day, 2)).gte('date_to', day),
-      sb.from('readiness_rounds').select('id, plan_date, sent_at, readiness_items(driver_id, result)').gte('plan_date', day).lte('plan_date', addDays(day, 2))
-        .order('sent_at', { ascending: false }),
+      sb.from('driver_day_status').select('driver_id, day, status').gte('day', day).lte('day', addDays(day, 2)),
+      sb.from('driver_rosters').select('day').gte('day', day).lte('day', addDays(day, 2)),
       sb.from('lookups').select('label').eq('kind', 'service_type').eq('active', true).order('sort'),
       sb.from('jobs').select('effective_date').eq('kind', 'TR').eq('plan_cancel', 'requested'),
     ]);
@@ -140,13 +129,11 @@ async function mountPlan() {
     for (const x of pc.data) perDay.set(x.effective_date, (perDay.get(x.effective_date) || 0) + 1);
     cancelDays = [...perDay].map(([date, n]) => ({ date, n })).sort((a, b) => String(a.date).localeCompare(String(b.date)));
     const confirmedDays = new Set(pds.data.filter((p) => p.status === 'confirmed').map((p) => p.plan_date));
-    const latest = {};
-    for (const r of rr.data) latest[r.plan_date] ||= r;
     fleetCtx = {
       drivers,
       pickups: near.data.filter((x) => confirmedDays.has(x.effective_date)).map((x) => ({ driver_id: x.driver_id, date: x.effective_date })),
-      unavailability: un.data,
-      notReadyOn: (d) => (latest[d]?.readiness_items || []).filter((i) => i.result === 'not_ready').map((i) => i.driver_id),
+      off: un.data,
+      rosters: new Set(rr.data.map((r) => r.day)),
     };
     assign.clear();
     svc.clear();
@@ -156,14 +143,15 @@ async function mountPlan() {
     render();
   }
 
-  const freeOn = (d) => freeCompanyDrivers(d, { ...fleetCtx, notReady: fleetCtx.notReadyOn(d) });
+  const freeOn = (d) => readyCompanyDrivers(d, fleetCtx);
+  const sentOn = (d) => fleetCtx.rosters.has(d);
 
   function render() {
     $('#date').value = day;
     const t = todayBkk();
     const name = (d) => (d === t ? 'วันนี้' : d === addDays(t, 1) ? 'พรุ่งนี้' : d === addDays(t, 2) ? 'มะรืน' : `${dow(d)} ${fmtDate(d).slice(0, 5)}`);
     $('#chips').innerHTML = [0, 1, 2].map((i) => addDays(day, i)).map((d) =>
-      `<button type="button" class="chip" data-chip="${d}" aria-pressed="${d === day}">${name(d)} · รถว่าง <b>${freeOn(d).length}</b> คัน</button>`).join('');
+      `<button type="button" class="chip" data-chip="${d}" aria-pressed="${d === day}">${name(d)} · ${sentOn(d) ? `รถว่าง <b>${freeOn(d).length}</b> คัน` : 'รอ Officer'}</button>`).join('');
 
     // คำขอยกเลิกแพลนจาก ERP KOLA ที่ยังค้าง (ทุกวัน) — กดวันที่เพื่อไปดู
     $('#cancel-notice').innerHTML = cancelDays.length ? `<div class="banner err row" style="margin-bottom: 10px"><b>ERP KOLA ขอยกเลิกแพลน</b>
@@ -235,7 +223,9 @@ async function mountPlan() {
     const list = options(openFor, input.dataset.typed === '1' ? input.value : '');
     let section = '';
     dd.innerHTML = list.length ? list.map((o) => {
-      const head = o.tag !== section ? `<li class="sep" role="presentation">${o.tag === 'partner' ? 'รถร่วม' : o.tag === 'company' ? 'รถบริษัทที่ว่าง' : 'คนขับปัจจุบัน'}</li>` : '';
+      const wait = o.tag === 'partner' && section !== 'company' && !sentOn(day)
+        ? '<li class="sep" role="presentation">รถบริษัท · รอ Fleet Officer ส่งรายชื่อพร้อมรับงาน</li>' : '';
+      const head = o.tag !== section ? `${wait}<li class="sep" role="presentation">${o.tag === 'partner' ? 'รถร่วม' : o.tag === 'company' ? 'รถบริษัทพร้อมรับงาน' : 'คนขับปัจจุบัน'}</li>` : '';
       section = o.tag;
       // ชื่อ + ป้ายประเภทรถ / ทะเบียนหัวลาก - หาง / เบอร์โทร · สถานะ
       const state = o.tag === 'company' ? '<span class="free">ว่าง</span>' : o.tag === 'current' ? '<span class="muted">จับคู่อยู่</span>' : '';
@@ -243,7 +233,7 @@ async function mountPlan() {
       return `${head}<li role="option" data-driver="${o.d.id}" aria-selected="${o.d.id === assign.get(openFor)}">
         <div class="o-name"><b>${esc(o.d.name.trim())}</b> ${kindBadge(o.d)}</div>
         <div class="o-plate">${esc(platesOf(o.d))}</div><div class="o-tel">${tel}</div></li>`;
-    }).join('') : '<li class="sep" role="presentation">ไม่พบคนขับที่ว่าง</li>';
+    }).join('') : `<li class="sep" role="presentation">${sentOn(day) ? 'ไม่พบคนขับที่ว่าง' : 'รถบริษัท · รอ Fleet Officer ส่งรายชื่อพร้อมรับงาน'}</li>`;
     const r = input.getBoundingClientRect();
     Object.assign(dd.style, { top: `${Math.min(r.bottom + 4, window.innerHeight - 240)}px`, left: `${Math.max(8, Math.min(r.left, window.innerWidth - 360))}px` });
     dd.hidden = false;
@@ -335,35 +325,6 @@ async function mountPlan() {
     toast(`คัดลอกข้อความของ ${row.driver.name.trim()} แล้ว · ${row.container_no || ''}`, 'ok');
   }
 
-  // ----- เช็ค พขร. รถบริษัท: หน้าต่างทับหน้าแพลน (ไม่เปลี่ยนหน้า ไม่เปิดแท็บใหม่) -----
-  let checkOpen = false;
-  async function openCheck() {
-    if (checkOpen) return;
-    checkOpen = true;
-    const back = el(`<div class="modal-back"><section class="modal" role="dialog" aria-modal="true" aria-label="เช็คความพร้อม พขร. รถบริษัท">
-      <button class="btn sm modal-x" type="button" data-close aria-label="ปิดหน้าต่าง">✕</button><div class="modal-body"></div></section></div>`);
-    document.body.append(back);
-    let view = null;
-    const close = async () => {
-      if (view?.dirty() && !(await confirmDialog('มีรายการที่ยังไม่ได้ส่ง ปิดหน้าต่างโดยไม่ส่ง?'))) return;
-      view?.destroy();
-      back.remove();
-      document.removeEventListener('keydown', onKey);
-      checkOpen = false;
-      if (!dirty) await load(); // ผลเช็คล่าสุดมีผลกับรถว่างและรายชื่อคนขับ
-    };
-    const onKey = (e) => { if (e.key === 'Escape') close(); };
-    document.addEventListener('keydown', onKey);
-    back.addEventListener('click', (e) => { if (e.target === back || e.target.closest('[data-close]')) close(); });
-    back.querySelector('[data-close]').focus();
-    try {
-      const mod = await import('./readiness.js');
-      view = await mod.mount(back.querySelector('.modal-body'), { user, date: day, embedded: true });
-    } catch (err) {
-      toastError(err);
-    }
-  }
-
   // ----- ปุ่ม -----
   async function changeDay(d) {
     if (dirty && !(await confirmDialog('มีการแก้ไขที่ยังไม่บันทึก เปลี่ยนวันโดยไม่บันทึก?'))) return render();
@@ -392,7 +353,6 @@ async function mountPlan() {
     if (!t) return;
     if (t.dataset.chip) return changeDay(t.dataset.chip);
     if (t.matches('[data-clear]')) return setDriver(t.closest('tr').dataset.job, null);
-    if (t.id === 'to-check') return openCheck();
     if (t.dataset.copyBl != null) return copyBl(t.dataset.copyBl).catch(toastError);
     if (t.dataset.copyJob) return copyJob(t.dataset.copyJob).catch(toastError);
     if (t.dataset.planCancel) return cancelPlan(t.dataset.planCancel);
@@ -437,7 +397,7 @@ async function mountPlan() {
     toast(`บันทึกน้ำหนักจริงแล้ว · ${x.container_no || x.job_no}`, 'ok');
   }
 
-  // ----- Realtime: คนอื่นแก้แพลน / Sale ส่งงานเพิ่ม / ผลเช็คความพร้อม -----
+  // ----- Realtime: คนอื่นแก้แพลน / Sale ส่งงานเพิ่ม / Fleet Officer ตั้งสถานะ พขร. หรือส่งรายชื่อพร้อมรับงาน -----
   let timer;
   let pendingLoad = false;
   root.addEventListener('focusout', (e) => {
@@ -455,7 +415,8 @@ async function mountPlan() {
   sb.channel('plan-page')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'jobs' }, onChange)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'plan_days' }, onChange)
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'readiness_items' }, onChange)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'driver_day_status' }, onChange)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'driver_rosters' }, onChange)
     // น้ำหนักจริงที่คนอื่นกรอก: แก้เฉพาะช่องนั้น ไม่รีเฟรชทั้งหน้า ไม่ขึ้นแถบเตือน (คนขับที่เลือกค้างไว้ไม่หาย)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'job_weights' }, (p) => {
       const id = p.new?.job_id || p.old?.job_id;

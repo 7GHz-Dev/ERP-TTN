@@ -32,8 +32,9 @@ describe('role names and home pages', () => {
     expect(ROLE_LABEL.manager).toBe('Fleet Manager');
     expect(ALL_ROLES).toEqual(Object.keys(ROLE_LABEL));
   });
-  it('all three Fleet roles start on the Transport plan', () => {
-    for (const r of ['planner', 'readiness', 'manager']) expect(homeFor(r), r).toBe('/plan');
+  it('Senior Fleet and Fleet Manager start on the Transport plan; Fleet Officer on จัดการ พขร.', () => {
+    for (const r of ['planner', 'manager']) expect(homeFor(r), r).toBe('/plan');
+    expect(homeFor('readiness')).toBe('/fleet-data');
     expect(homeFor('account')).toBe('/account');
     expect(homeFor('sale')).toBe('/sale');
     expect(homeFor('admin')).toBe('/sale');

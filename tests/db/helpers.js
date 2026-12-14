@@ -69,6 +69,9 @@ const CLEANUP = [
   `delete from public.office_batches where created_by = any($1)`,
   `delete from public.plan_days d where not exists (select 1 from public.jobs j where j.effective_date = d.plan_date
      and not (coalesce(j.created_by = any($1), false) or coalesce(j.source_ref, '') like 'TEST-%'))`,
+  `delete from public.job_status_logs where created_by = any($1)`,
+  `delete from public.driver_day_status where created_by = any($1)`,
+  `delete from public.driver_rosters where sent_by = any($1)`,
   `delete from public.jobs where created_by = any($1) or source_ref like 'TEST-%'`,
   `delete from public.kola_plan_rounds where id like 'TEST-%'`,
   `delete from public.revenue_profiles where created_by = any($1)`,

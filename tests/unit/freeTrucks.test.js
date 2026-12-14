@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { freeCompanyDrivers, busyReason } from '../../public/js/lib/freeTrucks.js';
+import { freeCompanyDrivers, busyReason, readyCompanyDrivers } from '../../public/js/lib/freeTrucks.js';
 
 const company = Array.from({ length: 10 }, (_, i) => ({
   id: 'C' + String(i + 1).padStart(2, '0'), kind: 'company', employment: 'employed', active: true,
 }));
 const ids = (list) => list.map((d) => d.id);
-const ctx = (over = {}) => ({ drivers: company, pickups: [], unavailability: [], notReady: [], ...over });
+const ctx = (over = {}) => ({ drivers: company, pickups: [], off: [], ...over });
 const pick = (date, list) => list.map((driver_id) => ({ driver_id, date }));
 
 const A = ['C01', 'C02', 'C03', 'C04', 'C06', 'C08', 'C10'];
@@ -44,14 +44,10 @@ describe('freeCompanyDrivers', () => {
     expect(ids(freeCompanyDrivers('2026-12-01', c))).not.toContain('C02');
   });
 
-  it('leave covers only its own dates', () => {
-    const c = ctx({ unavailability: [{ driver_id: 'C03', date_from: '2026-12-01', date_to: '2026-12-01' }] });
+  it('leave covers only its own day (Fleet Officer sets ลางาน / ซ่อมรถ per day)', () => {
+    const c = ctx({ off: [{ driver_id: 'C03', day: '2026-12-01', status: 'ลางาน' }] });
     expect(ids(freeCompanyDrivers('2026-12-01', c))).not.toContain('C03');
     expect(ids(freeCompanyDrivers('2026-12-02', c))).toContain('C03');
-  });
-
-  it('drivers answered not ready are excluded', () => {
-    expect(ids(freeCompanyDrivers('2026-12-01', ctx({ notReady: ['C04'] })))).not.toContain('C04');
   });
 
   it('partners, resigned and inactive drivers are never counted', () => {
@@ -69,12 +65,26 @@ describe('busyReason', () => {
   it('names why a driver is not free', () => {
     const c = ctx({
       pickups: pick('2026-11-30', ['C01']),
-      unavailability: [{ driver_id: 'C02', date_from: '2026-11-29', date_to: '2026-12-03' }],
-      notReady: ['C03'],
+      off: [{ driver_id: 'C02', day: '2026-12-01', status: 'ซ่อมรถ' }],
     });
     expect(busyReason('C01', '2026-12-01', c)).toBe('pickup');
-    expect(busyReason('C02', '2026-12-01', c)).toBe('unavailable');
-    expect(busyReason('C03', '2026-12-01', c)).toBe('not_ready');
+    expect(busyReason('C02', '2026-12-01', c)).toBe('off');
     expect(busyReason('C04', '2026-12-01', c)).toBe(null);
+  });
+});
+
+describe('readyCompanyDrivers (company drivers the plan may use)', () => {
+  it('is empty before the Fleet Officer sends the roster for that day', () => {
+    expect(readyCompanyDrivers('2026-12-01', ctx({ rosters: new Set(['2026-12-02']) }))).toEqual([]);
+    expect(readyCompanyDrivers('2026-12-01', ctx())).toEqual([]);
+  });
+
+  it('after sending, leave, repair and trips are excluded', () => {
+    const c = ctx({
+      rosters: new Set(['2026-12-01']),
+      pickups: pick('2026-11-30', ['C01']),
+      off: [{ driver_id: 'C02', day: '2026-12-01', status: 'ลางาน' }, { driver_id: 'C03', day: '2026-12-01', status: 'ซ่อมรถ' }],
+    });
+    expect(ids(readyCompanyDrivers('2026-12-01', c))).toEqual(['C04', 'C05', 'C06', 'C07', 'C08', 'C09', 'C10']);
   });
 });

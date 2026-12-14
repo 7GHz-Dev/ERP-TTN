@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { loginAs, cleanup, sql } from './fixtures.js';
+import { loginAs, cleanup, sql, sendRoster } from './fixtures.js';
 import { asRole } from '../db/helpers.js';
 
 const tag = randomUUID().slice(0, 6).toUpperCase();
@@ -25,6 +25,8 @@ test.beforeAll(async () => {
   ok(await sale.rpc('request_invoice', { p_job_ids: jobs.map((j) => j.id), p_child_ids: [], p_credit_days: 30 }));
   [c01] = await sql(`select id, name from public.drivers where code = 'C01'`);
   [{ n: base }] = await sql(`select count(*)::int n from public.drivers where kind = 'company' and employment = 'employed' and active`);
+  await sendRoster(DAY);
+  await sendRoster(NEXT);
 });
 test.afterAll(cleanup);
 
@@ -59,7 +61,7 @@ test('assigning C01 removes it from other rows; confirming takes it off this day
   await expect(row(0).getByRole('combobox', { name: /^คนขับ/ })).toBeEnabled();
 });
 
-// ----- รายชื่อคนขับแบบชัดเจน · คัดลอกข้อความ · เช็ค พขร. เป็นหน้าต่าง -----
+// ----- รายชื่อคนขับแบบชัดเจน · คัดลอกข้อความ -----
 const plates = (r) => [[r.h_plate, r.h_prov], [r.t_plate, r.t_prov]].map((p) => p.filter(Boolean).map((s) => s.trim()).join(' ')).filter(Boolean).join(' - ');
 const DRIVER_SQL = `select d.id, d.name, d.phone, d.plate_text, h.plate h_plate, h.province h_prov, t.plate t_plate, t.province t_prov
   from public.drivers d left join public.heads h on h.id = d.head_id left join public.trailers t on t.head_id = h.id`;
@@ -142,30 +144,6 @@ test('each container shows the Shipper that KOLA sent, in its own column after J
   await expect(cell(1)).toHaveText(''); // งานที่เปิดเองที่ TTN ไม่มี Shipper
   // แถว BL ยาวถึงช่องคนขับพอดี
   await expect(page.locator(`[data-bl="TESTBL${tag}"] > td`).first()).toHaveAttribute('colspan', String(await heads.count() - 1));
-});
-
-test('เช็คพขร. opens as a window over the plan: same page, no new tab', async ({ page, context }) => {
-  await loginAs(page, 'planner');
-  await page.goto(`/plan?date=${DAY}`);
-  await page.getByRole('button', { name: 'เช็คพขร. รถบริษัท' }).click();
-  const win = page.getByRole('dialog', { name: 'เช็คความพร้อม พขร. รถบริษัท' });
-  await expect(win.getByLabel('เลือก C01')).toBeVisible();
-  await expect(win.getByLabel('วันรับตู้')).toHaveValue(DAY);
-  expect(new URL(page.url()).search).toBe(`?date=${DAY}`);
-  expect(context.pages()).toHaveLength(1);
-  await expect(page.locator(`[data-bl="TESTBL${tag}"]`)).toBeVisible(); // หน้าแพลนยังอยู่ข้างหลัง
-  // เปลี่ยนวันในหน้าต่าง ไม่เปลี่ยนที่อยู่ของหน้า
-  await win.getByLabel('วันรับตู้').fill(NEXT);
-  await expect(win.locator('h2')).toContainText('11/06/2099');
-  expect(new URL(page.url()).search).toBe(`?date=${DAY}`);
-
-  await win.getByRole('button', { name: 'ปิดหน้าต่าง' }).click();
-  await expect(win).toBeHidden();
-  // เปิดซ้ำได้ และปิดด้วย Escape
-  await page.getByRole('button', { name: 'เช็คพขร. รถบริษัท' }).click();
-  await expect(win.getByLabel('เลือก C01')).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(win).toBeHidden();
 });
 
 // ----- 3 ตำแหน่ง: Senior Fleet จัดแพลน · Fleet Officer กรอกน้ำหนักจริง · Fleet Manager ทำได้ทั้งสองอย่าง -----
@@ -255,4 +233,42 @@ test('Fleet Manager starts on the plan and can both pick drivers and type the we
   await weightBox(page, 0).press('Enter');
   await expect(page.locator('.toast.ok', { hasText: 'บันทึกน้ำหนักจริงแล้ว' })).toBeVisible();
   expect(await kgOf(0)).toBe(9999);
+});
+
+// ----- รถบริษัทในแพลน = พร้อมรับงานที่ Fleet Officer ส่งยืนยัน (หน้า จัดการ พขร.) -----
+test('before the officer sends, the plan has no company drivers and says so', async ({ page }) => {
+  const WAIT = '2099-06-20';
+  const sale = await asRole('sale');
+  const j = ok(await sale.rpc('job_create', { p: {
+    kind: 'TR', customer: `TEST ลูกค้า ${tag}`, service_type: 'Import Cons', description: 'Used car', bl_no: `TESTBLW${tag}`,
+    effective_date: WAIT, origin: 'LCH', destination: 'MSFZ', container_no: `TSTW${String(Date.now()).slice(-7)}`,
+  } }));
+  ok(await sale.rpc('job_apply_profile', { p_job: j.id, p_profile: null }));
+  ok(await sale.rpc('job_check', { p_ids: [j.id] }));
+  await loginAs(page, 'planner');
+  await page.goto(`/plan?date=${WAIT}`);
+  await expect(page.getByRole('button', { name: 'เช็คพขร. รถบริษัท' })).toHaveCount(0);
+  await expect(page.locator(`[data-chip="${WAIT}"]`)).toContainText('รอ Officer');
+  await page.locator(`tr[data-job="${j.id}"]`).getByRole('combobox', { name: /^คนขับ/ }).click();
+  await expect(page.locator('#dd')).toContainText('รอ Fleet Officer ส่งรายชื่อพร้อมรับงาน');
+  await expect(page.getByRole('option', { name: new RegExp(c01.name) })).toHaveCount(0);
+  await expect(page.getByRole('option')).not.toHaveCount(0); // รถร่วมยังเลือกได้
+});
+
+test('leave set by the officer removes the driver from the list right away', async ({ page }) => {
+  const [c03] = await sql(`select id, name from public.drivers where code = 'C03'`);
+  const [c04] = await sql(`select id, name from public.drivers where code = 'C04'`);
+  await loginAs(page, 'planner');
+  await page.goto(`/plan?date=${DAY}`);
+  const pick = page.locator(`tr[data-job="${jobs[1].id}"]`).getByRole('combobox', { name: /^คนขับ/ });
+  await expect(page.locator(`[data-chip="${DAY}"]`)).toContainText(`รถว่าง ${base} คัน`); // แพลนวันนี้เป็นร่าง: คนที่จัดไว้ยังนับเป็นว่าง
+  await pick.click();
+  await expect(page.locator('#dd')).toContainText('รถบริษัทพร้อมรับงาน');
+  await expect(page.getByRole('option', { name: new RegExp(c03.name) })).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  ok(await (await asRole('readiness')).rpc('driver_day_set', { p_driver: c03.id, p_day: DAY, p_status: 'ลางาน', p_note: null }));
+  await expect(page.locator(`[data-chip="${DAY}"]`)).toContainText(`รถว่าง ${base - 1} คัน`); // ขึ้นเองทันที (Realtime)
+  await pick.click();
+  await expect(page.getByRole('option', { name: new RegExp(c03.name) })).toHaveCount(0);
+  await expect(page.getByRole('option', { name: new RegExp(c04.name) })).toHaveCount(1);
 });

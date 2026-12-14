@@ -5,6 +5,7 @@ import { asRole, idOf, cleanup, sql } from './helpers.js';
 
 let client;
 beforeAll(async () => {
+  await asRole('readiness');
   await asRole('planner');
   await asRole('sale');
   client = new pg.Client({ connectionString: process.env.SUPABASE_DB_URL, ssl: { rejectUnauthorized: false } });
@@ -43,7 +44,7 @@ const SHEET = {
 
 describe('fleet_sync (the sheet is the master copy)', () => {
   it('makes the fleet match the sheet; anything not in the sheet is turned off, never deleted', async () => {
-    await asUserRolledBack('t_planner', async (q) => {
+    await asUserRolledBack('t_readiness', async (q) => {
       // นับจากข้อมูลจริงตอนนี้ (มาจากชีตจริง) · SHEET มีรถร่วมเดิมแค่ กำพล แสงทิม
       const [now] = await q(`select (select count(*)::int from public.drivers where kind = 'partner' and active) active_partners,
                                     (select count(*)::int from public.drivers where kind = 'partner') partners,
@@ -82,7 +83,7 @@ describe('fleet_sync (the sheet is the master copy)', () => {
   });
 
   it('running the same sheet twice changes nothing the second time', async () => {
-    await asUserRolledBack('t_planner', async (q) => {
+    await asUserRolledBack('t_readiness', async (q) => {
       await q('select public.fleet_sync($1::jsonb)', [JSON.stringify(SHEET)]);
       const [{ fleet_sync: r }] = await q('select public.fleet_sync($1::jsonb)', [JSON.stringify(SHEET)]);
       expect(r).toEqual({
@@ -93,7 +94,7 @@ describe('fleet_sync (the sheet is the master copy)', () => {
   });
 
   it('codes keep counting past the padding (P1000, not a cut-off P10)', async () => {
-    await asUserRolledBack('t_planner', async (q) => {
+    await asUserRolledBack('t_readiness', async (q) => {
       await q(`insert into public.drivers (code, kind, name) values ('P999', 'partner', 'TEST เก้าสิบเก้า')`);
       await q('select public.fleet_sync($1::jsonb)', [JSON.stringify({ ...SHEET, partners: [...SHEET.partners, { name: 'TEST เก้าสิบเก้า' }] })]);
       const [p] = await q(`select code from public.drivers where name = 'TEST ร่วมใหม่'`);
@@ -101,19 +102,21 @@ describe('fleet_sync (the sheet is the master copy)', () => {
     });
   });
 
-  it('only planner and admin may sync', async () => {
-    await expect(asUserRolledBack('t_sale', (q) => q('select public.fleet_sync($1::jsonb)', [JSON.stringify(SHEET)])))
-      .rejects.toThrow('ไม่มีสิทธิ์แก้ข้อมูลรถ');
+  it('only Fleet Officer (+ Fleet Manager) and admin may sync; Senior Fleet views only', async () => {
+    for (const u of ['t_sale', 't_planner']) {
+      await expect(asUserRolledBack(u, (q) => q('select public.fleet_sync($1::jsonb)', [JSON.stringify(SHEET)])), u)
+        .rejects.toThrow('ไม่มีสิทธิ์แก้ข้อมูลรถ');
+    }
   });
 });
 
 describe('partner payee data (bank accounts)', () => {
-  it('planner writes it, account reads it, other roles see nothing and account cannot change it', async () => {
-    const planner = await asRole('planner');
-    const { data: d, error: e1 } = await planner.from('drivers').insert({ code: 'PT01', kind: 'partner', name: 'TEST ผู้รับเงิน' }).select('id').single();
+  it('Fleet Officer writes it, Senior Fleet and account read it, other roles see nothing and account cannot change it', async () => {
+    const officer = await asRole('readiness');
+    const { data: d, error: e1 } = await officer.from('drivers').insert({ code: 'PT01', kind: 'partner', name: 'TEST ผู้รับเงิน' }).select('id').single();
     expect(e1).toBeNull();
     const row = { driver_id: d.id, payee_type: 'นิติบุคคล', tax_name: 'TEST หจก.', account_name: 'TEST หจก.', bank: 'TEST ธนาคาร', account_no: '000-0-00000-0' };
-    expect((await planner.from('partner_payees').upsert(row)).error).toBeNull();
+    expect((await officer.from('partner_payees').upsert(row)).error).toBeNull();
 
     const account = await asRole('account');
     const seen = await account.from('partner_payees').select('account_no').eq('driver_id', d.id);
@@ -123,11 +126,15 @@ describe('partner payee data (bank accounts)', () => {
     const [after] = await sql('select account_no from public.partner_payees where driver_id = $1', [d.id]);
     expect(after.account_no).toBe('000-0-00000-0');
 
-    for (const role of ['sale', 'sale_kola', 'readiness']) {
+    const senior = await asRole('planner');
+    expect((await senior.from('partner_payees').select('account_no').eq('driver_id', d.id)).data).toEqual([{ account_no: '000-0-00000-0' }]);
+    await senior.from('partner_payees').update({ account_no: '999' }).eq('driver_id', d.id);
+    expect((await sql('select account_no from public.partner_payees where driver_id = $1', [d.id]))[0].account_no).toBe('000-0-00000-0');
+    for (const role of ['sale', 'sale_kola']) {
       const c = await asRole(role);
       expect((await c.from('partner_payees').select('driver_id')).data, role).toEqual([]);
     }
-    // Fleet Manager ทำได้ทุกอย่างของ Senior Fleet — เห็นข้อมูลผู้รับเงินรถร่วมด้วย
+    // Fleet Manager ทำได้ทุกอย่างของ Fleet Officer — เห็นข้อมูลผู้รับเงินรถร่วมด้วย
     const fm = await asRole('manager');
     expect((await fm.from('partner_payees').select('account_no').eq('driver_id', d.id)).data).toEqual([{ account_no: '000-0-00000-0' }]);
   });

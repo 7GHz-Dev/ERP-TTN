@@ -3,62 +3,71 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ข้อมูลรถ · TTN Fleet</title>
+<title>จัดการ พขร. · TTN Fleet</title>
 <link rel="stylesheet" href="/css/app.css">
 <style>
-/* ข้อมูลรถ (แบบ B-10): แท็บหัวข้อแนวนอน · วันไม่ว่าง = ตารางวัน (พขร. × วัน) + ฟอร์มเพิ่มด้านขวา + รายการด้านล่าง */
+/* จัดการ พขร. (แบบ B-10): แท็บหัวข้อแนวนอน · แท็บ 1 ตารางงาน พขร. บริษัท (pages/driver-schedule.js) · แท็บ 2–3 ตารางข้อมูล + ฟอร์มแก้ไข */
 .fd-panel { display: flex; flex-direction: column; gap: 14px; }
-.fd-split { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; }
-.fd-split > .card:first-child { flex: 999 1 640px; min-width: 0; }
+.ds-bar { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; }
+.ds-bar .field { flex-direction: row; align-items: center; gap: 6px; }
+.chip { border: 1px solid var(--line-strong); background: #fff; border-radius: 999px; padding: 5px 12px; cursor: pointer; font: inherit; font-size: 13px; color: var(--text-2); }
+.chip[aria-pressed="true"] { background: var(--navy); color: #fff; border-color: transparent; }
+.ds-set { display: inline-flex; gap: 4px; }
+.ds-set button { height: 30px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: #fff; font: inherit; font-size: 13px;
+  color: var(--text-2); cursor: pointer; white-space: nowrap; }
+.ds-set button:hover { border-color: var(--muted); }
+.ds-set button:disabled { cursor: wait; opacity: .6; }
+.ds-set button[aria-pressed="true"] { font-weight: 600; }
+.ds-set button[aria-pressed="true"][data-set="ว่างงาน"] { background: var(--ok-bg); border-color: var(--ok); color: var(--ok); }
+.ds-set button[aria-pressed="true"][data-set="ลางาน"] { background: var(--err-bg); border-color: var(--err); color: var(--err); }
+.ds-set button[aria-pressed="true"][data-set="ซ่อมรถ"] { background: var(--warn-bg); border-color: #D97706; color: var(--warn); }
+.ds-note { width: 100%; min-width: 120px; }
+.ds-foot { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; font-size: 13px; color: var(--text-2); }
+.ds-foot b { font-family: var(--mono); }
 .fd-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; font-size: 12px; color: var(--text-2); }
 .fd-legend span { display: inline-flex; gap: 5px; align-items: center; }
-.fd-legend i { width: 14px; height: 14px; border-radius: 4px; }
+.fd-legend i.x { width: 14px; height: 14px; border-radius: 4px; }
 .x { display: block; height: 24px; border-radius: 5px; }
-.x.lv { background: #F8C9C4; } .x.rp { background: #FBD38D; } .x.ot { background: #CBD5E1; } .x.jb { background: #BFD3FB; } .x.jb2 { background: #DCE7FD; }
-.x.clash { box-shadow: inset 0 0 0 2px var(--err); }
+.x.lv { background: #F8C9C4; } .x.rp { background: #FBD38D; } .x.jb { background: #BFD3FB; } .x.jb2 { background: #DCE7FD; }
+.sent-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); vertical-align: middle; }
 .fd-range { display: inline-flex; gap: 4px; align-items: center; }
 #range { font-size: 13px; }
-.fd-split .hd > .grow { flex: 1 1 320px; }
 table.dgrid { width: 100%; min-width: 820px; border-collapse: separate; border-spacing: 0; font-size: 12px; table-layout: fixed; }
 table.dgrid th { font-weight: 500; color: var(--muted); padding: 5px 0; border-bottom: 1px solid var(--line); text-align: center; background: var(--head-bg); line-height: 1.2; }
 table.dgrid thead th small { display: block; font-size: 10.5px; color: var(--faint); }
 table.dgrid th.today { color: var(--text); font-weight: 700; }
 table.dgrid thead th.today small { color: var(--primary); }
 table.dgrid th.sun { background: #F1F5F9; }
+table.dgrid th.sel { box-shadow: inset 0 -3px 0 var(--orange); color: var(--text); }
 table.dgrid thead th:first-child, table.dgrid tbody th { width: 190px; text-align: center; padding: 0 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 table.dgrid tbody th { font-weight: 500; color: var(--text); border-bottom: 1px solid var(--line-soft); background: #fff; }
 table.dgrid tbody th small { color: var(--faint); font-family: var(--mono); margin-right: 6px; font-size: 11px; }
-table.dgrid tbody th .badge { margin-left: 6px; font-size: 10.5px; padding: 0 6px; }
 table.dgrid td { height: 34px; padding: 2px; border-bottom: 1px solid var(--line-soft); border-left: 1px solid #F1F5F9; }
 table.dgrid td.today { background: #F5F8FF; }
+table.dgrid td.sel { background: #FFF7E6; }
 table.dgrid td[data-day] { cursor: pointer; }
 table.dgrid td[data-day]:hover { background: var(--primary-soft); }
-table.dgrid tr.sep th { text-align: left; background: var(--head-bg); color: var(--muted); font-size: 11px; font-weight: 600; height: 26px; }
-.fd-form { flex: 1 1 260px; max-width: 340px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; position: sticky; top: calc(var(--top-h) + 14px); }
-.fd-form .two { display: flex; gap: 8px; }
-.fd-form .two .field { flex: 1; min-width: 0; }
-.fd-form .two input { width: 100%; }
-.fd-form fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
-.fd-form fieldset legend { padding: 0; margin-bottom: 4px; }
-.kind { display: flex; gap: 4px; }
-.kind label { flex: 1; }
-.kind input { position: absolute; opacity: 0; pointer-events: none; }
-.kind span { display: flex; align-items: center; justify-content: center; height: 32px; border: 1px solid var(--line-strong); border-radius: 8px; background: #fff; color: var(--text);
-  font-size: 13px; cursor: pointer; }
-.kind input:focus-visible + span { outline: 2px solid var(--primary); outline-offset: 2px; }
-.kind input:checked + span { font-weight: 600; }
-.kind input[value="ลา"]:checked + span { background: var(--err-bg); border-color: var(--err); color: var(--err); }
-.kind input[value="ซ่อมรถ"]:checked + span { background: var(--warn-bg); border-color: #D97706; color: var(--warn); }
-.kind input[value="อื่นๆ"]:checked + span { background: #F1F5F9; border-color: var(--muted); color: var(--text-2); }
-.fd-form .btn.orange { height: 40px; justify-content: center; }
-.fd-form .hint { font-size: 12px; color: var(--muted); margin: 0; }
-@media (max-width: 1000px) { .fd-form { position: static; max-width: none; } }
+/* สถานะงานวันนี้: หน้าต่างอัปเดตสถานะตู้ */
+dialog.ds-dlg { width: min(560px, calc(100vw - 24px)); border: 0; border-radius: 14px; padding: 0; box-shadow: 0 16px 48px rgba(17, 24, 39, .28); }
+dialog.ds-dlg::backdrop { background: rgba(11, 27, 51, .45); }
+.ds-dlg form { display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; }
+.ds-dlg h2 { margin: 0; font-size: 16px; }
+.ds-dlg .x-close { position: absolute; top: 10px; right: 10px; }
+.ds-pick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.ds-pick button { min-height: 38px; border: 1px solid var(--line-strong); border-radius: 8px; background: #fff; font: inherit; font-size: 13px; cursor: pointer; color: var(--text); }
+.ds-pick button[aria-pressed="true"] { background: var(--navy); border-color: var(--navy); color: #fff; font-weight: 600; }
+.ds-photo { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.ds-photo img { width: 96px; height: 72px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+.ds-hist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; max-height: 220px; overflow: auto; }
+.ds-hist li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; border-top: 1px solid var(--line-soft); padding-top: 6px; }
+.ds-dlg .btn.orange { justify-content: center; height: 40px; }
+@media (max-width: 640px) { .ds-pick { grid-template-columns: repeat(2, 1fr); } }
 </style>
 </head>
 <body>
 <main class="page">
-  <div class="desk-bar"><div class="grow"><h1>ข้อมูลรถ</h1><p class="muted" id="summary">กำลังโหลด…</p></div>
-    <button class="btn" type="button" id="sync-open" data-roles="admin,planner" hidden>ดึงข้อมูลจากชีต</button></div>
+  <div class="desk-bar"><div class="grow"><h1>จัดการ พขร.</h1><p class="muted" id="summary">กำลังโหลด…</p></div>
+    <button class="btn" type="button" id="sync-open" data-roles="admin,readiness,manager" hidden>ดึงข้อมูลจากชีต</button></div>
   <section class="card" id="sync" aria-labelledby="sync-h" hidden>
     <div class="hd"><div class="grow"><h2 id="sync-h">ดึงข้อมูลจาก Google Sheet</h2>
       <p class="muted">ชีตเป็นหลัก: ข้อมูลรถในระบบจะถูกปรับให้ตรงกับชีต Data - รถบริษัท และ Data - รถร่วม รวมถึงการผูก พขร. + หัว + หาง ·
@@ -75,7 +84,7 @@ table.dgrid tr.sep th { text-align: left; background: var(--head-bg); color: var
         <button class="btn" type="button" id="sync-close">ยกเลิก</button></div>
     </div>
   </section>
-  <div class="tabs compact fd-tabs" id="side" role="tablist" aria-label="หัวข้อข้อมูลรถ"></div>
+  <div class="tabs compact fd-tabs" id="side" role="tablist" aria-label="หัวข้อจัดการ พขร."></div>
   <div id="panel" class="fd-panel" role="tabpanel"></div>
 </main>
 <script type="module" src="/js/pages/fleet-data.js"></script>

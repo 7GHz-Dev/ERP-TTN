@@ -41,12 +41,12 @@ describe('fleet master data and seed', () => {
     expect(r).toBe(6);
   });
 
-  it('sale cannot update drivers; planner can', async () => {
+  it('sale cannot update drivers; Fleet Officer can (Senior Fleet views only since 14 ธ.ค. 69)', async () => {
     const sale = await asRole('sale');
     const s = await sale.from('drivers').update({ note: 'x' }).eq('code', 'C01').select();
     expect(s.data ?? []).toHaveLength(0);
-    const planner = await asRole('planner');
-    const p = await planner.from('drivers').update({ note: null }).eq('code', 'C01').select();
+    const officer = await asRole('readiness');
+    const p = await officer.from('drivers').update({ note: null }).eq('code', 'C01').select();
     expect(p.error).toBeNull();
     expect(p.data).toHaveLength(1);
   });
@@ -61,7 +61,7 @@ describe('fleet master data and seed', () => {
     expect(no.error).not.toBeNull();
   });
 
-  it('sale cannot rebind trailers (fleet_set_trailer is planner/admin)', async () => {
+  it('sale cannot rebind trailers (fleet_set_trailer is Fleet Officer/admin)', async () => {
     const sale = await asRole('sale');
     const [h] = await sql(`select id from public.heads limit 1`);
     const r = await sale.rpc('fleet_set_trailer', { p_head: h.id, p_trailer: null });

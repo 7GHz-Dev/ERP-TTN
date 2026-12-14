@@ -56,7 +56,7 @@ test('Sale KOLA and Sale งานทั่วไป each see only their own job
 test('accounting has its own page with a separate queue per desk; the menu follows the workflow', async ({ page }) => {
   await loginAs(page, 'account');
   await expect(page).toHaveURL(/\/account/);
-  await expect(page.locator('.app-nav a')).toHaveText(['Sale', 'บัญชี', 'Transport plan', 'ข้อมูลรถ', 'รูปแบบรายได้']);
+  await expect(page.locator('.app-nav a')).toHaveText(['Sale', 'บัญชี', 'Transport plan', 'จัดการ พขร.', 'รูปแบบรายได้']);
 
   // ฝั่ง Sale สลับที่ปุ่มด้านบน · ขั้นตอนของบัญชีเป็นแท็บแบบหน้า Sale
   const desk = page.getByRole('group', { name: 'ฝั่ง Sale' });

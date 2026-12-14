@@ -39,6 +39,13 @@ export async function loginAs(page, role) {
   return u;
 }
 
+// Fleet Officer ส่งยืนยันรายชื่อพร้อมรับงานของวัน day (หน้า จัดการ พขร.) — ก่อนส่ง แพลนวันนั้นไม่มีรถบริษัทให้เลือก
+export async function sendRoster(day) {
+  const r = await (await asRole('readiness')).rpc('driver_roster_send', { p_day: day });
+  if (r.error) throw r.error;
+  return r.data;
+}
+
 export async function logout(page) {
   await page.getByRole('button', { name: 'ออกจากระบบ' }).click();
   await expect(page).toHaveURL(/\/login/);

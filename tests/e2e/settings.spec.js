@@ -16,10 +16,12 @@ test('settings is a list of topics; each topic has the same add / edit / list la
   const perm = page.getByRole('complementary', { name: 'บทบาทแก้อะไรได้บ้าง' });
   await expect(perm.locator('tbody tr')).toHaveCount(7);
   // 3 ตำแหน่งของ Transport plan: Fleet Officer กรอกน้ำหนักจริง · Fleet Manager ทำได้ทั้งของ Senior และ Officer
-  await expect(perm.locator('tbody tr', { hasText: 'Senior Fleet' }).locator('td')).toHaveText(['ดู', 'ดู', 'แก้', 'แก้', 'ดู', '—']);
-  await expect(perm.locator('tbody tr', { hasText: 'Fleet Officer' }).locator('td')).toHaveText(['ดู', 'ดู', 'น้ำหนัก³', 'แก้³', 'ดู', '—']);
+  // จัดการ พขร. (คอลัมน์ พขร.): Fleet Officer แก้ · Senior Fleet ดูอย่างเดียว (14 ธ.ค. 69)
+  await expect(perm.locator('thead th')).toHaveText(['บทบาท', 'Sale', 'บัญชี', 'แพลน', 'พขร.', 'รายได้', 'ตั้งค่า']);
+  await expect(perm.locator('tbody tr', { hasText: 'Senior Fleet' }).locator('td')).toHaveText(['ดู', 'ดู', 'แก้', 'ดู', 'ดู', '—']);
+  await expect(perm.locator('tbody tr', { hasText: 'Fleet Officer' }).locator('td')).toHaveText(['ดู', 'ดู', 'น้ำหนัก³', 'แก้', 'ดู', '—']);
   await expect(perm.locator('tbody tr', { hasText: 'Fleet Manager' }).locator('td')).toHaveText(['ดู', 'ดู', 'แก้⁴', 'แก้', 'ดู', '—']);
-  await expect(perm).toContainText('³ Fleet Officer กรอกน้ำหนักจริง ตอบผลเช็คความพร้อม พขร. และแก้ได้เฉพาะวันไม่ว่าง');
+  await expect(perm).toContainText('³ Fleet Officer กรอกน้ำหนักจริงในหน้าแพลน');
   await expect(perm).toContainText('⁴ Fleet Manager ทำได้ทุกอย่างของ Senior Fleet และ Fleet Officer');
   // ไม่มีช่องกรอกค้างในตาราง แก้ผ่านปุ่ม "แก้ไข"
   await expect(page.locator('#rows input, #rows select')).toHaveCount(0);
