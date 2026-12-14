@@ -80,7 +80,9 @@ test('sale opens a TR with two containers → two Draft jobs under one BL', asyn
   expect(sizes[1][1]).toBeGreaterThan(sizes[0][1]);
   const align = (loc) => loc.evaluate((c) => getComputedStyle(c).textAlign.replace('start', 'left'));
   const cells = group.locator('tr[data-job]').first().locator('td');
-  expect([await align(cells.nth(3)), await align(cells.nth(4))]).toEqual(['left', 'right']);
+  // ข้อมูลในตารางอยู่กึ่งกลางช่อง (ตัวเลขด้วย)
+  expect([await align(cells.nth(3)), await align(cells.nth(4))]).toEqual(['center', 'center']);
+  expect(await align(page.locator('table.dt-tbl thead th').nth(3))).toBe('center');
   // รายการชุดงานตรึงไว้ตอนเลื่อนหน้า
   expect(await page.locator('.bl-list').evaluate((el) => getComputedStyle(el).position)).toBe('sticky');
 

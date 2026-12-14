@@ -100,7 +100,7 @@ const TABLES = {
     rows: company().map((d, i) => ({
       id: d.id, off: d.employment === 'resigned',
       cells: [`<span class="mono muted">${i + 1}</span>`, `<b>${esc(d.name)}</b>`, pair(d) ? `<span class="mono">${esc(pair(d))}</span>` : free,
-        `<span class="mono">${esc(d.phone || '–')}</span>`, status(d.employment === 'employed', 'เป็นพนักงาน', 'ลาออกแล้ว')],
+        `<span class="mono nw">${esc(d.phone || '–')}</span>`, status(d.employment === 'employed', 'เป็นพนักงาน', 'ลาออกแล้ว')],
       text: [d.code, d.name, pair(d), d.phone],
     })),
   }),
@@ -112,7 +112,7 @@ const TABLES = {
       return {
         id: p.id, off: !p.active,
         cells: [`<span class="mono">${esc(p.code)}</span>`, `<b>${esc(p.name)}</b>`, `<span class="mono">${esc(p.plate_text || '–')}</span>`,
-          `<span class="mono">${esc(p.phone || '–')}</span>`, ...pay.map((v) => esc(v || '–')),
+          `<span class="mono nw">${esc(p.phone || '–')}</span>`, ...pay.map((v, i) => (PAY[i][0] === 'account_no' ? `<span class="mono nw">${esc(v || '–')}</span>` : esc(v || '–'))),
           `<span class="muted">${esc(p.note || '')}</span>`, status(p.active, 'ใช้งาน', 'ปิดใช้งาน')],
         text: [p.code, p.name, p.plate_text, p.phone, p.note, ...pay],
       };

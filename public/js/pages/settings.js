@@ -34,7 +34,7 @@ const permBox = (role) => `
   <h2 id="perm-h">บทบาทแก้อะไรได้บ้าง</h2>
   <p>ทุกบทบาทเปิดดูได้ทุกหน้า ยกเว้นตั้งค่า · <span class="e">แก้</span> = แก้ได้ · ดู = ดูอย่างเดียว</p>
   <table class="perm">
-    <thead><tr><th scope="col" style="text-align: left">บทบาท</th>${PAGES.map((p) => `<th scope="col">${p}</th>`).join('')}</tr></thead>
+    <thead><tr><th scope="col">บทบาท</th>${PAGES.map((p) => `<th scope="col">${p}</th>`).join('')}</tr></thead>
     <tbody>${Object.entries(PERMS).map(([r, list]) => `<tr${r === role ? ' class="me"' : ''}><th scope="row">${esc(ROLE_LABEL[r])}</th>
       ${list.map((v) => `<td${v.startsWith('แก้') ? ' class="e"' : ''}>${v}</td>`).join('')}</tr>`).join('')}</tbody>
   </table>

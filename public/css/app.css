@@ -21,6 +21,7 @@ a:hover { color: var(--primary-dk); text-decoration: underline; }
 [hidden] { display: none !important; }
 :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .mono, kbd { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.nw { white-space: nowrap; }
 
 /* ---------- เปลือกหน้า: แถบเมนูไอคอนซ้าย + แถบบน (shell.js) ---------- */
 body.has-rail { padding-left: var(--rail-w); }
@@ -107,15 +108,18 @@ input:disabled, select:disabled, textarea:disabled { background: var(--bg); colo
 .field textarea, textarea.in { height: auto; min-height: 80px; padding: 8px 10px; }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; align-items: end; }
 
-/* ---------- ตาราง: แน่น หัวตารางพื้นเทา ตัวเลขฟอนต์ Mono ---------- */
+/* ---------- ตาราง: แน่น หัวตารางพื้นเทา ตัวเลขฟอนต์ Mono · ข้อมูลทุกช่องอยู่กึ่งกลาง (ผู้ใช้กำหนด 14 ธ.ค. 69) ---------- */
 .tbl-wrap { overflow-x: auto; }
 table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
-table.tbl th { text-align: left; font-size: 12px; color: var(--muted); padding: 9px 12px; border-bottom: 1px solid var(--line); font-weight: 500; white-space: nowrap; background: var(--head-bg); }
-table.tbl td { padding: 8px 12px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+table.tbl th { text-align: center; font-size: 12px; color: var(--muted); padding: 9px 12px; border-bottom: 1px solid var(--line); font-weight: 500; white-space: nowrap; background: var(--head-bg); }
+table.tbl td { padding: 8px 12px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; text-align: center; }
 table.tbl tbody tr:hover td { background: #F8FAFC; }
-table.tbl td.num, table.tbl th.num { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 12.5px; }
+table.tbl td.num, table.tbl th.num { text-align: center; font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 12.5px; }
 table.tbl th.num { font-family: inherit; }
 table.tbl tr.off td { color: var(--faint); }
+/* หัวชุดงาน (แถวกลุ่ม BL ที่คร่อมหลายช่อง) ยังชิดซ้ายเป็นหัวข้อ · กล่องปุ่ม / ป้ายในช่องจัดกึ่งกลางตามช่อง */
+table.tbl tr.grp > td[colspan] { text-align: left; }
+table.tbl td > .row, table.tbl td .tags { justify-content: center; }
 
 /* ---------- ป้าย ---------- */
 .badge { display: inline-flex; align-items: center; font-size: 12px; font-weight: 500; padding: 1px 8px; border-radius: 999px; white-space: nowrap; background: var(--line-soft); color: var(--text-2); }
@@ -193,7 +197,7 @@ table.tbl tr.off td { color: var(--faint); }
 #editor { border-bottom: 1px solid var(--line-soft); background: var(--head-bg); }
 #editor .actions { display: flex; gap: 8px; align-items: end; }
 #editor .hint { grid-column: 1 / -1; margin: 0; font-size: 12px; }
-#rows td.act { text-align: right; white-space: nowrap; }
+#rows td.act { text-align: center; white-space: nowrap; }
 #rows .btn.sm { height: 28px; }
 .empty { padding: 28px 16px; text-align: center; color: var(--muted); }
 
