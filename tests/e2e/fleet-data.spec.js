@@ -6,7 +6,9 @@ import { loginAs, logout, cleanup, sql } from './fixtures.js';
 
 // ข้อมูลรถเป็นข้อมูลจริง: จำสถานะเดิมแล้วคืนค่าหลังทดสอบ · รถร่วมที่ทดสอบใช้ชื่อ TEST และลบทิ้ง
 let before;
+let C01 = ''; // ชื่อจริงของ C01 — เปลี่ยนได้ (แก้ในระบบ / ดึงจากชีต) จึงอ่านจากฐานข้อมูล
 test.beforeAll(async () => {
+  C01 = (await sql(`select name from public.drivers where code = 'C01'`))[0].name.trim();
   before = {
     drivers: await sql(`select id, employment, head_id from public.drivers where kind = 'company'`),
     trailers: await sql(`select id, head_id from public.trailers`),
@@ -37,7 +39,7 @@ test('จัดการ พขร. has 3 tabs (company driver schedule · compa
   // ตารางอ่านอย่างเดียว แก้ผ่านปุ่ม "แก้ไข"
   await expect(page.locator('#rows input, #rows select')).toHaveCount(0);
   // ทะเบียนรถแสดงแบบชีต: หัว - หาง
-  await expect(row(page, 'บุญส่ง เคนดา')).toContainText('70-6588');
+  await expect(row(page, C01)).toContainText('70-6588');
   await page.getByRole('tab', { name: /^ข้อมูลรถร่วม/ }).click();
   await expect(page.locator('#panel h2')).toHaveText('ข้อมูลรถร่วม');
   await expect(page).toHaveURL(/topic=partners/);
@@ -65,11 +67,11 @@ test('Fleet Officer swaps the trailers of two heads', async ({ page }) => {
   await page.goto('/fleet-data?topic=drivers');
   const [t2] = await sql(`select t.id from public.trailers t where t.plate = '70-6591'`);
   const [c02] = await sql(`select name from public.drivers where code = 'C02'`);   // ชื่อจริงเปลี่ยนได้ (แก้ในระบบ / ดึงจากชีต)
-  await row(page, 'บุญส่ง เคนดา').getByRole('button', { name: 'แก้ไข' }).click();
+  await row(page, C01).getByRole('button', { name: 'แก้ไข' }).click();
   const form = page.locator('#editor');
   await form.getByLabel('หางกึ่งพ่วง').selectOption(t2.id);
   await form.getByRole('button', { name: 'บันทึก' }).click();
-  await expect(row(page, 'บุญส่ง เคนดา')).toContainText('70-6591');
+  await expect(row(page, C01)).toContainText('70-6591');
   await expect(row(page, c02.name.trim())).toContainText('70-6590 ตาก - 70-6589 ตาก');
   const rows = await sql(`select t.plate, h.plate head from public.trailers t join public.heads h on h.id = t.head_id
                            where t.plate in ('70-6589', '70-6591') order by t.plate`);
@@ -113,7 +115,7 @@ async function sheetFile() {
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
     ['No.', 'สังกัดรถ', 'ชื่อคนขับรถ', 'ทะเบียนรถ', 'โทรศัพท์', 'ประเภทผู้รับเงิน', 'ชื่อบัญชี', 'บัญชีธนาคาร', 'เลขที่บัญชี'],
-    [1, 'รถบริษัทฯ', 'บุญส่ง เคนดา', '70-6588 ตาก - 70-6589 ตาก', '097-974-5790'],
+    [1, 'รถบริษัทฯ', C01, '70-6588 ตาก - 70-6589 ตาก', '097-974-5790'],
     [2, 'รถบริษัทฯ', 'TEST คนใหม่', 'TEST-H1 ตาก - TEST-T1 ตาก', ''],
   ]), 'Data - รถบริษัท');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
@@ -173,7 +175,7 @@ test('payee and bank columns of partner trucks: account and Senior read them, Sa
 test('Senior Fleet sees vehicle data read-only: no edit, add or sheet import', async ({ page }) => {
   await loginAs(page, 'planner');
   await page.goto('/fleet-data?topic=drivers');
-  await expect(row(page, 'บุญส่ง เคนดา')).toBeVisible();
+  await expect(row(page, C01)).toBeVisible();
   await expect(page.locator('#rows').getByRole('button', { name: 'แก้ไข' })).toHaveCount(0);
   await expect(page.locator('#add')).toBeHidden();
   await expect(page.locator('#rows tr').first()).toBeVisible();

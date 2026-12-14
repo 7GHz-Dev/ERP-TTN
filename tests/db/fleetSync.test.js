@@ -4,7 +4,10 @@ import pg from 'pg';
 import { asRole, idOf, cleanup, sql } from './helpers.js';
 
 let client;
+let C01 = ''; // ชื่อจริงของ C01 — เปลี่ยนได้ จึงอ่านจากฐานข้อมูล
 beforeAll(async () => {
+  C01 = (await sql(`select name from public.drivers where code = 'C01'`))[0].name.trim();
+  SHEET.company[0].name = C01;
   await asRole('readiness');
   await asRole('planner');
   await asRole('sale');
@@ -32,7 +35,7 @@ async function asUserRolledBack(username, fn) {
 const SHEET = {
   company: [
     // คนเดิม สลับไปใช้หาง 70-6591 · คนใหม่กับหัว/หางใหม่
-    { name: 'บุญส่ง เคนดา', phone: '090-111-1111', head: { plate: '70-6588', province: 'ตาก' }, trailer: { plate: '70-6591', province: 'ตาก' } },
+    { name: 'C01 (ชื่อจริงใส่ใน beforeAll)', phone: '090-111-1111', head: { plate: '70-6588', province: 'ตาก' }, trailer: { plate: '70-6591', province: 'ตาก' } },
     { name: 'TEST คนใหม่', phone: null, head: { plate: 'TEST-H1', province: 'ตาก' }, trailer: { plate: 'TEST-T1', province: null } },
   ],
   partners: [
@@ -59,7 +62,7 @@ describe('fleet_sync (the sheet is the master copy)', () => {
                                  left join public.trailers t on t.head_id = h.id
                                 where d.kind = 'company' and d.employment = 'employed' order by d.code`);
       expect(company).toEqual([
-        { code: 'C01', name: 'บุญส่ง เคนดา', phone: '090-111-1111', employment: 'employed', head: '70-6588', trail: '70-6591' },
+        { code: 'C01', name: C01, phone: '090-111-1111', employment: 'employed', head: '70-6588', trail: '70-6591' },
         { code: 'C11', name: 'TEST คนใหม่', phone: null, employment: 'employed', head: 'TEST-H1', trail: 'TEST-T1' },
       ]);
       const [c02] = await q(`select employment, head_id from public.drivers where code = 'C02'`);
