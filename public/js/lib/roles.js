@@ -19,3 +19,15 @@ export function homeFor(role) {
   if (hasRole(role, 'planner', 'readiness')) return '/plan';
   return role === 'account' ? '/account' : '/sale';
 }
+
+// ใครเปิดหน้าไหนได้ (ผู้ใช้กำหนด 14 ธ.ค. 69 · ช่อง — ในตาราง "บทบาทแก้อะไรได้บ้าง" ของหน้าตั้งค่า = เปิดไม่ได้ ไม่มีในเมนู)
+// ใช้ที่ shell.js: แถบเมนู + initPage (เปิดหน้าที่ไม่มีสิทธิ์ → กลับหน้าแรกของบทบาท)
+export const PAGE_ROLES = {
+  sale: ['admin', 'sale_kola', 'sale', 'account', 'manager'],
+  account: ['admin', 'account', 'manager'],
+  plan: ALL_ROLES,
+  'fleet-data': ['admin', 'account', 'manager', 'planner', 'readiness'],
+  revenue: ['admin', 'sale_kola', 'sale', 'account', 'manager'],
+  settings: ['admin'],
+};
+export const canOpen = (role, page) => !!role && (PAGE_ROLES[page] || []).includes(role);

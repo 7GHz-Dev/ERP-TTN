@@ -18,8 +18,10 @@ test('settings is a list of topics; each topic has the same add / edit / list la
   // 3 ตำแหน่งของ Transport plan: Fleet Officer กรอกน้ำหนักจริง · Fleet Manager ทำได้ทั้งของ Senior และ Officer
   // จัดการ พขร. (คอลัมน์ พขร.): Fleet Officer แก้ · Senior Fleet ดูอย่างเดียว (14 ธ.ค. 69)
   await expect(perm.locator('thead th')).toHaveText(['บทบาท', 'Sale', 'บัญชี', 'แพลน', 'พขร.', 'รายได้', 'ตั้งค่า']);
-  await expect(perm.locator('tbody tr', { hasText: 'Senior Fleet' }).locator('td')).toHaveText(['ดู', 'ดู', 'แก้', 'ดู', 'ดู', '—']);
-  await expect(perm.locator('tbody tr', { hasText: 'Fleet Officer' }).locator('td')).toHaveText(['ดู', 'ดู', 'น้ำหนัก³', 'แก้', 'ดู', '—']);
+  await expect(perm.locator('tbody tr', { hasText: 'Senior Fleet' }).locator('td')).toHaveText(['—', '—', 'แก้', 'ดู', '—', '—']);
+  await expect(perm.locator('tbody tr', { hasText: 'Fleet Officer' }).locator('td')).toHaveText(['—', '—', 'น้ำหนัก³', 'แก้', '—', '—']);
+  await expect(perm.locator('tbody tr', { hasText: 'Sale KOLA' }).locator('td')).toHaveText(['แก้¹', '—', 'ดู', '—', 'แก้', '—']);
+  await expect(perm).toContainText('— = เปิดหน้านั้นไม่ได้');
   await expect(perm.locator('tbody tr', { hasText: 'Fleet Manager' }).locator('td')).toHaveText(['ดู', 'ดู', 'แก้⁴', 'แก้', 'ดู', '—']);
   await expect(perm).toContainText('³ Fleet Officer กรอกน้ำหนักจริงในหน้าแพลน');
   await expect(perm).toContainText('⁴ Fleet Manager ทำได้ทุกอย่างของ Senior Fleet และ Fleet Officer');
@@ -91,4 +93,33 @@ test('admin cannot disable their own account', async ({ page }) => {
   await expect(page.locator('.toast')).toContainText('ต้องมี admin อย่างน้อย 1 คน');
   const [p] = await sql(`select active from public.profiles where username = 't_admin'`);
   expect(p.active).toBe(true);
+});
+
+// ช่อง — ในตารางบทบาท = ไม่มีในเมนู และเปิดตรง ๆ แล้วกลับหน้าแรกของบทบาท (ผู้ใช้กำหนด 14 ธ.ค. 69)
+test('roles only see and open the pages the role table allows', async ({ page }) => {
+  const nav = page.getByRole('navigation', { name: 'เมนูหลัก' }).getByRole('link');
+  await loginAs(page, 'planner');
+  await page.goto('/plan');
+  await expect(nav).toHaveText(['Transport plan', 'จัดการ พขร.']);
+  for (const p of ['/sale', '/account', '/revenue', '/settings']) {
+    await page.goto(p);
+    await expect(page, p).toHaveURL(/\/plan$/);
+  }
+  await logout(page);
+  await loginAs(page, 'readiness');
+  await page.goto('/revenue');
+  await expect(page).toHaveURL(/\/fleet-data$/);
+  await expect(nav).toHaveText(['Transport plan', 'จัดการ พขร.']);
+  await logout(page);
+  await loginAs(page, 'sale');
+  await page.goto('/fleet-data');
+  await expect(page).toHaveURL(/\/sale$/);
+  await expect(nav).toHaveText(['Sale', 'Transport plan', 'รูปแบบรายได้']);
+  await page.goto('/account');
+  await expect(page).toHaveURL(/\/sale$/);
+  await logout(page);
+  await loginAs(page, 'account');
+  await page.goto('/fleet-data');
+  await expect(page).toHaveURL(/\/fleet-data$/);
+  await expect(nav).toHaveText(['Sale', 'บัญชี', 'Transport plan', 'จัดการ พขร.', 'รูปแบบรายได้']);
 });

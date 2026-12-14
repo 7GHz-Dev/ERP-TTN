@@ -152,7 +152,7 @@ test('Fleet Officer previews a fleet sheet: what will be added and what will be 
   expect(await snapshot()).toEqual(before);
 });
 
-test('payee and bank columns of partner trucks: account and Senior read them, Sale does not see them', async ({ page }) => {
+test('payee and bank columns of partner trucks: account and Senior read them, Sale cannot open the page', async ({ page }) => {
   await loginAs(page, 'account');
   await page.goto('/fleet-data?topic=partners');
   await expect(row(page, 'กำพล แสงทิม')).toBeVisible();
@@ -164,11 +164,10 @@ test('payee and bank columns of partner trucks: account and Senior read them, Sa
   await expect(page.locator('#head')).toContainText('เลขที่บัญชี');
   await expect(page.locator('#rows').getByRole('button', { name: 'แก้ไข' })).toHaveCount(0);
   await logout(page);
+  // Sale เปิดจัดการ พขร. ไม่ได้แล้ว (ตารางบทบาท 14 ธ.ค. 69) → กลับหน้า Sale
   await loginAs(page, 'sale');
   await page.goto('/fleet-data?topic=partners');
-  await expect(row(page, 'กำพล แสงทิม')).toBeVisible();
-  await expect(page.locator('#head')).not.toContainText('บัญชี');
-  await expect(page.locator('#head')).not.toContainText('ผู้รับเงิน');
+  await expect(page).toHaveURL(/\/sale$/);
 });
 
 test('Senior Fleet sees vehicle data read-only: no edit, add or sheet import', async ({ page }) => {

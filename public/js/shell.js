@@ -3,11 +3,11 @@ import { sb, rpc } from './sb.js';
 import { KOLA_POKE_URL } from './config.js';
 import { esc, el } from './ui.js';
 import { ACK_ROLES, NOTICE_DAYS, NOTICE_MAX, NOTICE_ROLES, ackText, noticesFromRounds, noticeTarget } from './lib/kola-notices.js';
-import { ROLE_LABEL, ALL_ROLES, homeFor } from './lib/roles.js';
+import { ROLE_LABEL, PAGE_ROLES, canOpen, homeFor } from './lib/roles.js';
 import { REQUEST_ROLES } from './lib/driverRequests.js';
 
 // ชื่อบทบาท · หน้าแรก · กฎสิทธิ์ อยู่ที่ lib/roles.js (ส่งต่อให้หน้าที่ import จาก shell.js เดิม)
-export { ROLE_LABEL, ALL_ROLES, homeFor, hasRole } from './lib/roles.js';
+export { ROLE_LABEL, ALL_ROLES, homeFor, hasRole, canOpen } from './lib/roles.js';
 
 // เรียงตามลำดับงาน: Sale → บัญชี → Fleet → ข้อมูลตั้งต้น · ไอคอนเส้น 24×24 ของแถบเมนูซ้าย (แบบ B)
 const NAV = [
@@ -18,7 +18,7 @@ const NAV = [
   { key: 'fleet-data', href: '/fleet-data', label: 'จัดการ พขร.',
     icon: 'M5.5 8a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 4.5a3.5 3.5 0 0 1 0 7M21 20c0-2.6-1.6-4.8-4-5.6' },
   { key: 'revenue', href: '/revenue', label: 'รูปแบบรายได้', rail: ['รูปแบบ', 'รายได้'], icon: 'M20 12l-8 8-9-9V3h8zM6 7.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0' },
-  { key: 'settings', href: '/settings', label: 'ตั้งค่า', roles: ['admin'],
+  { key: 'settings', href: '/settings', label: 'ตั้งค่า',
     icon: 'M4 6h10M4 12h4M12 12h8M4 18h12M14 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0M8 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0M16 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0' },
 ];
 const icon = (d) => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"></path></svg>`;
@@ -42,7 +42,8 @@ export async function currentUser() {
   return p;
 }
 
-export async function initPage({ page, roles = ALL_ROLES }) {
+// เปิดหน้าได้ตาม PAGE_ROLES (lib/roles.js) · ไม่มีสิทธิ์ → กลับหน้าแรกของบทบาท
+export async function initPage({ page, roles = PAGE_ROLES[page] || [] }) {
   const user = await currentUser();
   if (!user) {
     location.replace('/login');
@@ -52,7 +53,7 @@ export async function initPage({ page, roles = ALL_ROLES }) {
     location.replace(page === 'index' ? homeFor(user.role) : '/');
     return new Promise(() => {});
   }
-  const items = NAV.filter((n) => !n.roles || n.roles.includes(user.role));
+  const items = NAV.filter((n) => canOpen(user.role, n.key));
   // ชื่อเมนูภาษาไทยไม่มีช่องว่าง: กำหนดจุดตัดบรรทัดเอง (rail) ไม่ให้ตัดกลางคำในแถบแคบ
   const label = (n) => (n.rail ? n.rail.map((w) => `<span class="nw">${esc(w)}</span>`).join('<wbr>') : esc(n.label));
   const nav = items.map((n) => `<a href="${n.href}"${n.key === page ? ' aria-current="page"' : ''}>${icon(n.icon)}<span>${label(n)}</span></a>`).join('');

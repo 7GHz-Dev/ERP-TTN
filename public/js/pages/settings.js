@@ -5,7 +5,7 @@ import { initPage, ROLE_LABEL } from '../shell.js';
 import { sb, api } from '../sb.js';
 import { esc, toast, toastError, confirmDialog } from '../ui.js';
 
-const { user: me } = await initPage({ page: 'settings', roles: ['admin'] });
+const { user: me } = await initPage({ page: 'settings' });
 
 const TOPICS = [
   { key: 'users', label: 'ผู้ใช้', desc: 'ผู้ที่เข้าระบบได้และบทบาทของแต่ละคน', add: 'เพิ่มผู้ใช้' },
@@ -18,21 +18,21 @@ const TOPICS = [
   { key: 'unit', label: 'หน่วย (Unit)', desc: 'หน่วยของรายการราคาในร่างใบแจ้งหนี้ เช่น ตู้ · BL' },
 ];
 const topicOf = (k) => TOPICS.find((t) => t.key === k);
-// สิทธิ์แก้ไขของแต่ละบทบาทต่อหน้า — ต้องตรงกับที่แต่ละหน้าตรวจ: Sale = lib/desk.js canEditDesk · บัญชี = sale-invoices.js (acc)
+// สิทธิ์แก้ไขของแต่ละบทบาทต่อหน้า — ต้องตรงกับที่แต่ละหน้าตรวจ: — = เปิดไม่ได้ (lib/roles.js PAGE_ROLES) · Sale = lib/desk.js canEditDesk · บัญชี = sale-invoices.js (acc)
 // แพลน = plan.js (กฎบทบาท = lib/roles.js hasRole) · จัดการ พขร. = fleet-data.js / driver-schedule.js (canEdit) · รายได้ = revenue.js · ตั้งค่า = admin เท่านั้น
 const PAGES = ['Sale', 'บัญชี', 'แพลน', 'พขร.', 'รายได้', 'ตั้งค่า'];
 const PERMS = {
   admin: ['แก้', 'แก้', 'แก้', 'แก้', 'แก้', 'แก้'],
-  sale_kola: ['แก้¹', 'ดู', 'ดู', 'ดู', 'แก้', '—'],
-  sale: ['แก้¹', 'ดู', 'ดู', 'ดู', 'แก้', '—'],
+  sale_kola: ['แก้¹', '—', 'ดู', '—', 'แก้', '—'],
+  sale: ['แก้¹', '—', 'ดู', '—', 'แก้', '—'],
   account: ['ดู', 'แก้', 'ดู', 'ดู²', 'แก้', '—'],
   manager: ['ดู', 'ดู', 'แก้⁴', 'แก้', 'ดู', '—'],
-  planner: ['ดู', 'ดู', 'แก้', 'ดู', 'ดู', '—'],
-  readiness: ['ดู', 'ดู', 'น้ำหนัก³', 'แก้', 'ดู', '—'],
+  planner: ['—', '—', 'แก้', 'ดู', '—', '—'],
+  readiness: ['—', '—', 'น้ำหนัก³', 'แก้', '—', '—'],
 };
 const permBox = (role) => `
   <h2 id="perm-h">บทบาทแก้อะไรได้บ้าง</h2>
-  <p>ทุกบทบาทเปิดดูได้ทุกหน้า ยกเว้นตั้งค่า · <span class="e">แก้</span> = แก้ได้ · ดู = ดูอย่างเดียว</p>
+  <p><span class="e">แก้</span> = แก้ได้ · ดู = ดูอย่างเดียว · — = เปิดหน้านั้นไม่ได้ (ไม่มีในเมนู)</p>
   <table class="perm">
     <thead><tr><th scope="col">บทบาท</th>${PAGES.map((p) => `<th scope="col">${p}</th>`).join('')}</tr></thead>
     <tbody>${Object.entries(PERMS).map(([r, list]) => `<tr${r === role ? ' class="me"' : ''}><th scope="row">${esc(ROLE_LABEL[r])}</th>
