@@ -255,7 +255,7 @@ test('before the officer sends, the plan has no company drivers and says so', as
   await expect(page.getByRole('option')).not.toHaveCount(0); // รถร่วมยังเลือกได้
 });
 
-test('leave set by the officer removes the driver from the list right away', async ({ page }) => {
+test('leave approved for a confirmed day removes the driver from the list right away', async ({ page }) => {
   const [c03] = await sql(`select id, name from public.drivers where code = 'C03'`);
   const [c04] = await sql(`select id, name from public.drivers where code = 'C04'`);
   await loginAs(page, 'planner');
@@ -266,7 +266,9 @@ test('leave set by the officer removes the driver from the list right away', asy
   await expect(page.locator('#dd')).toContainText('รถบริษัทพร้อมรับงาน');
   await expect(page.getByRole('option', { name: new RegExp(c03.name) })).toHaveCount(1);
   await page.keyboard.press('Escape');
-  ok(await (await asRole('readiness')).rpc('driver_day_set', { p_driver: c03.id, p_day: DAY, p_status: 'ลางาน', p_note: null }));
+  // วันที่ยืนยันแล้ว: Officer ขอแก้ไข → Senior / Manager อนุมัติ แล้วสถานะเปลี่ยน
+  const q = ok(await (await asRole('readiness')).rpc('driver_day_request', { p_driver: c03.id, p_day: DAY, p_status: 'ลางาน', p_note: null }));
+  ok(await (await asRole('manager')).rpc('driver_day_request_decide', { p_id: q.id, p_approve: true }));
   await expect(page.locator(`[data-chip="${DAY}"]`)).toContainText(`รถว่าง ${base - 1} คัน`); // ขึ้นเองทันที (Realtime)
   await pick.click();
   await expect(page.getByRole('option', { name: new RegExp(c03.name) })).toHaveCount(0);

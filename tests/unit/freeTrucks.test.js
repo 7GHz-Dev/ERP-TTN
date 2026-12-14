@@ -80,6 +80,13 @@ describe('ว่างงาน set by the Fleet Officer', () => {
   });
 });
 
+describe('รอยืนยัน set by the Fleet Officer', () => {
+  it('blocks the driver like leave', () => {
+    const c = ctx({ off: [{ driver_id: 'C02', day: '2026-12-01', status: 'รอยืนยัน' }] });
+    expect(busyReason('C02', '2026-12-01', c)).toBe('off');
+  });
+});
+
 describe('readyCompanyDrivers (company drivers the plan may use)', () => {
   it('is empty before the Fleet Officer sends the roster for that day', () => {
     expect(readyCompanyDrivers('2026-12-01', ctx({ rosters: new Set(['2026-12-02']) }))).toEqual([]);

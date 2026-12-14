@@ -4,6 +4,7 @@ import { KOLA_POKE_URL } from './config.js';
 import { esc, el } from './ui.js';
 import { ACK_ROLES, NOTICE_DAYS, NOTICE_MAX, NOTICE_ROLES, ackText, noticesFromRounds, noticeTarget } from './lib/kola-notices.js';
 import { ROLE_LABEL, ALL_ROLES, homeFor } from './lib/roles.js';
+import { REQUEST_ROLES } from './lib/driverRequests.js';
 
 // ชื่อบทบาท · หน้าแรก · กฎสิทธิ์ อยู่ที่ lib/roles.js (ส่งต่อให้หน้าที่ import จาก shell.js เดิม)
 export { ROLE_LABEL, ALL_ROLES, homeFor, hasRole } from './lib/roles.js';
@@ -58,7 +59,7 @@ export async function initPage({ page, roles = ALL_ROLES }) {
   const here = items.find((n) => n.key === page);
   const rail = el(`
     <aside class="app-rail">
-      <a class="logo" href="/" aria-label="TTN Fleet หน้าแรก">T</a>
+      <a class="logo" href="/" aria-label="TTN Fleet หน้าแรก"><img src="/img/ttn-logo.svg" alt=""></a>
       <nav class="app-nav" aria-label="เมนูหลัก">${nav}</nav>
     </aside>`);
   const header = el(`
@@ -83,6 +84,8 @@ export async function initPage({ page, roles = ALL_ROLES }) {
   });
   applyRoleGates(document, user.role);
   if (NOTICE_ROLES.includes(user.role)) startKolaNotices(header, user);
+  // คำขอแก้สถานะ พขร. (วันที่ยืนยันแล้ว) สีแดง → Senior Fleet / Fleet Manager / admin อนุมัติ — ผู้ใช้กำหนด 14 ธ.ค. 69
+  if (REQUEST_ROLES.includes(user.role)) import('./driver-requests.js').then((m) => m.startDriverRequests(header, user)).catch(() => {});
   // ผู้ใช้ถูกปิดหรือออกจากระบบในแท็บอื่น
   sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') location.replace('/login'); });
   return { user };

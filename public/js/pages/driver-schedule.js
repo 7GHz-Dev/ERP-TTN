@@ -1,8 +1,9 @@
 // จัดการ พขร. › แท็บ 1 ตารางงาน พขร. บริษัท (docs/superpowers/specs/2026-12-14-driver-management-design.md)
-// มุมมอง "ตารางสถานะ": ตาราง 10 วัน (พขร. × วัน) แต่ละช่องบอกสถานะเป็นข้อความ · กดช่องแล้วตั้งค่าที่แถบด้านขวา
-//   Fleet Officer ตั้ง ว่างงาน / ลางาน / ซ่อมรถ (ช่วงหลายวันได้) → กด "ยืนยันสถานะ" ใต้คอลัมน์วันนั้น ส่งให้ Senior Fleet
-//   ยืนยันแล้ว คนว่างขึ้น "พร้อมรับงาน" และเป็นรถบริษัทกลุ่มเดียวที่แพลนวันนั้นเลือกได้ · ยังไม่ยืนยัน คนว่างอัตโนมัติขึ้น "รอยืนยัน"
-//   แก้หลังยืนยันมีผลกับ Senior ทันที · มีงาน / ไม่ว่าง คำนวณสดจากแพลนที่ Senior บันทึก (lib/driverDay.js) เปลี่ยนไม่ได้
+// มุมมอง "ตารางสถานะ": ตาราง 10 วัน (พขร. × วัน) แต่ละช่องบอกสถานะเป็นข้อความ
+//   กดช่องแล้ว pop-up ข้างช่อง: Fleet Officer ตั้ง รอยืนยัน / ว่างงาน / ลางาน / ซ่อมรถ (ช่วงหลายวันได้) → กด "ยืนยัน" ใต้คอลัมน์วันนั้น ส่งให้ Senior Fleet
+//   วันที่ยืนยันแล้วแก้ตรงไม่ได้: "ขอแก้ไข" → Senior / Manager อนุมัติที่การแจ้งเตือนสีแดง (js/driver-requests.js) แล้วสถานะเปลี่ยนทันที
+//   ยืนยันแล้ว คนว่าง (อัตโนมัติ / ว่างงาน) ขึ้น "พร้อมรับงาน" และเป็นรถบริษัทกลุ่มเดียวที่แพลนวันนั้นเลือกได้ · ตั้ง "รอยืนยัน" = ยังไม่พร้อม แม้ยืนยันแล้ว
+//   มีงาน / ไม่ว่าง คำนวณสดจากแพลนที่ Senior บันทึก (lib/driverDay.js) เปลี่ยนไม่ได้
 //   วันอาทิตย์เป็นวันหยุด: ช่องทึบ "วันหยุด" ตั้งสถานะ / ยืนยันไม่ได้ (ถ้ามีงาน / ลา ในวันนั้นยังแสดงตามจริง)
 //   Senior จัด พขร. ในแพลนวัน D แล้ว วัน D+1 ขึ้น "ไม่ว่าง" ทันที (ไม่ต้องรอยืนยันแพลน) · วันที่ผ่านมาแล้วอ่านอย่างเดียว
 // มุมมอง "สถานะงานวันนี้": อัปเดตสถานะตู้ 6 แบบ + รูปหน้างาน (บังคับ) · ประวัติทุกครั้ง
@@ -10,7 +11,7 @@
 import { sb, rpc } from '../sb.js';
 import { esc, toast, toastError } from '../ui.js';
 import { addDays, fmtDate, todayBkk } from '../lib/dates.js';
-import { dayState, DAY_STATUS, JOB_STATUS, isFinal } from '../lib/driverDay.js';
+import { dayState, DAY_STATUS, JOB_STATUS, isFinal, shownStatus as shown } from '../lib/driverDay.js';
 import { shrinkPhoto } from '../lib/photo.js';
 import { platesOf } from '../lib/planText.js';
 import { hasRole } from '../lib/roles.js';
@@ -31,10 +32,12 @@ const hhmm = (ts) => new Date(ts).toLocaleTimeString('th-TH', { timeZone: 'Asia/
 const ddmm = (iso) => fmtDate(iso).slice(0, 5);
 const BACK = 3;   // สถานะงานวันนี้: ตู้ย้อนหลังที่ยังไม่คืนตู้ (1 เที่ยวใช้ 2 วัน · เผื่อเที่ยวที่ช้า)
 
-// ข้อความ + สีของช่องในตาราง / ป้ายในแถบด้านขวา
+
+// ข้อความ + สีของช่องในตาราง / ป้ายใน pop-up
 function look(s, iso, today) {
   if (s.kind === 'job') return { cls: 'jb', badge: 'info', text: 'มีงาน', why: `มีงานในแพลน · ${[...new Set(s.jobs.map((j) => j.bl_no || j.job_no))].join(', ')}` };
   if (s.kind === 'trip') return { cls: 'jb2', badge: 'err', text: 'ไม่ว่าง', why: s.date < iso ? `ต่อเที่ยวจากวันรับตู้ ${ddmm(s.date)}` : `มีงานรับตู้ ${ddmm(s.date)}` };
+  if (s.kind === 'off' && s.status === 'รอยืนยัน') return { cls: 'wait', badge: 'warn', text: 'รอยืนยัน', why: 'ตั้งรอยืนยัน · ยังไม่พร้อม รับตู้ไม่ได้' };
   if (s.kind === 'off') return { cls: s.status === 'ลางาน' ? 'lv' : 'rp', badge: s.status === 'ลางาน' ? 'purple' : 'warn', text: s.status, why: s.note || '' };
   if (isSun(iso)) return { cls: 'sun', badge: '', text: 'วันหยุด', why: 'วันอาทิตย์ · วันหยุด' };
   if (s.ready) return { cls: 'ok', badge: 'ok', text: 'พร้อมรับงาน', why: 'ยืนยันให้ Senior Fleet แล้ว' };
@@ -42,6 +45,9 @@ function look(s, iso, today) {
   if (s.set) return { cls: 'free', badge: 'ok', text: 'ว่างงาน', why: 'ตั้งว่างงานแล้ว รอกดยืนยันสถานะ' };
   return { cls: 'wait', badge: 'warn', text: 'รอยืนยัน', why: 'ว่างอัตโนมัติ · ยังไม่ยืนยัน รับตู้ไม่ได้' };
 }
+// ค่าที่ปุ่มตั้งสถานะเลือกไว้ตอนเปิด pop-up = สถานะตอนนี้ (วันที่ยืนยันแล้ว ว่างอัตโนมัติ = ว่างงาน เพราะเป็นพร้อมรับงานอยู่)
+const pickOf = (s, locked) => (s.kind === 'off' ? s.status : s.set || locked ? 'ว่างงาน' : 'รอยืนยัน');
+const STATE = { pending: 'รออนุมัติ', approved: 'อนุมัติแล้ว', rejected: 'ไม่อนุมัติ', cancelled: 'ยกเลิกคำขอแล้ว' };
 
 export function mount(root, { user }) {
   const canEdit = hasRole(user.role, 'readiness', 'admin');
@@ -50,11 +56,12 @@ export function mount(root, { user }) {
   const urlDate = isDate(params.get('date')) ? params.get('date') : null;
   let day = view === 'today' && urlDate ? urlDate : todayBkk();     // สถานะงานวันนี้: วันที่ดู
   let start = view === 'next' && urlDate ? urlDate : todayBkk();    // ตารางสถานะ: วันแรกของตาราง 10 วัน
-  let sel = null;       // ช่องที่เลือก {drv, day}
-  let draft = null;     // ค่าที่กำลังตั้งในแถบด้านขวา {pick, note, to} (โหลดใหม่ไม่ล้าง)
+  let sel = null;       // ช่องที่เปิด pop-up {drv, day}
+  let draft = null;     // ค่าที่กำลังตั้งใน pop-up {pick, note, to} (โหลดใหม่ไม่ล้าง)
   let drivers = [];
   let ctx = { jobs: [], pickups: [], off: [], rosters: new Set() };
   let rosterRows = [];
+  let reqs = [];        // คำขอแก้ไขของช่วงวันในตาราง (ใหม่สุดก่อน)
   let trips = [];       // สถานะงานวันนี้: ตู้ + ประวัติ (ใหม่สุดก่อน)
   let busy = false;     // กำลังบันทึก: ไม่โหลดทับ
   let alive = true;
@@ -72,19 +79,21 @@ export function mount(root, { user }) {
     if (view !== 'next') return loadToday(my);
     const from = addDays(start, -1);
     const to = addDays(start, DAYS);
-    const [dv, jb, st, ro] = await Promise.all([
+    const [dv, jb, st, ro, rq] = await Promise.all([
       sb.from('drivers').select('*, heads(plate, province, trailers(plate, province))').eq('kind', 'company').eq('employment', 'employed')
         .eq('active', true).order('code'),
       sb.from('jobs').select('driver_id, effective_date, bl_no, job_no').eq('kind', 'TR').in('status', IN_PLAN).not('driver_id', 'is', null)
         .gte('effective_date', from).lte('effective_date', to),
       sb.from('driver_day_status').select('driver_id, day, status, note').gte('day', from).lte('day', to),
       sb.from('driver_rosters').select('day, sent_at, by_name').gte('day', from).lte('day', to),
+      sb.from('driver_day_requests').select('*').gte('day', start).lte('day', to).order('at', { ascending: false }),
     ]);
     if (!alive || my !== seq) return;
-    const err = [dv, jb, st, ro].find((r) => r.error);
+    const err = [dv, jb, st, ro, rq].find((r) => r.error);
     if (err) return toastError(err.error);
     drivers = dv.data;
     rosterRows = ro.data;
+    reqs = rq.data;
     ctx = {
       jobs: jb.data,
       // ทุกตู้ที่ Senior บันทึกในแพลนแล้ว (ไม่ต้องรอยืนยันแพลน): วันก่อน / วันถัดไปของวันรับตู้ขึ้นไม่ว่างทันที
@@ -117,24 +126,28 @@ export function mount(root, { user }) {
   // ---------- ตารางสถานะ ----------
   const driverOf = (id) => drivers.find((d) => d.id === id);
   const days = () => Array.from({ length: DAYS }, (_, i) => addDays(start, i));
+  const reqsOf = (drv, iso) => reqs.filter((r) => r.driver_id === drv && r.day === iso);
+  const pendingOf = (drv, iso) => reqsOf(drv, iso).find((r) => r.state === 'pending');
 
   function renderNext() {
     frame(`
-      <div class="ds-split">
+      <div class="ds-wrap">
         <section class="card ds-main">
           <div class="hd"><div class="grow"><h2>ตารางสถานะ พขร. บริษัท</h2>
-            <p class="muted">${canEdit ? 'กดช่องเพื่อตั้งสถานะที่แถบด้านขวา · ตั้งเสร็จกด "ยืนยันสถานะ" ใต้คอลัมน์วันนั้น เพื่อส่งให้ Senior Fleet จัดเข้าแพลน'
+            <p class="muted">${canEdit ? 'กดช่องเพื่อตั้งสถานะ · ตั้งเสร็จกด "ยืนยัน" ใต้คอลัมน์วันนั้น เพื่อส่งให้ Senior Fleet จัดเข้าแพลน · วันที่ยืนยันแล้วต้องขอแก้ไข (Senior / Manager อนุมัติ)'
               : 'ดูอย่างเดียว · Fleet Officer ตั้งสถานะและยืนยันให้ Senior Fleet'}</p></div></div>
           <div class="bd fd-legend" style="padding-top: 0">
             <span><i class="c ok">พร้อมรับงาน</i>ยืนยันแล้ว เลือกในแพลนได้</span><span><i class="c free">ว่างงาน</i><i class="c wait">รอยืนยัน</i>ยังเลือกไม่ได้</span>
-            <span><i class="c lv">ลางาน</i></span><span><i class="c rp">ซ่อมรถ</i></span><span><i class="c jb">มีงาน</i>วันรับตู้</span><span><i class="c jb2">ไม่ว่าง</i>ต่อเที่ยว</span><span><i class="c sun">วันหยุด</i>วันอาทิตย์</span></div>
+            <span><i class="c lv">ลางาน</i></span><span><i class="c rp">ซ่อมรถ</i></span><span><i class="c jb">มีงาน</i>วันรับตู้</span><span><i class="c jb2">ไม่ว่าง</i>ต่อเที่ยว</span><span><i class="c sun">วันหยุด</i>วันอาทิตย์</span>
+            <span><i class="req-dot"></i>รออนุมัติขอแก้ไข</span></div>
           <div class="tbl-wrap"><table class="dgrid" aria-label="ตารางสถานะ พขร. บริษัท ${DAYS} วัน">
             <thead id="g-head"></thead><tbody id="g-rows"></tbody><tfoot id="g-foot"></tfoot></table></div>
         </section>
-        <aside class="card ds-side" id="ds-side" aria-labelledby="side-h"></aside>
+        <div class="ds-pop" id="ds-pop" role="dialog" aria-labelledby="pop-h" tabindex="-1" hidden></div>
       </div>`);
+    root.querySelector('.tbl-wrap').addEventListener('scroll', place, { passive: true });
     renderGrid();
-    renderSide();
+    renderPop();
   }
 
   function renderGrid() {
@@ -152,9 +165,11 @@ export function mount(root, { user }) {
       const s = dayState(d.id, iso, ctx);
       const l = look(s, iso, t);
       const isSel = sel?.drv === d.id && sel?.day === iso;
-      const cls = [iso === t && 'today', isSun(iso) && 'sun', isSel && 'sel'].filter(Boolean).join(' ');
-      return `<td data-day="${iso}" data-drv="${d.id}"${cls ? ` class="${cls}"` : ''}><button type="button" class="c ${l.cls}" aria-pressed="${isSel}"
-        aria-label="${esc(d.code)} ${fmtDate(iso)}: ${l.text}" title="${esc(`${l.text}${l.why ? ` · ${l.why}` : ''}`)}">${l.text}</button></td>`;
+      const q = pendingOf(d.id, iso);
+      const cls = [iso === t && 'today', isSun(iso) && 'sun', isSel && 'sel', q && 'req'].filter(Boolean).join(' ');
+      const note = q ? ` · รออนุมัติ ${shown(q.from_status)} → ${shown(q.to_status)}` : '';
+      return `<td data-day="${iso}" data-drv="${d.id}"${cls ? ` class="${cls}"` : ''}><button type="button" class="c ${l.cls}" aria-expanded="${isSel}" aria-haspopup="dialog"
+        aria-label="${esc(d.code)} ${fmtDate(iso)}: ${l.text}${note}" title="${esc(`${l.text}${l.why ? ` · ${l.why}` : ''}${note}`)}">${l.text}</button></td>`;
     };
     root.querySelector('#g-rows').innerHTML = drivers.map((d) =>
       `<tr><th scope="row" title="${esc(d.name)}"><small>${esc(d.code)}</small>${esc(d.name.trim())}</th>${ds.map((iso) => cell(d, iso)).join('')}</tr>`).join('')
@@ -169,63 +184,106 @@ export function mount(root, { user }) {
     }).join('')}</tr>` : '';
   }
 
-  function renderSide() {
-    const side = root.querySelector('#ds-side');
+  // pop-up ตั้งสถานะ ข้างช่องที่กด
+  function renderPop() {
+    const pop = root.querySelector('#ds-pop');
     const d = sel && driverOf(sel.drv);
-    if (!d) {
-      side.innerHTML = `<div class="hd"><h2 id="side-h">${canEdit ? 'ตั้งสถานะ พขร.' : 'สถานะ พขร.'}</h2></div>
-        <div class="bd"><p class="muted" style="margin: 0">กดช่องในตารางเพื่อ${canEdit ? 'ตั้งสถานะของ พขร. วันนั้น' : 'ดูรายละเอียด'}</p></div>`;
-      return;
-    }
+    if (!d) { pop.hidden = true; pop.innerHTML = ''; return; }
     const t = todayBkk();
     const s = dayState(d.id, sel.day, ctx);
     const l = look(s, sel.day, t);
-    const sent = rosterRows.some((r) => r.day === sel.day);
+    const locked = ctx.rosters.has(sel.day);
     const settable = canEdit && sel.day >= t && !isSun(sel.day) && (s.kind === 'off' || s.kind === 'free');
     const reason = !canEdit ? 'ดูอย่างเดียว · Fleet Officer เป็นผู้ตั้งสถานะ'
       : sel.day < t ? 'วันที่ผ่านมาแล้ว แก้ไม่ได้'
         : s.kind === 'job' ? 'มีงานในแพลนวันนั้น เปลี่ยนสถานะไม่ได้ · ต้องให้ Senior Fleet ยกเลิกในแพลนก่อน'
           : s.kind === 'trip' ? `${l.why} · ใช้รถ 2 วันต่อเที่ยว เปลี่ยนสถานะไม่ได้`
             : isSun(sel.day) ? 'วันอาทิตย์เป็นวันหยุด ตั้งสถานะไม่ได้' : '';
-    side.innerHTML = `<div class="hd"><h2 id="side-h" class="grow">${canEdit ? 'ตั้งสถานะ พขร.' : 'สถานะ พขร.'}</h2>
-        <button class="btn sm" type="button" data-unsel aria-label="ปิดแถบตั้งสถานะ">✕</button></div>
-      <form class="bd ds-form" novalidate>
+    const [last] = reqsOf(d.id, sel.day);
+    const pending = last?.state === 'pending' ? last : null;
+    const cur = pickOf(s, locked);
+    pop.innerHTML = `<div class="hd"><h2 id="pop-h" class="grow">${canEdit ? 'ตั้งสถานะ พขร.' : 'สถานะ พขร.'}</h2>
+        <button class="btn sm" type="button" data-unsel aria-label="ปิดหน้าต่างตั้งสถานะ">✕</button></div>
+      <form class="ds-form" novalidate>
         <div><b>${esc(d.code)} · ${esc(d.name.trim())}</b>
           <div class="muted mono nw" style="font-size: 12px">${esc(platesOf(d) || '–')}</div>${d.phone ? `<div class="muted mono nw" style="font-size: 12px">โทร ${esc(d.phone.trim())}</div>` : ''}</div>
         <div class="ds-kv"><span class="muted">วันที่</span><b>${longDate(sel.day)}</b></div>
-        <div class="ds-kv"><span class="muted">สถานะตอนนี้</span><span><span class="badge ${l.badge}" id="side-now">${l.text}</span></span></div>
+        <div class="ds-kv"><span class="muted">สถานะตอนนี้</span><span><span class="badge ${l.badge}" id="pop-now">${l.text}</span></span></div>
         ${l.why && s.kind !== 'trip' ? `<p class="muted" style="margin: 0; font-size: 12px">${esc(l.why)}</p>` : ''}
-        ${settable ? `
-          <div class="field"><span class="lbl">ตั้งสถานะ</span>
+        ${pending ? `<div class="ds-req" id="pop-req"><b>รออนุมัติขอแก้ไข</b>
+            <span>${esc(shown(pending.from_status))} → ${esc(shown(pending.to_status))}${pending.note ? ` · ${esc(pending.note)}` : ''}</span><small>ขอโดย ${esc(pending.by_name || '–')} ${hhmm(pending.at)} · รอ Senior / Manager อนุมัติ</small>
+            ${canEdit ? `<button class="btn sm danger" type="button" data-cancel-req="${pending.id}">ยกเลิกคำขอ</button>` : ''}</div>`
+          : last ? `<p class="muted" style="margin: 0; font-size: 12px" id="pop-last">คำขอล่าสุด ${esc(shown(last.from_status))} → ${esc(shown(last.to_status))}:
+            <b>${STATE[last.state]}</b>${last.decided_name ? ` โดย ${esc(last.decided_name)}` : ''}</p>` : ''}
+        ${settable && !pending ? `
+          <div class="field"><span>ตั้งสถานะ</span>
             <div class="ds-set" role="group" aria-label="ตั้งสถานะ">${DAY_STATUS.map((k) =>
               `<button type="button" data-set="${k}" aria-pressed="${k === draft.pick}">${k}</button>`).join('')}</div></div>
-          <div class="field"><label for="ds-to">ถึงวันที่ <span class="muted">(ตั้งหลายวันต่อกัน)</span></label>
-            <input class="in" type="date" id="ds-to" min="${sel.day}" max="${addDays(sel.day, MAX_RANGE - 1)}" value="${draft.to}"></div>
-          <div class="field" id="f-note"${draft.pick === 'ว่างงาน' ? ' hidden' : ''}><label for="ds-note">หมายเหตุ</label>
+          ${locked ? '' : `<div class="field"><label for="ds-to">ถึงวันที่ <span class="muted">(ตั้งหลายวันต่อกัน)</span></label>
+            <input class="in" type="date" id="ds-to" min="${sel.day}" max="${addDays(sel.day, MAX_RANGE - 1)}" value="${draft.to}"></div>`}
+          <div class="field" id="f-note"${['ลางาน', 'ซ่อมรถ'].includes(draft.pick) ? '' : ' hidden'}><label for="ds-note">หมายเหตุ</label>
             <input class="in" id="ds-note" value="${esc(draft.note)}" placeholder="ไม่บังคับ"></div>
-          <button class="btn orange" type="submit" id="ds-save">บันทึก</button>
-          <p class="muted" style="margin: 0; font-size: 12px">${sent ? 'วันนั้นยืนยันให้ Senior แล้ว · บันทึกแล้วมีผลกับแพลนทันที'
-            : 'บันทึกแล้วกด "ยืนยันสถานะ" ใต้คอลัมน์วันนั้น เพื่อส่งให้ Senior Fleet'}</p>`
-          : `<p class="ds-why">${esc(reason)}</p>`}
+          ${locked ? `<button class="btn ds-ask" type="submit" id="ds-save"${draft.pick === cur ? ' disabled' : ''}>ขอแก้ไข</button>
+            <p class="muted" style="margin: 0; font-size: 12px">วันนี้ยืนยันให้ Senior แล้ว · เปลี่ยนได้เมื่อ Senior / Manager อนุมัติ</p>`
+            : '<button class="btn orange" type="submit" id="ds-save">บันทึก</button>'}`
+          : !settable && reason ? `<p class="ds-why">${esc(reason)}</p>` : ''}
       </form>`;
+    pop.hidden = false;
+    place();
+  }
+
+  // วาง pop-up ข้างช่องที่กด: ขวาของช่อง → ซ้าย → ใต้ช่อง (จอแคบ)
+  function place() {
+    const pop = root.querySelector('#ds-pop');
+    const wrap = root.querySelector('.ds-wrap');
+    const btn = sel && root.querySelector(`td[data-day="${sel.day}"][data-drv="${sel.drv}"] button`);
+    if (!pop || pop.hidden || !wrap || !btn) return;
+    const w = wrap.getBoundingClientRect();
+    const c = btn.getBoundingClientRect();
+    const pw = Math.min(320, w.width - 16);
+    pop.style.width = `${pw}px`;
+    const gap = 8;
+    let left = c.right - w.left + gap;
+    let top = c.top - w.top - 12;
+    if (left + pw > w.width - gap) left = c.left - w.left - pw - gap;
+    if (left < gap) {
+      left = Math.min(Math.max(gap, c.left - w.left), w.width - pw - gap);
+      top = c.bottom - w.top + gap;
+    }
+    // ไม่ให้ล้นขอบล่างของจอ: เลื่อนขึ้นให้เห็นทั้ง pop-up (ไม่สูงกว่าขอบบนของตาราง)
+    const ph = pop.offsetHeight;
+    const maxTop = window.innerHeight - w.top - ph - gap;
+    top = Math.max(0, Math.min(top, maxTop));
+    pop.style.left = `${left}px`;
+    pop.style.top = `${top}px`;
   }
 
   function select(drv, iso) {
-    if (sel?.drv === drv && sel?.day === iso) return;
+    if (sel?.drv === drv && sel?.day === iso) return closePop();
     sel = { drv, day: iso };
     const s = dayState(drv, iso, ctx);
-    draft = { pick: s.kind === 'off' ? s.status : 'ว่างงาน', note: s.kind === 'off' ? s.note || '' : '', to: iso };
+    draft = { pick: pickOf(s, ctx.rosters.has(iso)), note: s.kind === 'off' ? s.note || '' : '', to: iso };
     renderGrid();
-    renderSide();
-    root.querySelector(`td[data-day="${iso}"][data-drv="${drv}"] button`)?.focus();
-    if (matchMedia('(max-width: 1100px)').matches) root.querySelector('#ds-side').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    renderPop();
+    root.querySelector('#ds-pop').focus({ preventScroll: true });
+  }
+
+  function closePop(focusCell = true) {
+    if (!sel) return;
+    const back = sel;
+    sel = draft = null;
+    renderGrid();
+    renderPop();
+    if (focusCell) root.querySelector(`td[data-day="${back.day}"][data-drv="${back.drv}"] button`)?.focus();
   }
 
   async function save() {
+    if (ctx.rosters.has(sel.day)) return ask();
     const to = isDate(draft.to) && draft.to >= sel.day ? draft.to : sel.day;
     const list = [];
     for (let d = sel.day; d <= to && list.length < MAX_RANGE; d = addDays(d, 1)) list.push(d);
-    const free = list.filter((d) => !isSun(d) && ['off', 'free'].includes(dayState(sel.drv, d, ctx).kind));
+    // ข้าม: วันหยุด · วันที่ยืนยันแล้ว (ต้องขอแก้ไขทีละวัน) · มีงาน / ไม่ว่างจากแพลน
+    const free = list.filter((d) => !isSun(d) && !ctx.rosters.has(d) && ['off', 'free'].includes(dayState(sel.drv, d, ctx).kind));
     const skipped = list.length - free.length;
     const btn = root.querySelector('#ds-save');
     btn.disabled = true;
@@ -234,15 +292,43 @@ export function mount(root, { user }) {
     let done = 0;
     try {
       for (const d of free) {
-        await rpc('driver_day_set', { p_driver: sel.drv, p_day: d, p_status: draft.pick, p_note: draft.pick === 'ว่างงาน' ? null : draft.note.trim() || null });
+        await rpc('driver_day_set', { p_driver: sel.drv, p_day: d, p_status: draft.pick, p_note: ['ลางาน', 'ซ่อมรถ'].includes(draft.pick) ? draft.note.trim() || null : null });
         done += 1;
       }
       const drv = driverOf(sel.drv);
-      toast(`บันทึกแล้ว · ${drv.code} ${draft.pick}${list.length > 1 ? ` ${done} วัน` : ` ${ddmm(sel.day)}`}${skipped ? ` · ข้าม ${skipped} วัน (วันหยุด / มีงานในแพลน)` : ''}`, 'ok');
+      toast(`บันทึกแล้ว · ${drv.code} ${draft.pick}${list.length > 1 ? ` ${done} วัน` : ` ${ddmm(sel.day)}`}${skipped ? ` · ข้าม ${skipped} วัน (วันหยุด / ยืนยันแล้ว / มีงานในแพลน)` : ''}`, 'ok');
       draft.to = sel.day;
     } catch (err) {
       toastError(err);
     }
+    busy = false;
+    await load();
+  }
+
+  // วันที่ยืนยันแล้ว: ส่งคำขอแก้ไขให้ Senior / Manager อนุมัติ
+  async function ask() {
+    const btn = root.querySelector('#ds-save');
+    btn.disabled = true;
+    btn.textContent = 'กำลังส่งคำขอ…';
+    busy = true;
+    try {
+      await rpc('driver_day_request', { p_driver: sel.drv, p_day: sel.day, p_status: draft.pick,
+        p_note: ['ลางาน', 'ซ่อมรถ'].includes(draft.pick) ? draft.note.trim() || null : null });
+      toast(`ส่งคำขอแก้ไขแล้ว · ${driverOf(sel.drv).code} ${ddmm(sel.day)} → ${shown(draft.pick)} · รอ Senior / Manager อนุมัติ`, 'ok');
+    } catch (err) {
+      toastError(err);
+    }
+    busy = false;
+    await load();
+  }
+
+  async function cancelReq(id, btn) {
+    btn.disabled = true;
+    busy = true;
+    try {
+      await rpc('driver_day_request_cancel', { p_id: id });
+      toast('ยกเลิกคำขอแก้ไขแล้ว', 'ok');
+    } catch (err) { toastError(err); }
     busy = false;
     await load();
   }
@@ -431,17 +517,13 @@ export function mount(root, { user }) {
       syncUrl();
       return load();
     }
-    if (b.dataset.unsel != null) {
-      sel = draft = null;
-      renderGrid();
-      return renderSide();
-    }
+    if (b.dataset.unsel != null) return closePop();
     if (b.dataset.set) {
       draft.pick = b.dataset.set;
-      for (const x of root.querySelectorAll('[data-set]')) x.setAttribute('aria-pressed', String(x === b));
-      root.querySelector('#f-note').hidden = draft.pick === 'ว่างงาน';
-      return;
+      renderPop();
+      return root.querySelector(`#ds-pop [data-set="${draft.pick}"]`)?.focus();
     }
+    if (b.dataset.cancelReq) return cancelReq(b.dataset.cancelReq, b);
     if (b.dataset.send) return send(b.dataset.send, b);
   }
 
@@ -463,10 +545,23 @@ export function mount(root, { user }) {
     if (sel && draft && !busy) save();
   }
 
+  // pop-up: ปิดด้วย Esc / คลิกนอก pop-up · ย่อขยายจอแล้ววางใหม่
+  function onKey(e) {
+    if (e.key === 'Escape' && sel && view === 'next') closePop();
+  }
+  function onDown(e) {
+    if (!sel || view !== 'next' || e.target.closest?.('#ds-pop, td[data-day][data-drv]')) return;
+    closePop(false);
+  }
+  const onResize = () => place();
+
   root.addEventListener('click', onClick);
   root.addEventListener('input', onInput);
   root.addEventListener('change', onChange);
   root.addEventListener('submit', onSubmit);
+  document.addEventListener('keydown', onKey);
+  document.addEventListener('pointerdown', onDown);
+  window.addEventListener('resize', onResize);
 
   // ---------- Realtime: Senior จัด / ยกเลิกแพลน · Officer คนอื่นตั้งสถานะ / ยืนยัน ----------
   let timer;
@@ -478,7 +573,7 @@ export function mount(root, { user }) {
     }, 400);
   };
   const ch = sb.channel(`driver-schedule-${Math.random().toString(36).slice(2)}`);
-  for (const table of ['driver_day_status', 'driver_rosters', 'jobs', 'plan_days', 'job_status_logs']) {
+  for (const table of ['driver_day_status', 'driver_rosters', 'driver_day_requests', 'jobs', 'plan_days', 'job_status_logs']) {
     ch.on('postgres_changes', { event: '*', schema: 'public', table }, refresh);
   }
   ch.subscribe();
@@ -494,6 +589,9 @@ export function mount(root, { user }) {
       root.removeEventListener('input', onInput);
       root.removeEventListener('change', onChange);
       root.removeEventListener('submit', onSubmit);
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('resize', onResize);
     },
   };
 }

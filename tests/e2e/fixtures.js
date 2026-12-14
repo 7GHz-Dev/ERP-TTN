@@ -24,8 +24,21 @@ async function hideKolaNoticePopup(page) {
   });
 }
 
+// pop-up คำขอแก้สถานะ พขร. (js/driver-requests.js) เป็นหน้าต่าง modal: คำขอจริงที่รออนุมัติอยู่ในระบบจะบังการทดสอบอื่น
+// e2e ถือว่าผู้ใช้ทดสอบเห็นคำขอจริงแล้ว (ไม่อนุมัติ / ไม่ปิดแทนผู้ใช้จริง) · คำขอที่การทดสอบสร้างเองยังเด้งตามปกติ
+async function seenRealDriverRequests(page, username) {
+  const uid = idOf(username);
+  if (!uid) return;
+  const rows = await sql(`select r.id from public.driver_day_requests r where r.state = 'pending'
+    and not exists (select 1 from auth.users u where u.id = r.created_by and u.email like 't\\_%')`);
+  await page.addInitScript(([key, ids]) => {
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(ids));
+  }, [`ttn-driver-requests-seen:${uid}`, rows.map((r) => r.id)]);
+}
+
 export async function login(page, { username, password }) {
   await hideKolaNoticePopup(page);
+  await seenRealDriverRequests(page, username);
   await page.goto('/login');
   await page.getByLabel('ชื่อผู้ใช้').fill(username);
   await page.getByLabel('รหัสผ่าน').fill(password);

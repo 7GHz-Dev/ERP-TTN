@@ -17,7 +17,7 @@ let job;
 let job1;   // ตู้ของวัน D1: ใช้เปิดรายชื่อคนขับในแพลนวัน D1
 
 test.beforeAll(async () => {
-  const rows = await sql(`select id, code, name from public.drivers where code in ('C01','C02','C03','C04','C05') order by code`);
+  const rows = await sql(`select id, code, name from public.drivers where code in ('C01','C02','C03','C04','C05','C06','C07') order by code`);
   C = Object.fromEntries(rows.map((r) => [r.code, r]));
   const sale = await asRole('sale');
   const make = async (day, k) => {
@@ -35,13 +35,19 @@ test.beforeAll(async () => {
 test.afterAll(cleanup);
 
 const cell = (page, code, day = D) => page.locator(`td[data-drv="${C[code].id}"][data-day="${day}"] button`);
-const side = (page) => page.locator('#ds-side');
+const side = (page) => page.locator('#ds-pop');   // pop-up ตั้งสถานะข้างช่องที่กด
+// pop-up บังช่องข้าง ๆ: ปิดก่อน (Esc) แล้วค่อยกดช่องใหม่ — เหมือนผู้ใช้
+async function openCell(page, code, day = D) {
+  if (await side(page).isVisible()) await page.keyboard.press('Escape');
+  await expect(side(page)).toBeHidden();
+  await cell(page, code, day).click();
+  await expect(side(page)).toContainText(C[code].code);
+}
 const rowOf = async (code, day = D) =>
   (await sql('select status, note from public.driver_day_status where driver_id = $1 and day = $2', [C[code].id, day]))[0];
 
 async function setStatus(page, code, status, { day = D, to, note } = {}) {
-  await cell(page, code, day).click();
-  await expect(side(page)).toContainText(C[code].code);
+  await openCell(page, code, day);
   await side(page).getByRole('button', { name: status, exact: true }).click();
   if (to) await side(page).getByLabel(/^ถึงวันที่/).fill(to);
   if (note) await side(page).getByLabel('หมายเหตุ').fill(note);
@@ -69,12 +75,16 @@ test('Fleet Officer sets statuses in the grid, confirms a day, and the plan offe
   expect((await rowOf('C02')).status).toBe('ซ่อมรถ');
   await expect(cell(page, 'C02', D1)).toHaveText('รอยืนยัน'); // ซ่อมรถตั้งเป็นรายวัน
 
-  await cell(page, 'C05').click();
-  await expect(side(page).getByRole('button', { name: 'ว่างงาน', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect(side(page).getByLabel('หมายเหตุ')).toBeHidden(); // ว่างงานไม่มีหมายเหตุ
+  await openCell(page, 'C05');
+  await expect(side(page).getByRole('button', { name: 'รอยืนยัน', exact: true })).toHaveAttribute('aria-pressed', 'true'); // ว่างอัตโนมัติ
+  await expect(side(page).getByLabel('หมายเหตุ')).toBeHidden(); // มีหมายเหตุเฉพาะ ลางาน / ซ่อมรถ
   await setStatus(page, 'C05', 'ว่างงาน');
   expect(await rowOf('C05')).toEqual({ status: 'ว่างงาน', note: null });
   await expect(cell(page, 'C05')).toHaveText('ว่างงาน');
+  // ตั้ง "รอยืนยัน" = ยังไม่พร้อม แม้ยืนยันวันนั้นแล้ว
+  await setStatus(page, 'C06', 'รอยืนยัน');
+  expect(await rowOf('C06')).toEqual({ status: 'รอยืนยัน', note: null });
+  await page.keyboard.press('Escape');
 
   // ยืนยันสถานะใต้คอลัมน์ D → คนว่างเป็นพร้อมรับงาน · คอลัมน์ D1 ยังไม่ยืนยัน
   await page.locator(`[data-send="${D}"]`).click();
@@ -83,6 +93,7 @@ test('Fleet Officer sets statuses in the grid, confirms a day, and the plan offe
   await expect(cell(page, 'C04')).toHaveText('พร้อมรับงาน');
   await expect(cell(page, 'C05')).toHaveText('พร้อมรับงาน');
   await expect(cell(page, 'C01')).toHaveText('ลางาน');
+  await expect(cell(page, 'C06')).toHaveText('รอยืนยัน');
   await expect(cell(page, 'C04', D1)).toHaveText('รอยืนยัน');
   await expect(page.locator(`[data-send="${D1}"]`)).toBeVisible();
 
@@ -95,6 +106,7 @@ test('Fleet Officer sets statuses in the grid, confirms a day, and the plan offe
   await expect(senior.getByRole('option', { name: new RegExp(C.C05.name) })).toHaveCount(1);
   await expect(senior.getByRole('option', { name: new RegExp(C.C01.name) })).toHaveCount(0);
   await expect(senior.getByRole('option', { name: new RegExp(C.C02.name) })).toHaveCount(0);
+  await expect(senior.getByRole('option', { name: new RegExp(C.C06.name) })).toHaveCount(0);
   await ctx.close();
 });
 
@@ -106,10 +118,10 @@ test('once Senior saves a driver into the plan, that day shows มีงาน a
   ok(await pl.rpc('plan_save', { p_date: D, p_rows: [{ job_id: job.id, driver_id: C.C03.id }] })); // บันทึกเท่านั้น ยังไม่ยืนยันแพลน
   await expect(cell(page, 'C03')).toHaveText('มีงาน'); // ขึ้นเองทันที (Realtime)
   await expect(cell(page, 'C03', D1)).toHaveText('ไม่ว่าง');
-  await cell(page, 'C03').click();
+  await openCell(page, 'C03');
   await expect(side(page)).toContainText('มีงานในแพลนวันนั้น');
   await expect(side(page).getByRole('button', { name: 'ลางาน' })).toHaveCount(0);
-  await cell(page, 'C03', D1).click();
+  await openCell(page, 'C03', D1);
   await expect(side(page)).toContainText('ต่อเที่ยวจากวันรับตู้ 07/09');
   await expect(side(page).getByRole('button', { name: 'ลางาน' })).toHaveCount(0);
 
@@ -125,6 +137,71 @@ test('once Senior saves a driver into the plan, that day shows มีงาน a
   await ctx.close();
 });
 
+test('a confirmed day is locked: the officer asks for a change, Senior approves in the red notice, and the status changes', async ({ page, browser }) => {
+  await loginAs(page, 'readiness');
+  await page.goto(`/fleet-data?date=${D}`);
+  await openCell(page, 'C04');
+  await expect(side(page).getByRole('button', { name: 'บันทึก' })).toHaveCount(0);
+  await expect(side(page).getByLabel(/^ถึงวันที่/)).toHaveCount(0); // ขอแก้ไขทีละวัน
+  const ask = side(page).getByRole('button', { name: 'ขอแก้ไข' });
+  await expect(ask).toBeDisabled(); // ยังเลือกสถานะเดิม
+  await side(page).getByRole('button', { name: 'ลางาน', exact: true }).click();
+  await side(page).getByLabel('หมายเหตุ').fill('ลาป่วย');
+  await ask.click();
+  await expect(page.locator('.toast.ok', { hasText: 'ส่งคำขอแก้ไขแล้ว' })).toBeVisible();
+  await expect(side(page).locator('#pop-req')).toContainText('พร้อมรับงาน → ลางาน');
+  await expect(page.locator(`td.req[data-drv="${C.C04.id}"][data-day="${D}"]`)).toBeVisible(); // จุดแดงในช่อง
+  await expect(cell(page, 'C04')).toHaveText('พร้อมรับงาน'); // ยังไม่เปลี่ยนจนกว่าจะอนุมัติ
+  expect((await rowOf('C04'))).toBeUndefined();
+
+  // Senior: ปุ่มแดงที่หัวหน้า + pop-up หัวแดงเด้งเอง บอกรายการ / เดิม → ใหม่
+  const ctx = await browser.newContext({ baseURL: test.info().project.use.baseURL, locale: 'th-TH', timezoneId: 'Asia/Bangkok' });
+  const senior = await ctx.newPage();
+  await loginAs(senior, 'planner');
+  const notice = senior.getByRole('dialog', { name: /^คำขอแก้สถานะ พขร\./ });
+  await expect(notice).toBeVisible();
+  const item = notice.locator('li', { hasText: C.C04.name });
+  await expect(item).toContainText('พร้อมรับงาน → ลางาน');
+  await expect(item).toContainText('ลาป่วย');
+  await expect(item).toContainText('07/09/2099');
+  await expect(senior.locator('#dr-bell')).toBeVisible();
+  await item.getByRole('button', { name: 'อนุมัติ', exact: true }).click();
+  await expect(senior.locator('.toast.ok', { hasText: 'อนุมัติแล้ว' })).toBeVisible();
+  await expect(item).toHaveCount(0);
+  await ctx.close();
+
+  expect(await rowOf('C04')).toEqual({ status: 'ลางาน', note: 'ลาป่วย' });
+  await expect(cell(page, 'C04')).toHaveText('ลางาน'); // Officer เห็นเองทันที (Realtime)
+  await expect(page.locator(`td.req[data-drv="${C.C04.id}"]`)).toHaveCount(0);
+  await expect(side(page).locator('#pop-last')).toContainText('อนุมัติแล้ว');
+});
+
+test('the officer can cancel a change request, and Fleet Manager can reject one', async ({ page, browser }) => {
+  await loginAs(page, 'readiness');
+  await page.goto(`/fleet-data?date=${D}`);
+  await openCell(page, 'C07');
+  await side(page).getByRole('button', { name: 'ซ่อมรถ', exact: true }).click();
+  await side(page).getByRole('button', { name: 'ขอแก้ไข' }).click();
+  await expect(side(page).locator('#pop-req')).toContainText('พร้อมรับงาน → ซ่อมรถ');
+  await side(page).getByRole('button', { name: 'ยกเลิกคำขอ' }).click();
+  await expect(side(page).locator('#pop-req')).toHaveCount(0);
+  await expect(side(page).locator('#pop-last')).toContainText('ยกเลิกคำขอแล้ว');
+
+  await side(page).getByRole('button', { name: 'รอยืนยัน', exact: true }).click();
+  await side(page).getByRole('button', { name: 'ขอแก้ไข' }).click();
+  await expect(side(page).locator('#pop-req')).toContainText('พร้อมรับงาน → รอยืนยัน');
+  const ctx = await browser.newContext({ baseURL: test.info().project.use.baseURL, locale: 'th-TH', timezoneId: 'Asia/Bangkok' });
+  const mgr = await ctx.newPage();
+  await loginAs(mgr, 'manager');
+  const notice = mgr.getByRole('dialog', { name: /^คำขอแก้สถานะ พขร\./ });
+  await notice.locator('li', { hasText: C.C07.name }).getByRole('button', { name: 'ไม่อนุมัติ' }).click();
+  await expect(mgr.locator('.toast.ok', { hasText: 'ไม่อนุมัติแล้ว' })).toBeVisible();
+  await ctx.close();
+  await expect(side(page).locator('#pop-last')).toContainText('ไม่อนุมัติ');
+  await expect(cell(page, 'C07')).toHaveText('พร้อมรับงาน');
+  expect(await rowOf('C07')).toBeUndefined();
+});
+
 test('a plan cancelled for ERP KOLA frees the driver again', async ({ page }) => {
   await sql(`update public.jobs set plan_cancel = 'requested' where id = $1`, [job.id]);
   ok(await (await asRole('planner')).rpc('plan_cancel_fleet', { p_id: job.id }));
@@ -138,7 +215,7 @@ test('Senior Fleet sees the schedule read-only', async ({ page }) => {
   await loginAs(page, 'planner');
   await page.goto(`/fleet-data?date=${D}`);
   await expect(cell(page, 'C01')).toHaveText('ลางาน');
-  await cell(page, 'C01').click();
+  await openCell(page, 'C01');
   await expect(side(page)).toContainText('ดูอย่างเดียว');
   await expect(side(page).getByRole('button', { name: 'ลางาน' })).toHaveCount(0);
   await expect(side(page).locator('input')).toHaveCount(0);
@@ -149,7 +226,7 @@ test('Senior Fleet sees the schedule read-only', async ({ page }) => {
 test('a past date is read-only for the Fleet Officer too', async ({ page }) => {
   await loginAs(page, 'readiness');
   await page.goto('/fleet-data?date=2020-01-01');
-  await cell(page, 'C01', '2020-01-01').click();
+  await openCell(page, 'C01', '2020-01-01');
   await expect(side(page)).toContainText('วันที่ผ่านมาแล้ว');
   await expect(side(page).getByRole('button', { name: 'ลางาน' })).toHaveCount(0);
   await expect(page.locator('[data-send]')).toHaveCount(0);
@@ -260,7 +337,7 @@ test('Sunday is a holiday: a solid วันหยุด cell, nothing to set an
   await expect(cell(page, 'C04', SUN)).toHaveText('วันหยุด');
   await expect(page.locator(`[data-send="${SUN}"]`)).toHaveCount(0);
   await expect(page.locator(`[data-send="${D}"], td[data-sent="${D}"]`)).toHaveCount(1);
-  await cell(page, 'C04', SUN).click();
+  await openCell(page, 'C04', SUN);
   await expect(side(page)).toContainText('วันอาทิตย์เป็นวันหยุด');
   await expect(side(page).getByRole('button', { name: 'ลางาน' })).toHaveCount(0);
 });

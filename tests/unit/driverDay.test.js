@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { dayState, DAY_STATUS, JOB_STATUS, isFinal } from '../../public/js/lib/driverDay.js';
+import { dayState, DAY_STATUS, JOB_STATUS, isFinal, shownStatus } from '../../public/js/lib/driverDay.js';
 import { fitSize } from '../../public/js/lib/photo.js';
 
 // สถานะ พขร. บริษัทของวัน D ตามลำดับ: มีงาน → ไม่ว่าง (ต่อเที่ยว) → ลางาน / ซ่อมรถ → ว่างงาน (พร้อมรับงานเมื่อส่งยืนยันแล้ว)
@@ -43,9 +43,25 @@ describe('dayState', () => {
   });
 });
 
+describe('รอยืนยัน set by the officer', () => {
+  it('holds the driver even after the day is confirmed', () => {
+    const D = '2026-12-20';
+    const c = { jobs: [], pickups: [], off: [{ driver_id: 'C06', day: D, status: 'รอยืนยัน', note: null }], rosters: new Set([D]) };
+    expect(dayState('C06', D, c)).toEqual({ kind: 'off', status: 'รอยืนยัน', note: null });
+  });
+});
+
+describe('shownStatus (a confirmed day, as people see it)', () => {
+  it('ว่างงาน on a confirmed day reads พร้อมรับงาน; others stay', () => {
+    expect(shownStatus('ว่างงาน')).toBe('พร้อมรับงาน');
+    expect(shownStatus('ลางาน')).toBe('ลางาน');
+    expect(shownStatus('รอยืนยัน')).toBe('รอยืนยัน');
+  });
+});
+
 describe('status lists', () => {
   it('uses the exact words the user gave', () => {
-    expect(DAY_STATUS).toEqual(['ว่างงาน', 'ลางาน', 'ซ่อมรถ']);
+    expect(DAY_STATUS).toEqual(['รอยืนยัน', 'ว่างงาน', 'ลางาน', 'ซ่อมรถ']);
     expect(JOB_STATUS).toEqual(['รับตู้สินค้าแล้ว', 'รับตู้เปล่า', 'ลงสินค้าเรียบร้อย', 'บรรจุสินค้าแล้ว', 'คืนตู้เปล่าแล้ว', 'คืนตู้หนักแล้ว']);
   });
 
