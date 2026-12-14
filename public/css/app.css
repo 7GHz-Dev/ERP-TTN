@@ -40,7 +40,7 @@ body.has-rail { padding-left: var(--rail-w); }
 .app-nav a:focus-visible { outline-color: var(--orange); }
 
 .app-header { background: #fff; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 40; }
-.app-header .in { max-width: 1600px; margin: 0 auto; padding: 0 20px; height: 56px; display: flex; align-items: center; gap: 14px; }
+.app-header .in { margin: 0 auto; padding: 0 20px; height: 56px; display: flex; align-items: center; gap: 14px; }
 .crumb { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; font-size: 13px; color: var(--muted); }
 .crumb b { font-size: 16px; color: var(--text); font-weight: 700; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 15px; color: var(--navy); text-decoration: none; white-space: nowrap; }
@@ -65,7 +65,7 @@ body.has-rail { padding-left: var(--rail-w); }
 .app-header .kn-bell:hover { background: var(--bg); }
 
 /* ---------- โครงหน้า ---------- */
-main.page { max-width: 1600px; margin: 0 auto; padding: 18px 20px 28px; display: flex; flex-direction: column; gap: 14px; }
+main.page { margin: 0 auto; padding: 18px 20px 28px; display: flex; flex-direction: column; gap: 14px; }
 .page-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
 .page-head .t { flex: 1 1 420px; display: flex; flex-direction: column; gap: 2px; }
 .page-head .t small { font-size: 12px; color: var(--muted); }

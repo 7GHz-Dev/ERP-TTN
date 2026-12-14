@@ -6,7 +6,7 @@
 import { initPage } from '../shell.js';
 import { sb, rpc } from '../sb.js';
 import { esc, el, toast, toastError, confirmDialog } from '../ui.js';
-import { todayBkk, addDays, fmtDate } from '../lib/dates.js';
+import { todayBkk, addDays, fmtDate, nextWorkDay } from '../lib/dates.js';
 import { readyCompanyDrivers } from '../lib/freeTrucks.js';
 import { platesOf, shipmeText, driverText } from '../lib/planText.js';
 import { shipperOf } from '../lib/jobs.js'; // Shipper ที่ ERP KOLA ส่งมา · งานที่เปิดเองที่ TTN ไม่มี
@@ -17,7 +17,7 @@ const { user } = await initPage({ page: 'plan' });
 const root = document.getElementById('root');
 const url = new URL(location.href);
 const canEdit = hasRole(user.role, 'planner', 'admin');    // Senior Fleet (+ Fleet Manager): จับคู่ / บันทึก / ยืนยันแพลน
-const canWeigh = hasRole(user.role, 'readiness', 'admin'); // Fleet Officer (+ Fleet Manager): กรอกน้ำหนักจริง
+const canWeigh = hasRole(user.role, 'planner', 'readiness', 'admin'); // Senior Fleet · Fleet Officer (+ Fleet Manager): กรอกน้ำหนักจริง — ตรงกับ plan_set_weight (2026121404)
 const DOW = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
 const dow = (iso) => DOW[new Date(`${iso}T00:00:00Z`).getUTCDay()];
 const IN_PLAN = ['checked', 'sent'];   // งานที่อยู่ใน Transport plan: Sale ตรวจ Draft แล้ว (ยังไม่ส่งบัญชี) / ส่งบัญชีแล้ว
@@ -28,13 +28,12 @@ const whenText = (ts) => new Date(ts).toLocaleString('th-TH', { timeZone: 'Asia/
 await mountPlan();
 
 async function mountPlan() {
-  let day = /^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get('date') || '') ? url.searchParams.get('date') : todayBkk();
+  let day = /^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get('date') || '') ? url.searchParams.get('date') : nextWorkDay(todayBkk()); // เปิดมาที่วันทำงานถัดไป (ข้ามวันอาทิตย์)
   let jobs = [];
   let blJobs = new Map(); // bl_no → ตู้ทั้งหมดของ BL KOLA (หารน้ำหนักตามเอกสาร)
   let drivers = [];
   let planDay = null;
   let fleetCtx = {};
-  let serviceTypes = [];
   let cancelDays = [];   // วันที่มีคำขอยกเลิกแพลนจาก KOLA ค้างอยู่ [{ date, n }]
   const assign = new Map(); // job_id -> driver_id (ร่างในหน้าจอ)
   const svc = new Map(); // job_id -> plan_service_type
@@ -56,7 +55,7 @@ async function mountPlan() {
     <div id="notice"></div>
     <div id="cancel-notice"></div>
     <section class="card"><div class="tbl-wrap"><table class="tbl" style="min-width: 1520px">
-      <thead><tr><th>Job No. / Container No.</th><th>Shipper</th><th>Service Type</th><th>ETA</th><th>วันที่รับตู้</th><th class="num">น้ำหนักตามเอกสาร</th>
+      <thead><tr><th>Job No. / Container No.</th><th>Service Type</th><th>ETA</th><th>วันที่รับตู้</th><th class="num">น้ำหนักตามเอกสาร</th>
         <th class="num">น้ำหนักจริง</th><th>สายเรือ</th><th>ต้นทาง</th><th>เลขท่าเรือ</th><th>ปลายทาง</th><th>ชิปปิ้ง</th><th class="drv">คนขับ</th></tr></thead>
       <tbody id="rows"></tbody></table></div></section>
     <div class="foot">
@@ -73,12 +72,11 @@ async function mountPlan() {
   const locked = () => planDay?.status === 'confirmed' || !canEdit;
   const labelOf = (d) => `${d.code} ${d.name.trim()}`; // ทะเบียนและเบอร์โทรอยู่บรรทัดใต้ช่อง
   const driverById = (id) => drivers.find((d) => d.id === id);
-  // น้ำหนักจริง: Fleet Officer / Manager กรอกได้ (บันทึกทันที) · คนอื่นเห็นเป็นตัวเลข · ชี้ = ใครกรอกเมื่อไร
-  // น้ำหนักตามเอกสารต่อตู้: งาน KOLA ส่งน้ำหนักรวม BL มาทุกตู้ → แสดงค่าเฉลี่ย + บรรทัดเล็ก "รวม BL ÷ N ตู้"
+  // น้ำหนักจริง: Senior Fleet / Fleet Officer / Manager กรอกได้ (บันทึกทันที) · คนอื่นเห็นเป็นตัวเลข · ชี้ = ใครกรอกเมื่อไร
+  // น้ำหนักตามเอกสารต่อตู้: งาน KOLA ส่งน้ำหนักรวม BL มาทุกตู้ → แสดงค่าเฉลี่ย (วิธีคำนวณอยู่ใน title ตอนชี้)
   const docWeightCell = (x) => {
     const w = docWeight(x, blJobs.get(x.bl_no) || [x]);
-    return w.total == null ? fmtNum(w.kg)
-      : `${fmtNum(w.kg)}<div class="avg" title="น้ำหนักรวมทั้ง BL ${fmtNum(w.total)} กก. เฉลี่ย ${w.boxes} ตู้">รวม ${fmtNum(w.total)} ÷ ${w.boxes} ตู้</div>`;
+    return w.total == null ? fmtNum(w.kg) : `<span title="น้ำหนักรวมทั้ง BL ${fmtNum(w.total)} กก. เฉลี่ย ${w.boxes} ตู้">${fmtNum(w.kg)}</span>`;
   };
   const weightTitle = (w) => (w ? ` title="กรอกโดย ${esc(w.by_name || '-')} · ${esc(whenText(w.at))}"` : '');
   const weightCell = (x) => (canWeigh
@@ -114,7 +112,7 @@ async function mountPlan() {
   async function load() {
     const from = addDays(day, -1);
     const to = addDays(day, 3);
-    const [j, pd, near, pds, dv, un, rr, lk, pc] = await Promise.all([
+    const [j, pd, near, pds, dv, un, rr, pc] = await Promise.all([
       sb.from('jobs').select('*, job_weights(kg, by_name, at)').eq('kind', 'TR').in('status', IN_PLAN).eq('effective_date', day).order('bl_no').order('job_no'),
       sb.from('plan_days').select('*').eq('plan_date', day).maybeSingle(),
       sb.from('jobs').select('driver_id, effective_date').eq('kind', 'TR').in('status', IN_PLAN).not('driver_id', 'is', null)
@@ -123,10 +121,9 @@ async function mountPlan() {
       sb.from('drivers').select('*, heads(plate, province, trailers(plate, province))').order('code'),
       sb.from('driver_day_status').select('driver_id, day, status').gte('day', day).lte('day', addDays(day, 2)),
       sb.from('driver_rosters').select('day').gte('day', day).lte('day', addDays(day, 2)),
-      sb.from('lookups').select('label').eq('kind', 'service_type').eq('active', true).order('sort'),
       sb.from('jobs').select('effective_date').eq('kind', 'TR').eq('plan_cancel', 'requested'),
     ]);
-    const err = [j, pd, near, pds, dv, un, rr, lk, pc].find((r) => r.error);
+    const err = [j, pd, near, pds, dv, un, rr, pc].find((r) => r.error);
     if (err) return toastError(err.error);
     jobs = j.data;
     // น้ำหนักตามเอกสาร: ตู้ทั้งหมดของ BL KOLA (ทุกวัน · ไม่นับที่ยกเลิก) ใช้หารน้ำหนักรวม BL → lib/weight.js docWeight
@@ -140,7 +137,6 @@ async function mountPlan() {
     }
     planDay = pd.data;
     drivers = dv.data;
-    serviceTypes = lk.data.map((x) => x.label);
     const perDay = new Map();
     for (const x of pc.data) perDay.set(x.effective_date, (perDay.get(x.effective_date) || 0) + 1);
     cancelDays = [...perDay].map(([date, n]) => ({ date, n })).sort((a, b) => String(a.date).localeCompare(String(b.date)));
@@ -181,20 +177,20 @@ async function mountPlan() {
     $('#rows').innerHTML = groups.length ? groups.map((g) => {
       const f = g.list[0];
       const canCopy = g.list.every(saved) && g.list.some((x) => x.driver_id);
-      return `<tr class="grp" data-bl="${esc(g.k)}"><td colspan="12">${esc(g.k)} · ${esc(f.customer || '')} · PIC ${esc(f.pic || '–')} · ${g.list.length} ตู้</td>
+      // Shipper ที่ KOLA ส่งมา อยู่ในแถว BL หน้า PIC (งานที่เปิดเองไม่มี = ไม่แสดง)
+      const shippers = [...new Set(g.list.map(shipperOf).filter(Boolean))].join(', ');
+      return `<tr class="grp" data-bl="${esc(g.k)}"><td colspan="11">${esc(g.k)} · ${esc(f.customer || '')}${shippers ? ` · ${esc(shippers)}` : ''} · PIC ${esc(f.pic || '–')} · ${g.list.length} ตู้</td>
           <td class="drv"><button class="btn sm" type="button" data-copy-bl="${esc(g.k)}"${canCopy ? '' : ' disabled title="จับคู่คนขับและบันทึกแพลนก่อน แล้วจึงคัดลอก"'}>คัดลอกส่ง SHIPME</button></td></tr>` +
         g.list.map((x) => {
           const dId = assign.get(x.id);
           const d = dId ? driverById(dId) : null;
           const st = svc.get(x.id);
-          const opts = [...new Set([...serviceTypes, st].filter(Boolean))];
           const ask = x.plan_cancel === 'requested';
           return `<tr data-job="${x.id}"${ask ? ' class="ask-cancel"' : ''}>
             <td><div class="jobno">${esc(x.job_no)}</div><div class="box">${esc(x.container_no || '')}</div>
               ${ask ? `<div class="row" style="gap: 6px; margin-top: 4px"><span class="badge err">KOLA ขอยกเลิกแพลน</span>
                 ${canEdit ? `<button class="btn sm danger" type="button" data-plan-cancel="${x.id}">ยกเลิกแพลน</button>` : ''}</div>` : ''}</td>
-            <td>${esc(shipperOf(x))}</td>
-            <td><select class="in" data-svc aria-label="Service Type ${esc(x.job_no)}"${dis}>${opts.map((o) => `<option${o === st ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select></td>
+            <td>${esc(st || '–')}</td>
             <td>${fmtDate(x.eta)}</td><td>${fmtDate(x.effective_date)}</td>
             <td class="num">${docWeightCell(x)}</td><td class="num">${weightCell(x)}</td>
             <td>${esc(x.shipping_line || '')}</td><td>${esc(x.origin || '')}</td><td>${esc(x.pod || '')}</td><td>${esc(x.destination || '')}</td><td>${esc(x.shipping_agent || '')}</td>
@@ -205,7 +201,7 @@ async function mountPlan() {
             </div>${d ? `<div class="picked">${kindBadge(d)}<span class="grow">${esc(platesOf(d))}${d.phone ? ` · <span class="nw">${esc(d.phone.trim())}</span>` : ''}</span>
               <button class="btn sm" type="button" data-copy-job="${x.id}" aria-label="คัดลอกข้อความให้ พขร. ${esc(x.job_no)}"${saved(x) ? '' : ' disabled title="บันทึกแพลนก่อน แล้วจึงคัดลอก"'}>คัดลอกให้ พขร.</button></div>` : ''}</td></tr>`;
         }).join('');
-    }).join('') : `<tr><td colspan="13" class="muted">ไม่มีงานลากตู้ที่ Sale ตรวจแล้วสำหรับวันรับตู้ ${fmtDate(day)}</td></tr>`;
+    }).join('') : `<tr><td colspan="12" class="muted">ไม่มีงานลากตู้ที่ Sale ตรวจแล้วสำหรับวันรับตู้ ${fmtDate(day)}</td></tr>`;
 
     const st = planDay?.status;
     const pill = $('#plan-status');
@@ -307,7 +303,6 @@ async function mountPlan() {
   document.addEventListener('mousedown', (e) => { if (!dd.hidden && !e.target.closest('#dd, .cb')) closeList(); });
   root.addEventListener('change', (e) => {
     if (e.target.matches('[data-weight]')) return saveWeight(e.target);
-    if (e.target.matches('[data-svc]')) { svc.set(e.target.closest('tr').dataset.job, e.target.value); dirty = true; }
   });
 
   // ----- คัดลอกข้อความ -----

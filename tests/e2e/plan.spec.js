@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { loginAs, cleanup, sql, sendRoster } from './fixtures.js';
 import { asRole } from '../db/helpers.js';
+import { todayBkk, nextWorkDay } from '../../public/js/lib/dates.js';
 
 const tag = randomUUID().slice(0, 6).toUpperCase();
 const DAY = '2099-06-10';
@@ -133,20 +134,22 @@ test('after the plan is saved, the BL copies as one SHIPME message and each cont
   await expect(row(0).getByRole('button', { name: /^คัดลอกข้อความให้ พขร\./ })).toHaveCount(0);
 });
 
-test('each container shows the Shipper that KOLA sent, in its own column after Job No.', async ({ page }) => {
+// Shipper อยู่ในแถว BL หน้า PIC (ไม่มีคอลัมน์แล้ว) · Service Type แสดงอย่างเดียว เปลี่ยนไม่ได้ (ผู้ใช้กำหนด 14 ธ.ค. 69)
+test('the BL row shows the Shipper KOLA sent before PIC; Service Type is shown, not changeable', async ({ page }) => {
   await sql(`update public.jobs set source_data = jsonb_build_object('shipper', $2::text) where id = $1`, [jobs[0].id, ` TEST SHIPPER ${tag} `]);
   await loginAs(page, 'planner');
   await page.goto(`/plan?date=${DAY}`);
   const heads = page.locator('thead th');
-  await expect(heads.nth(1)).toHaveText('Shipper');
-  const cell = (i) => page.locator(`tr[data-job="${jobs[i].id}"] > td`).nth(1);
-  await expect(cell(0)).toHaveText(`TEST SHIPPER ${tag}`);
-  await expect(cell(1)).toHaveText(''); // งานที่เปิดเองที่ TTN ไม่มี Shipper
+  await expect(heads.nth(1)).toHaveText('Service Type');
+  await expect(heads.filter({ hasText: 'Shipper' })).toHaveCount(0);
+  await expect(page.locator(`[data-bl="TESTBL${tag}"] > td`).first()).toHaveText(`TESTBL${tag} · TEST ลูกค้า ${tag} · TEST SHIPPER ${tag} · PIC – · 2 ตู้`);
+  await expect(page.locator(`tr[data-job="${jobs[0].id}"] > td`).nth(1)).toHaveText('Import Cons');
+  await expect(page.locator('[data-svc], tr[data-job] select')).toHaveCount(0);
   // แถว BL ยาวถึงช่องคนขับพอดี
   await expect(page.locator(`[data-bl="TESTBL${tag}"] > td`).first()).toHaveAttribute('colspan', String(await heads.count() - 1));
 });
 
-// ----- 3 ตำแหน่ง: Senior Fleet จัดแพลน · Fleet Officer กรอกน้ำหนักจริง · Fleet Manager ทำได้ทั้งสองอย่าง -----
+// ----- 3 ตำแหน่ง: Senior Fleet จัดแพลน + แก้น้ำหนักจริง (14 ธ.ค. 69) · Fleet Officer กรอกน้ำหนักจริง · Fleet Manager ทำได้ทั้งสองอย่าง -----
 const weightBox = (scope, i) => scope.locator(`tr[data-job="${jobs[i].id}"]`).getByRole('textbox', { name: /^น้ำหนักจริง/ });
 const kgOf = async (i) => (await sql('select kg::float8 kg from public.job_weights where job_id = $1', [jobs[i].id]))[0]?.kg;
 const asUser = async (browser, role) => {
@@ -157,7 +160,7 @@ const asUser = async (browser, role) => {
   return p;
 };
 
-test('Fleet Officer types the actual weight and cannot change drivers; Senior Fleet sees it but cannot type it', async ({ page, browser }) => {
+test('Fleet Officer types the actual weight and cannot change drivers; Senior Fleet sees it and can correct it', async ({ page, browser }) => {
   await loginAs(page, 'readiness');
   await page.goto(`/plan?date=${DAY}`);
   const row = (i) => page.locator(`tr[data-job="${jobs[i].id}"]`);
@@ -171,9 +174,13 @@ test('Fleet Officer types the actual weight and cannot change drivers; Senior Fl
   await expect(weightBox(page, 0)).toHaveValue('12,345.5');
 
   const senior = await asUser(browser, 'planner');
-  await expect(senior.locator(`tr[data-job="${jobs[0].id}"] [data-weight-text]`)).toHaveText('12,345.5');
-  await expect(senior.locator(`tr[data-job="${jobs[0].id}"] [data-weight-text]`)).toHaveAttribute('title', /^กรอกโดย /);
-  await expect(senior.locator('[data-weight]')).toHaveCount(0);
+  await expect(weightBox(senior, 0)).toHaveValue('12,345.5');
+  await expect(weightBox(senior, 0)).toHaveAttribute('title', /^กรอกโดย /);
+  await weightBox(senior, 0).fill('12,300');
+  await weightBox(senior, 0).press('Enter');
+  await expect(senior.locator('.toast.ok', { hasText: 'บันทึกน้ำหนักจริงแล้ว' })).toBeVisible();
+  expect(await kgOf(0)).toBe(12300);
+  await expect(weightBox(page, 0)).toHaveValue('12,300'); // ขึ้นจอ Officer ทันที
   await senior.context().close();
 });
 
@@ -189,7 +196,7 @@ test("Fleet Officer's weight shows up live on Senior's screen without losing an 
   await weightBox(officer, 1).fill('8000');
   await weightBox(officer, 1).press('Enter');
   await expect(officer.locator('.toast.ok', { hasText: 'บันทึกน้ำหนักจริงแล้ว' })).toBeVisible();
-  await expect(senior.locator(`tr[data-job="${jobs[1].id}"] [data-weight-text]`)).toHaveText('8,000');
+  await expect(weightBox(senior, 1)).toHaveValue('8,000');
   await expect(pick).toHaveValue(chosen);
   await expect(senior.locator('#notice')).toHaveText('');
   await senior.context().close();
@@ -283,12 +290,18 @@ test('document weight of a KOLA BL is averaged per container; the plan fills the
     await page.setViewportSize({ width: 2400, height: 900 });
     await loginAs(page, 'planner');
     await page.goto(`/plan?date=${DAY}`);
-    const cell = page.locator(`tr[data-job="${jobs[0].id}"] td`).nth(5);
-    await expect(cell).toContainText('5,000.5');
-    await expect(cell.locator('.avg')).toHaveText('รวม 10,001 ÷ 2 ตู้');
+    const cell = page.locator(`tr[data-job="${jobs[0].id}"] td`).nth(4);
+    await expect(cell).toHaveText('5,000.5'); // ไม่มีข้อความบอกวิธีคำนวณ (ผู้ใช้ขอเอาออก 14 ธ.ค. 69)
     const w = await page.locator('main.page').evaluate((m) => m.getBoundingClientRect().width);
     expect(w).toBeGreaterThan(2000);
   } finally {
     await sql(`update public.jobs set source = null, cargo_weight_kg = null where id = any($1)`, [ids]);
   }
+});
+
+// เปิดหน้าแพลนโดยไม่ระบุวัน → วันทำงานถัดไป (พรุ่งนี้ · ตรงวันอาทิตย์ข้ามไปวันจันทร์) (ผู้ใช้กำหนด 14 ธ.ค. 69)
+test('the plan opens on the next working day', async ({ page }) => {
+  await loginAs(page, 'planner');
+  await page.goto('/plan');
+  await expect(page.locator('#date')).toHaveValue(nextWorkDay(todayBkk()));
 });

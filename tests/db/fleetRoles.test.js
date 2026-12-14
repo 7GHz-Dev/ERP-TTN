@@ -56,10 +56,13 @@ describe('fleet roles and actual weight', () => {
     expect((await weightOf(checked)).kg).toBe(8000);
   });
 
-  it('Fleet Manager and admin can set the weight; Senior Fleet and Sale cannot', async () => {
+  // Senior Fleet แก้น้ำหนักจริงได้ด้วย (ผู้ใช้กำหนด 14 ธ.ค. 69)
+  it('Senior Fleet, Fleet Manager and admin can set the weight; Sale and account cannot', async () => {
+    ok(await (await asRole('planner')).rpc('plan_set_weight', { p_job: sent[1], p_kg: 500 }));
+    expect((await weightOf(sent[1])).kg).toBe(500);
     ok(await (await asRole('manager')).rpc('plan_set_weight', { p_job: sent[1], p_kg: 1000 }));
     ok(await (await asRole('admin')).rpc('plan_set_weight', { p_job: sent[1], p_kg: 2000 }));
-    for (const role of ['planner', 'sale', 'sale_kola', 'account']) {
+    for (const role of ['sale', 'sale_kola', 'account']) {
       const r = await (await asRole(role)).rpc('plan_set_weight', { p_job: sent[1], p_kg: 3000 });
       expect(r.error?.message, role).toBe('ไม่มีสิทธิ์กรอกน้ำหนักจริง');
     }

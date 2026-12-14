@@ -40,7 +40,7 @@ const permBox = (role) => `
   </table>
   <p>¹ Sale KOLA แก้ได้เฉพาะฝั่ง KOLA · Sale งานทั่วไปแก้ได้เฉพาะฝั่งงานทั่วไป</p>
   <p>² บัญชีและ Senior Fleet เห็นข้อมูลผู้รับเงินและบัญชีธนาคารของรถร่วม (แก้ไม่ได้)</p>
-  <p>³ Fleet Officer กรอกน้ำหนักจริงในหน้าแพลน · เมนูจัดการ พขร. แก้ได้ทั้งหมด (ตั้งสถานะ พขร. ส่งยืนยันให้ Senior อัปเดตสถานะตู้ ข้อมูล พขร. / รถร่วม)</p>
+  <p>³ Fleet Officer กรอกน้ำหนักจริงในหน้าแพลน (Senior Fleet แก้น้ำหนักจริงได้ด้วย) · เมนูจัดการ พขร. แก้ได้ทั้งหมด (ตั้งสถานะ พขร. ส่งยืนยันให้ Senior อัปเดตสถานะตู้ ข้อมูล พขร. / รถร่วม)</p>
   <p>⁴ Fleet Manager ทำได้ทุกอย่างของ Senior Fleet และ Fleet Officer</p>`;
 const roleOpts = (sel) => Object.entries(ROLE_LABEL).map(([v, l]) => `<option value="${v}"${v === sel ? ' selected' : ''}>${esc(l)}</option>`).join('');
 

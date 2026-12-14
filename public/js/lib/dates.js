@@ -45,3 +45,9 @@ export function isoFromThai(text) {
   if (y > 2400) y -= 543;
   return valid(y, +m[2], +m[1]);
 }
+
+// วันทำงานถัดไป: วันพรุ่งนี้ · ตรงวันอาทิตย์ (วันหยุด) ข้ามไปวันจันทร์ — หน้า Transport plan เปิดมาที่วันนี้ (ผู้ใช้กำหนด 14 ธ.ค. 69)
+export function nextWorkDay(iso) {
+  const d = addDays(iso, 1);
+  return new Date(`${d}T00:00:00Z`).getUTCDay() === 0 ? addDays(d, 1) : d;
+}
