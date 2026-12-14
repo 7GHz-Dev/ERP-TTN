@@ -17,6 +17,9 @@
   #root table.tbl td { border-bottom: 1px solid var(--line); }
   .grp td { background: #DCE7F9; color: #1E3A8A; font-weight: 600; border-top: 2px solid #93B4EA; }
   #rows tr.alt td { background: #F4F7FB; }
+  #root table.tbl .seq { width: 56px; } /* ลำดับงาน */
+  #root table.tbl td.seq { font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--text-2); font-weight: 600; }
+  #sum { font-size: 14px; }
   #rows tr[data-job]:hover td { background: var(--primary-soft); }
   /* Job No. เล็กจาง · เลขตู้ตัวหนาเด่น (เหมือนแท็บ 1 / 3 ของหน้า Sale) */
   #rows .jobno { font-family: var(--mono); font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }

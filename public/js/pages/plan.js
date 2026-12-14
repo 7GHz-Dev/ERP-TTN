@@ -54,8 +54,8 @@ async function mountPlan() {
     </div>
     <div id="notice"></div>
     <div id="cancel-notice"></div>
-    <section class="card"><div class="tbl-wrap"><table class="tbl" style="min-width: 1520px">
-      <thead><tr><th>Job No. / Container No.</th><th>Service Type</th><th>ETA</th><th>วันที่รับตู้</th><th class="num">น้ำหนักตามเอกสาร (KG)</th>
+    <section class="card"><div class="hd"><b id="sum" aria-live="polite"></b></div><div class="tbl-wrap"><table class="tbl" style="min-width: 1520px">
+      <thead><tr><th class="seq">ลำดับ</th><th>Job No. / Container No.</th><th>Service Type</th><th>ETA</th><th>วันที่รับตู้</th><th class="num">น้ำหนักตามเอกสาร (KG)</th>
         <th class="num">น้ำหนักจริง (KG)</th><th>สายเรือ</th><th>ต้นทาง</th><th>เลขท่าเรือ</th><th>ปลายทาง</th><th class="drv">คนขับ</th></tr></thead>
       <tbody id="rows"></tbody></table></div></section>
     <div class="foot">
@@ -173,13 +173,17 @@ async function mountPlan() {
       ${cancelDays.map((c) => `<button type="button" class="chip" data-chip="${esc(c.date || '')}"${c.date ? '' : ' disabled'}>${c.date ? fmtDate(c.date) : 'ไม่มีวันรับตู้'} · ${c.n} ตู้</button>`).join('')}</div>` : '';
 
     const groups = groupsOf();
+    // จำนวนตู้รวมบนตาราง · ลำดับงานนับต่อกันทั้งวันตามที่แสดง (ผู้ใช้ขอ 14 ธ.ค. 69)
+    const boxes = groups.reduce((n, g) => n + g.list.length, 0);
+    $('#sum').textContent = `รวม ${boxes} ตู้ · ${groups.length} BL`;
+    let seq = 0;
     const dis = locked() ? ' disabled' : '';
     $('#rows').innerHTML = groups.length ? groups.map((g) => {
       const f = g.list[0];
       const canCopy = g.list.every(saved) && g.list.some((x) => x.driver_id);
       // Shipper ที่ KOLA ส่งมา อยู่ในแถว BL หน้า PIC (งานที่เปิดเองไม่มี = ไม่แสดง)
       const shippers = [...new Set(g.list.map(shipperOf).filter(Boolean))].join(', ');
-      return `<tr class="grp" data-bl="${esc(g.k)}"><td colspan="10">${esc(g.k)} · ${esc(f.customer || '')}${shippers ? ` · ${esc(shippers)}` : ''} · PIC ${esc(f.pic || '–')} · ${g.list.length} ตู้</td>
+      return `<tr class="grp" data-bl="${esc(g.k)}"><td colspan="11">${esc(g.k)} · ${esc(f.customer || '')}${shippers ? ` · ${esc(shippers)}` : ''} · PIC ${esc(f.pic || '–')} · ${g.list.length} ตู้</td>
           <td class="drv"><button class="btn sm" type="button" data-copy-bl="${esc(g.k)}"${canCopy ? '' : ' disabled title="จับคู่คนขับและบันทึกแพลนก่อน แล้วจึงคัดลอก"'}>คัดลอกส่ง SHIPME</button></td></tr>` +
         g.list.map((x, i) => {
           const dId = assign.get(x.id);
@@ -188,7 +192,7 @@ async function mountPlan() {
           const ask = x.plan_cancel === 'requested';
           const cls = [i % 2 ? 'alt' : '', ask ? 'ask-cancel' : ''].filter(Boolean).join(' '); // alt = แถบสลับสีในกลุ่ม BL
           return `<tr data-job="${x.id}"${cls ? ` class="${cls}"` : ''}>
-            <td><div class="jobno">${esc(x.job_no)}</div><div class="box">${esc(x.container_no || '')}</div>
+            <td class="seq">${++seq}</td><td><div class="jobno">${esc(x.job_no)}</div><div class="box">${esc(x.container_no || '')}</div>
               ${ask ? `<div class="row" style="gap: 6px; margin-top: 4px"><span class="badge err">KOLA ขอยกเลิกแพลน</span>
                 ${canEdit ? `<button class="btn sm danger" type="button" data-plan-cancel="${x.id}">ยกเลิกแพลน</button>` : ''}</div>` : ''}</td>
             <td>${esc(st || '–')}</td>
@@ -202,7 +206,7 @@ async function mountPlan() {
             </div>${d ? `<div class="picked">${kindBadge(d)}<span class="grow">${esc(platesOf(d))}${d.phone ? ` · <span class="nw">${esc(d.phone.trim())}</span>` : ''}</span>
               <button class="btn sm" type="button" data-copy-job="${x.id}" aria-label="คัดลอกข้อความให้ พขร. ${esc(x.job_no)}"${saved(x) ? '' : ' disabled title="บันทึกแพลนก่อน แล้วจึงคัดลอก"'}>คัดลอกให้ พขร.</button></div>` : ''}</td></tr>`;
         }).join('');
-    }).join('') : `<tr><td colspan="11" class="muted">ไม่มีงานลากตู้ที่ Sale ตรวจแล้วสำหรับวันรับตู้ ${fmtDate(day)}</td></tr>`;
+    }).join('') : `<tr><td colspan="12" class="muted">ไม่มีงานลากตู้ที่ Sale ตรวจแล้วสำหรับวันรับตู้ ${fmtDate(day)}</td></tr>`;
 
     const st = planDay?.status;
     const pill = $('#plan-status');

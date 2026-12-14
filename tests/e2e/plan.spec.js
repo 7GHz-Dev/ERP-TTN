@@ -140,12 +140,18 @@ test('the BL row shows the Shipper KOLA sent before PIC; Service Type is shown, 
   await loginAs(page, 'planner');
   await page.goto(`/plan?date=${DAY}`);
   const heads = page.locator('thead th');
-  await expect(heads.nth(1)).toHaveText('Service Type');
+  await expect(heads.nth(2)).toHaveText('Service Type');
   await expect(heads.filter({ hasText: 'Shipper' })).toHaveCount(0);
   // ไม่มีคอลัมน์ ชิปปิ้ง (ผู้ใช้ขอเอาออก 14 ธ.ค. 69)
-  await expect(heads).toHaveText(['Job No. / Container No.', 'Service Type', 'ETA', 'วันที่รับตู้', 'น้ำหนักตามเอกสาร (KG)', 'น้ำหนักจริง (KG)', 'สายเรือ', 'ต้นทาง', 'เลขท่าเรือ', 'ปลายทาง', 'คนขับ']);
+  await expect(heads).toHaveText(['ลำดับ', 'Job No. / Container No.', 'Service Type', 'ETA', 'วันที่รับตู้', 'น้ำหนักตามเอกสาร (KG)', 'น้ำหนักจริง (KG)', 'สายเรือ', 'ต้นทาง', 'เลขท่าเรือ', 'ปลายทาง', 'คนขับ']);
   await expect(page.locator(`[data-bl="TESTBL${tag}"] > td`).first()).toHaveText(`TESTBL${tag} · TEST ลูกค้า ${tag} · TEST SHIPPER ${tag} · PIC – · 2 ตู้`);
-  await expect(page.locator(`tr[data-job="${jobs[0].id}"] > td`).nth(1)).toHaveText('Import Cons');
+  await expect(page.locator(`tr[data-job="${jobs[0].id}"] > td`).nth(2)).toHaveText('Import Cons');
+  // ลำดับงานนับต่อกันทั้งวัน · จำนวนตู้รวมบนตาราง (ผู้ใช้ขอ 14 ธ.ค. 69)
+  const all = page.locator('#rows tr[data-job]');
+  const n = await all.count();
+  await expect(all.locator('td.seq')).toHaveText(Array.from({ length: n }, (_, i) => String(i + 1)));
+  const bls = await page.locator('#rows tr.grp').count();
+  await expect(page.locator('#sum')).toHaveText(`รวม ${n} ตู้ · ${bls} BL`);
   await expect(page.locator('[data-svc], tr[data-job] select')).toHaveCount(0);
   // แถว BL ยาวถึงช่องคนขับพอดี
   await expect(page.locator(`[data-bl="TESTBL${tag}"] > td`).first()).toHaveAttribute('colspan', String(await heads.count() - 1));
@@ -292,7 +298,7 @@ test('document weight of a KOLA BL is averaged per container; the plan fills the
     await page.setViewportSize({ width: 2400, height: 900 });
     await loginAs(page, 'planner');
     await page.goto(`/plan?date=${DAY}`);
-    const cell = page.locator(`tr[data-job="${jobs[0].id}"] td`).nth(4);
+    const cell = page.locator(`tr[data-job="${jobs[0].id}"] td`).nth(5);
     await expect(cell).toHaveText('5,000.5'); // ไม่มีข้อความบอกวิธีคำนวณ (ผู้ใช้ขอเอาออก 14 ธ.ค. 69)
     const w = await page.locator('main.page').evaluate((m) => m.getBoundingClientRect().width);
     expect(w).toBeGreaterThan(2000);
