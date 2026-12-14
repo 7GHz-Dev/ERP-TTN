@@ -64,12 +64,13 @@ test('Fleet Officer swaps the trailers of two heads', async ({ page }) => {
   await loginAs(page, 'readiness');
   await page.goto('/fleet-data?topic=drivers');
   const [t2] = await sql(`select t.id from public.trailers t where t.plate = '70-6591'`);
+  const [c02] = await sql(`select name from public.drivers where code = 'C02'`);   // ชื่อจริงเปลี่ยนได้ (แก้ในระบบ / ดึงจากชีต)
   await row(page, 'บุญส่ง เคนดา').getByRole('button', { name: 'แก้ไข' }).click();
   const form = page.locator('#editor');
   await form.getByLabel('หางกึ่งพ่วง').selectOption(t2.id);
   await form.getByRole('button', { name: 'บันทึก' }).click();
   await expect(row(page, 'บุญส่ง เคนดา')).toContainText('70-6591');
-  await expect(row(page, 'โสภณ อู่สุวรรณ์')).toContainText('70-6590 ตาก - 70-6589 ตาก');
+  await expect(row(page, c02.name.trim())).toContainText('70-6590 ตาก - 70-6589 ตาก');
   const rows = await sql(`select t.plate, h.plate head from public.trailers t join public.heads h on h.id = t.head_id
                            where t.plate in ('70-6589', '70-6591') order by t.plate`);
   expect(rows).toEqual([{ plate: '70-6589', head: '70-6590' }, { plate: '70-6591', head: '70-6588' }]);

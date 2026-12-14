@@ -59,7 +59,7 @@ export async function initPage({ page, roles = ALL_ROLES }) {
   const here = items.find((n) => n.key === page);
   const rail = el(`
     <aside class="app-rail">
-      <a class="logo" href="/" aria-label="TTN Fleet หน้าแรก"><img src="/img/ttn-logo.svg" alt=""></a>
+      <a class="logo" href="/" aria-label="TTN Fleet หน้าแรก"><img src="/img/ttn-logo.png" alt=""></a>
       <nav class="app-nav" aria-label="เมนูหลัก">${nav}</nav>
     </aside>`);
   const header = el(`
