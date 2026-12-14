@@ -16,7 +16,7 @@
 .ds-set button:hover { border-color: var(--muted); }
 .ds-set button[aria-pressed="true"] { font-weight: 600; }
 .ds-set button[aria-pressed="true"][data-set="ว่างงาน"] { background: var(--ok-bg); border-color: var(--ok); color: var(--ok); }
-.ds-set button[aria-pressed="true"][data-set="ลางาน"] { background: var(--err-bg); border-color: var(--err); color: var(--err); }
+.ds-set button[aria-pressed="true"][data-set="ลางาน"] { background: #F3E8FF; border-color: #7E22CE; color: #6B21A8; }
 .ds-set button[aria-pressed="true"][data-set="ซ่อมรถ"] { background: var(--warn-bg); border-color: #D97706; color: var(--warn); }
 /* ตารางสถานะ: ตาราง 10 วัน + แถบตั้งค่าด้านขวา */
 .ds-split { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 14px; align-items: start; }
@@ -30,12 +30,14 @@
 .fd-legend span { display: inline-flex; gap: 5px; align-items: center; }
 .fd-legend i.c { font-style: normal; display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 5px; font-size: 11px; }
 .c { border: 1px solid transparent; }
-.c.jb { background: #BFD3FB; color: #1E3A8A; } .c.jb2 { background: #DCE7FD; color: #1E40AF; }
-.c.lv { background: #F8C9C4; color: #991B1B; } .c.rp { background: #FBD38D; color: #92400E; }
+.badge.purple { background: #F3E8FF; color: #6B21A8; }
+.c.jb { background: #BFD3FB; color: #1E3A8A; } .c.jb2 { background: #F8C9C4; color: #991B1B; }
+.c.lv { background: #E9D5FF; color: #6B21A8; } .c.rp { background: #FBD38D; color: #92400E; }
 .c.ok { background: var(--ok-bg); color: var(--ok); font-weight: 600; border-color: #86EFAC; }
 .c.free { background: #fff; color: var(--ok); border-color: var(--ok); }
 .c.wait { background: #fff; color: var(--muted); border: 1px dashed var(--line-strong); }
 .c.past { background: transparent; color: var(--faint); }
+.c.sun { background: #94A3B8; color: #fff; font-weight: 600; }   /* วันอาทิตย์ = วันหยุด (ทึบ) */
 .fd-range { display: inline-flex; gap: 4px; align-items: center; }
 #range { font-size: 13px; }
 table.dgrid { width: 100%; min-width: 780px; border-collapse: separate; border-spacing: 0; font-size: 12px; table-layout: fixed; }
@@ -43,7 +45,9 @@ table.dgrid th { font-weight: 500; color: var(--muted); padding: 5px 0; border-b
 table.dgrid thead th small { display: block; font-size: 10.5px; color: var(--faint); }
 table.dgrid th.today { color: var(--text); font-weight: 700; }
 table.dgrid thead th.today small { color: var(--primary); }
-table.dgrid th.sun { background: #F1F5F9; }
+table.dgrid th.sun { background: #CBD5E1; color: #1E293B; }
+table.dgrid thead th.sun small { color: #334155; }
+table.dgrid td.sun { background: #E2E8F0; }
 table.dgrid th.sel { box-shadow: inset 0 -3px 0 var(--orange); color: var(--text); }
 table.dgrid thead th:first-child, table.dgrid tbody th, table.dgrid tfoot th { width: 150px; text-align: center; padding: 0 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 table.dgrid tbody th { font-weight: 500; color: var(--text); border-bottom: 1px solid var(--line-soft); background: #fff; }

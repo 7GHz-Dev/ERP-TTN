@@ -3,6 +3,7 @@
 //   Fleet Officer ตั้ง ว่างงาน / ลางาน / ซ่อมรถ (ช่วงหลายวันได้) → กด "ยืนยันสถานะ" ใต้คอลัมน์วันนั้น ส่งให้ Senior Fleet
 //   ยืนยันแล้ว คนว่างขึ้น "พร้อมรับงาน" และเป็นรถบริษัทกลุ่มเดียวที่แพลนวันนั้นเลือกได้ · ยังไม่ยืนยัน คนว่างอัตโนมัติขึ้น "รอยืนยัน"
 //   แก้หลังยืนยันมีผลกับ Senior ทันที · มีงาน / ไม่ว่าง คำนวณสดจากแพลนที่ Senior บันทึก (lib/driverDay.js) เปลี่ยนไม่ได้
+//   วันอาทิตย์เป็นวันหยุด: ช่องทึบ "วันหยุด" ตั้งสถานะ / ยืนยันไม่ได้ (ถ้ามีงาน / ลา ในวันนั้นยังแสดงตามจริง)
 //   Senior จัด พขร. ในแพลนวัน D แล้ว วัน D+1 ขึ้น "ไม่ว่าง" ทันที (ไม่ต้องรอยืนยันแพลน) · วันที่ผ่านมาแล้วอ่านอย่างเดียว
 // มุมมอง "สถานะงานวันนี้": อัปเดตสถานะตู้ 6 แบบ + รูปหน้างาน (บังคับ) · ประวัติทุกครั้ง
 // Senior Fleet และบทบาทอื่นดูอย่างเดียว · ทุกจออัปเดตเองเมื่อมีการเปลี่ยนแปลง (Realtime)
@@ -24,6 +25,7 @@ const parts = (iso) => {
   return { d: dt.getUTCDate(), m: MON[dt.getUTCMonth()], w: DOW[dt.getUTCDay()], sun: dt.getUTCDay() === 0, y: dt.getUTCFullYear() + 543 };
 };
 const longDate = (iso) => { const p = parts(iso); return `${p.w} ${p.d} ${p.m} ${p.y}`; };
+const isSun = (iso) => parts(iso).sun;   // วันอาทิตย์ = วันหยุด
 const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
 const hhmm = (ts) => new Date(ts).toLocaleTimeString('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit' });
 const ddmm = (iso) => fmtDate(iso).slice(0, 5);
@@ -32,8 +34,9 @@ const BACK = 3;   // สถานะงานวันนี้: ตู้ย้
 // ข้อความ + สีของช่องในตาราง / ป้ายในแถบด้านขวา
 function look(s, iso, today) {
   if (s.kind === 'job') return { cls: 'jb', badge: 'info', text: 'มีงาน', why: `มีงานในแพลน · ${[...new Set(s.jobs.map((j) => j.bl_no || j.job_no))].join(', ')}` };
-  if (s.kind === 'trip') return { cls: 'jb2', badge: '', text: 'ไม่ว่าง', why: s.date < iso ? `ต่อเที่ยวจากวันรับตู้ ${ddmm(s.date)}` : `มีงานรับตู้ ${ddmm(s.date)}` };
-  if (s.kind === 'off') return { cls: s.status === 'ลางาน' ? 'lv' : 'rp', badge: s.status === 'ลางาน' ? 'err' : 'warn', text: s.status, why: s.note || '' };
+  if (s.kind === 'trip') return { cls: 'jb2', badge: 'err', text: 'ไม่ว่าง', why: s.date < iso ? `ต่อเที่ยวจากวันรับตู้ ${ddmm(s.date)}` : `มีงานรับตู้ ${ddmm(s.date)}` };
+  if (s.kind === 'off') return { cls: s.status === 'ลางาน' ? 'lv' : 'rp', badge: s.status === 'ลางาน' ? 'purple' : 'warn', text: s.status, why: s.note || '' };
+  if (isSun(iso)) return { cls: 'sun', badge: '', text: 'วันหยุด', why: 'วันอาทิตย์ · วันหยุด' };
   if (s.ready) return { cls: 'ok', badge: 'ok', text: 'พร้อมรับงาน', why: 'ยืนยันให้ Senior Fleet แล้ว' };
   if (iso < today) return { cls: 'past', badge: '', text: '–', why: 'ไม่ได้ยืนยันสถานะ' };
   if (s.set) return { cls: 'free', badge: 'ok', text: 'ว่างงาน', why: 'ตั้งว่างงานแล้ว รอกดยืนยันสถานะ' };
@@ -124,7 +127,7 @@ export function mount(root, { user }) {
               : 'ดูอย่างเดียว · Fleet Officer ตั้งสถานะและยืนยันให้ Senior Fleet'}</p></div></div>
           <div class="bd fd-legend" style="padding-top: 0">
             <span><i class="c ok">พร้อมรับงาน</i>ยืนยันแล้ว เลือกในแพลนได้</span><span><i class="c free">ว่างงาน</i><i class="c wait">รอยืนยัน</i>ยังเลือกไม่ได้</span>
-            <span><i class="c lv">ลางาน</i></span><span><i class="c rp">ซ่อมรถ</i></span><span><i class="c jb">มีงาน</i>วันรับตู้</span><span><i class="c jb2">ไม่ว่าง</i>ต่อเที่ยว</span></div>
+            <span><i class="c lv">ลางาน</i></span><span><i class="c rp">ซ่อมรถ</i></span><span><i class="c jb">มีงาน</i>วันรับตู้</span><span><i class="c jb2">ไม่ว่าง</i>ต่อเที่ยว</span><span><i class="c sun">วันหยุด</i>วันอาทิตย์</span></div>
           <div class="tbl-wrap"><table class="dgrid" aria-label="ตารางสถานะ พขร. บริษัท ${DAYS} วัน">
             <thead id="g-head"></thead><tbody id="g-rows"></tbody><tfoot id="g-foot"></tfoot></table></div>
         </section>
@@ -149,7 +152,7 @@ export function mount(root, { user }) {
       const s = dayState(d.id, iso, ctx);
       const l = look(s, iso, t);
       const isSel = sel?.drv === d.id && sel?.day === iso;
-      const cls = [iso === t && 'today', isSel && 'sel'].filter(Boolean).join(' ');
+      const cls = [iso === t && 'today', isSun(iso) && 'sun', isSel && 'sel'].filter(Boolean).join(' ');
       return `<td data-day="${iso}" data-drv="${d.id}"${cls ? ` class="${cls}"` : ''}><button type="button" class="c ${l.cls}" aria-pressed="${isSel}"
         aria-label="${esc(d.code)} ${fmtDate(iso)}: ${l.text}" title="${esc(`${l.text}${l.why ? ` · ${l.why}` : ''}`)}">${l.text}</button></td>`;
     };
@@ -160,6 +163,7 @@ export function mount(root, { user }) {
       const r = rosterRows.find((x) => x.day === iso);
       if (r) return `<td data-sent="${iso}"><span class="badge ok" title="${esc(`ยืนยันแล้ว ${hhmm(r.sent_at)}${r.by_name ? ` · ${r.by_name}` : ''}`)}">ส่งแล้ว ${hhmm(r.sent_at)}</span></td>`;
       if (iso < t) return '<td><span class="muted">–</span></td>';
+      if (isSun(iso)) return '<td class="sun"><span class="muted" style="font-size: 11.5px">วันหยุด</span></td>';
       return canEdit ? `<td><button class="btn sm ds-send" type="button" data-send="${iso}" aria-label="ยืนยันสถานะ ${fmtDate(iso)}">ยืนยัน</button></td>`
         : '<td><span class="muted" style="font-size: 11.5px">รอ Officer</span></td>';
     }).join('')}</tr>` : '';
@@ -177,11 +181,12 @@ export function mount(root, { user }) {
     const s = dayState(d.id, sel.day, ctx);
     const l = look(s, sel.day, t);
     const sent = rosterRows.some((r) => r.day === sel.day);
-    const settable = canEdit && sel.day >= t && (s.kind === 'off' || s.kind === 'free');
+    const settable = canEdit && sel.day >= t && !isSun(sel.day) && (s.kind === 'off' || s.kind === 'free');
     const reason = !canEdit ? 'ดูอย่างเดียว · Fleet Officer เป็นผู้ตั้งสถานะ'
       : sel.day < t ? 'วันที่ผ่านมาแล้ว แก้ไม่ได้'
         : s.kind === 'job' ? 'มีงานในแพลนวันนั้น เปลี่ยนสถานะไม่ได้ · ต้องให้ Senior Fleet ยกเลิกในแพลนก่อน'
-          : s.kind === 'trip' ? `${l.why} · ใช้รถ 2 วันต่อเที่ยว เปลี่ยนสถานะไม่ได้` : '';
+          : s.kind === 'trip' ? `${l.why} · ใช้รถ 2 วันต่อเที่ยว เปลี่ยนสถานะไม่ได้`
+            : isSun(sel.day) ? 'วันอาทิตย์เป็นวันหยุด ตั้งสถานะไม่ได้' : '';
     side.innerHTML = `<div class="hd"><h2 id="side-h" class="grow">${canEdit ? 'ตั้งสถานะ พขร.' : 'สถานะ พขร.'}</h2>
         <button class="btn sm" type="button" data-unsel aria-label="ปิดแถบตั้งสถานะ">✕</button></div>
       <form class="bd ds-form" novalidate>
@@ -220,7 +225,7 @@ export function mount(root, { user }) {
     const to = isDate(draft.to) && draft.to >= sel.day ? draft.to : sel.day;
     const list = [];
     for (let d = sel.day; d <= to && list.length < MAX_RANGE; d = addDays(d, 1)) list.push(d);
-    const free = list.filter((d) => ['off', 'free'].includes(dayState(sel.drv, d, ctx).kind));
+    const free = list.filter((d) => !isSun(d) && ['off', 'free'].includes(dayState(sel.drv, d, ctx).kind));
     const skipped = list.length - free.length;
     const btn = root.querySelector('#ds-save');
     btn.disabled = true;
@@ -233,7 +238,7 @@ export function mount(root, { user }) {
         done += 1;
       }
       const drv = driverOf(sel.drv);
-      toast(`บันทึกแล้ว · ${drv.code} ${draft.pick}${list.length > 1 ? ` ${done} วัน` : ` ${ddmm(sel.day)}`}${skipped ? ` · ข้าม ${skipped} วันที่มีงานในแพลน` : ''}`, 'ok');
+      toast(`บันทึกแล้ว · ${drv.code} ${draft.pick}${list.length > 1 ? ` ${done} วัน` : ` ${ddmm(sel.day)}`}${skipped ? ` · ข้าม ${skipped} วัน (วันหยุด / มีงานในแพลน)` : ''}`, 'ok');
       draft.to = sel.day;
     } catch (err) {
       toastError(err);

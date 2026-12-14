@@ -9,8 +9,8 @@ import { asRole } from '../db/helpers.js';
 // ยืนยันแล้วคนว่างเป็นพร้อมรับงาน (แพลนเลือกได้เฉพาะคนนี้) · ยังไม่ยืนยันขึ้นรอยืนยัน · Senior บันทึกแพลนวัน D แล้ว D+1 ไม่ว่างทันที
 
 const tag = randomUUID().slice(0, 6).toUpperCase();
-const D = '2099-09-05';
-const D1 = '2099-09-06';
+const D = '2099-09-07';   // จันทร์
+const D1 = '2099-09-08';  // อังคาร (วันอาทิตย์เป็นวันหยุด จึงไม่ใช้)
 const ok = (r) => { if (r.error) throw r.error; return r.data; };
 let C;
 let job;
@@ -110,7 +110,7 @@ test('once Senior saves a driver into the plan, that day shows มีงาน a
   await expect(side(page)).toContainText('มีงานในแพลนวันนั้น');
   await expect(side(page).getByRole('button', { name: 'ลางาน' })).toHaveCount(0);
   await cell(page, 'C03', D1).click();
-  await expect(side(page)).toContainText('ต่อเที่ยวจากวันรับตู้ 05/09');
+  await expect(side(page)).toContainText('ต่อเที่ยวจากวันรับตู้ 07/09');
   await expect(side(page).getByRole('button', { name: 'ลางาน' })).toHaveCount(0);
 
   // แพลนวัน D1 (ยืนยันสถานะแล้ว) ไม่มี C03 ให้เลือก
@@ -253,6 +253,18 @@ test.describe('สถานะงานวันนี้', () => {
   });
 });
 
+test('Sunday is a holiday: a solid วันหยุด cell, nothing to set and no confirm button', async ({ page }) => {
+  const SUN = '2099-09-13';
+  await loginAs(page, 'readiness');
+  await page.goto(`/fleet-data?date=${D}`);
+  await expect(cell(page, 'C04', SUN)).toHaveText('วันหยุด');
+  await expect(page.locator(`[data-send="${SUN}"]`)).toHaveCount(0);
+  await expect(page.locator(`[data-send="${D}"], td[data-sent="${D}"]`)).toHaveCount(1);
+  await cell(page, 'C04', SUN).click();
+  await expect(side(page)).toContainText('วันอาทิตย์เป็นวันหยุด');
+  await expect(side(page).getByRole('button', { name: 'ลางาน' })).toHaveCount(0);
+});
+
 test('switching views while the schedule is still loading keeps the view you picked', async ({ page }) => {
   await loginAs(page, 'readiness');
   await page.goto(`/fleet-data?date=${D}`);
@@ -261,7 +273,7 @@ test('switching views while the schedule is still loading keeps the view you pic
   let slowed = 0;
   await page.route('**/rest/v1/driver_rosters*', async (route) => { slowed++; await new Promise((r) => setTimeout(r, 2500)); await route.continue(); });
   await page.getByRole('button', { name: 'ถัดไป 7 วัน' }).click();
-  await expect(page).toHaveURL(/date=2099-09-12/);
+  await expect(page).toHaveURL(/date=2099-09-14/);
   await expect.poll(() => slowed).toBe(1);
   await page.getByRole('button', { name: 'สถานะงานวันนี้' }).click();
   await expect(page.locator('#ds-jobs')).toBeVisible();
