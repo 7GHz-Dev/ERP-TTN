@@ -55,8 +55,8 @@ async function mountPlan() {
     <div id="notice"></div>
     <div id="cancel-notice"></div>
     <section class="card"><div class="tbl-wrap"><table class="tbl" style="min-width: 1520px">
-      <thead><tr><th>Job No. / Container No.</th><th>Service Type</th><th>ETA</th><th>วันที่รับตู้</th><th class="num">น้ำหนักตามเอกสาร</th>
-        <th class="num">น้ำหนักจริง</th><th>สายเรือ</th><th>ต้นทาง</th><th>เลขท่าเรือ</th><th>ปลายทาง</th><th class="drv">คนขับ</th></tr></thead>
+      <thead><tr><th>Job No. / Container No.</th><th>Service Type</th><th>ETA</th><th>วันที่รับตู้</th><th class="num">น้ำหนักตามเอกสาร (KG)</th>
+        <th class="num">น้ำหนักจริง (KG)</th><th>สายเรือ</th><th>ต้นทาง</th><th>เลขท่าเรือ</th><th>ปลายทาง</th><th class="drv">คนขับ</th></tr></thead>
       <tbody id="rows"></tbody></table></div></section>
     <div class="foot">
       <span id="plan-status" class="badge"></span><span class="muted" id="plan-meta" style="font-size: 12px"></span><span class="grow"></span>
@@ -181,12 +181,13 @@ async function mountPlan() {
       const shippers = [...new Set(g.list.map(shipperOf).filter(Boolean))].join(', ');
       return `<tr class="grp" data-bl="${esc(g.k)}"><td colspan="10">${esc(g.k)} · ${esc(f.customer || '')}${shippers ? ` · ${esc(shippers)}` : ''} · PIC ${esc(f.pic || '–')} · ${g.list.length} ตู้</td>
           <td class="drv"><button class="btn sm" type="button" data-copy-bl="${esc(g.k)}"${canCopy ? '' : ' disabled title="จับคู่คนขับและบันทึกแพลนก่อน แล้วจึงคัดลอก"'}>คัดลอกส่ง SHIPME</button></td></tr>` +
-        g.list.map((x) => {
+        g.list.map((x, i) => {
           const dId = assign.get(x.id);
           const d = dId ? driverById(dId) : null;
           const st = svc.get(x.id);
           const ask = x.plan_cancel === 'requested';
-          return `<tr data-job="${x.id}"${ask ? ' class="ask-cancel"' : ''}>
+          const cls = [i % 2 ? 'alt' : '', ask ? 'ask-cancel' : ''].filter(Boolean).join(' '); // alt = แถบสลับสีในกลุ่ม BL
+          return `<tr data-job="${x.id}"${cls ? ` class="${cls}"` : ''}>
             <td><div class="jobno">${esc(x.job_no)}</div><div class="box">${esc(x.container_no || '')}</div>
               ${ask ? `<div class="row" style="gap: 6px; margin-top: 4px"><span class="badge err">KOLA ขอยกเลิกแพลน</span>
                 ${canEdit ? `<button class="btn sm danger" type="button" data-plan-cancel="${x.id}">ยกเลิกแพลน</button>` : ''}</div>` : ''}</td>

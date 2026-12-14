@@ -143,7 +143,7 @@ test('the BL row shows the Shipper KOLA sent before PIC; Service Type is shown, 
   await expect(heads.nth(1)).toHaveText('Service Type');
   await expect(heads.filter({ hasText: 'Shipper' })).toHaveCount(0);
   // ไม่มีคอลัมน์ ชิปปิ้ง (ผู้ใช้ขอเอาออก 14 ธ.ค. 69)
-  await expect(heads).toHaveText(['Job No. / Container No.', 'Service Type', 'ETA', 'วันที่รับตู้', 'น้ำหนักตามเอกสาร', 'น้ำหนักจริง', 'สายเรือ', 'ต้นทาง', 'เลขท่าเรือ', 'ปลายทาง', 'คนขับ']);
+  await expect(heads).toHaveText(['Job No. / Container No.', 'Service Type', 'ETA', 'วันที่รับตู้', 'น้ำหนักตามเอกสาร (KG)', 'น้ำหนักจริง (KG)', 'สายเรือ', 'ต้นทาง', 'เลขท่าเรือ', 'ปลายทาง', 'คนขับ']);
   await expect(page.locator(`[data-bl="TESTBL${tag}"] > td`).first()).toHaveText(`TESTBL${tag} · TEST ลูกค้า ${tag} · TEST SHIPPER ${tag} · PIC – · 2 ตู้`);
   await expect(page.locator(`tr[data-job="${jobs[0].id}"] > td`).nth(1)).toHaveText('Import Cons');
   await expect(page.locator('[data-svc], tr[data-job] select')).toHaveCount(0);
