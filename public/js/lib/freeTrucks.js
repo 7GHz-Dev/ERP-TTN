@@ -1,13 +1,13 @@
 // รถบริษัทว่างวัน D
-// งานหนึ่งเที่ยวใช้รถ 2 วัน (วันรับตู้และวันถัดไป) จึงไม่ว่างถ้ามีรับตู้ที่ยืนยันแล้วในวัน D−1, D หรือ D+1
-// และไม่ว่างถ้า Fleet Officer ตั้งลางาน / ซ่อมรถของวัน D ไว้ (off = แถวของ driver_day_status: ตั้งเป็นรายวัน)
+// งานหนึ่งเที่ยวใช้รถ 2 วัน (วันรับตู้และวันถัดไป) จึงไม่ว่างถ้ามีรับตู้ในวัน D−1, D หรือ D+1 (pickups: ผู้เรียกเลือกว่านับตู้ไหน)
+// และไม่ว่างถ้า Fleet Officer ตั้งลางาน / ซ่อมรถของวัน D ไว้ (off = แถวของ driver_day_status: ตั้งเป็นรายวัน · แถว ว่างงาน ไม่นับ)
 // แพลนวัน D เลือกรถบริษัทได้เมื่อ Fleet Officer ส่งยืนยันรายชื่อพร้อมรับงานของวันนั้นแล้ว (rosters = วันที่ส่งแล้ว)
 import { addDays } from './dates.js';
 
 export function busyReason(driverId, day, { pickups = [], off = [] }) {
   const near = new Set([addDays(day, -1), day, addDays(day, 1)]);
   if (pickups.some((p) => p.driver_id === driverId && near.has(p.date))) return 'pickup';
-  if (off.some((o) => o.driver_id === driverId && o.day === day)) return 'off';
+  if (off.some((o) => o.driver_id === driverId && o.day === day && o.status !== 'ว่างงาน')) return 'off';
   return null;
 }
 

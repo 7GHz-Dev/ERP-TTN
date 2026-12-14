@@ -50,8 +50,9 @@ describe('driver schedule: day status, roster, container status with photo', () 
     expect((await statusOf('C01')).by_name).toBeTruthy();
     ok(await rd.rpc('driver_day_set', { p_driver: C.C01.id, p_day: day, p_status: 'ซ่อมรถ', p_note: null }));
     expect(await statusOf('C01')).toMatchObject({ status: 'ซ่อมรถ', note: null });
-    ok(await rd.rpc('driver_day_set', { p_driver: C.C01.id, p_day: day, p_status: 'ว่างงาน', p_note: null }));
-    expect(await statusOf('C01')).toBeUndefined();
+    // ว่างงานที่ Officer ตั้งเองเก็บเป็นแถว (หน้าเว็บแยกจาก "รอยืนยัน" ที่ยังไม่มีใครตั้ง) · ไม่มีหมายเหตุ
+    ok(await rd.rpc('driver_day_set', { p_driver: C.C01.id, p_day: day, p_status: 'ว่างงาน', p_note: 'ไม่ควรเก็บ' }));
+    expect(await statusOf('C01')).toMatchObject({ status: 'ว่างงาน', note: null });
     ok(await (await asRole('manager')).rpc('driver_day_set', { p_driver: C.C04.id, p_day: day, p_status: 'ลางาน', p_note: null }));
     for (const role of ['planner', 'sale', 'account']) {
       const r = await (await asRole(role)).rpc('driver_day_set', { p_driver: C.C01.id, p_day: day, p_status: 'ลางาน', p_note: null });

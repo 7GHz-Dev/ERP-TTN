@@ -10,43 +10,58 @@
 .fd-panel { display: flex; flex-direction: column; gap: 14px; }
 .ds-bar { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; }
 .ds-bar .field { flex-direction: row; align-items: center; gap: 6px; }
-.chip { border: 1px solid var(--line-strong); background: #fff; border-radius: 999px; padding: 5px 12px; cursor: pointer; font: inherit; font-size: 13px; color: var(--text-2); }
-.chip[aria-pressed="true"] { background: var(--navy); color: #fff; border-color: transparent; }
-.ds-set { display: inline-flex; gap: 4px; }
-.ds-set button { height: 30px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: #fff; font: inherit; font-size: 13px;
+.ds-set { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.ds-set button { height: 34px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 8px; background: #fff; font: inherit; font-size: 13px;
   color: var(--text-2); cursor: pointer; white-space: nowrap; }
 .ds-set button:hover { border-color: var(--muted); }
-.ds-set button:disabled { cursor: wait; opacity: .6; }
 .ds-set button[aria-pressed="true"] { font-weight: 600; }
 .ds-set button[aria-pressed="true"][data-set="ว่างงาน"] { background: var(--ok-bg); border-color: var(--ok); color: var(--ok); }
 .ds-set button[aria-pressed="true"][data-set="ลางาน"] { background: var(--err-bg); border-color: var(--err); color: var(--err); }
 .ds-set button[aria-pressed="true"][data-set="ซ่อมรถ"] { background: var(--warn-bg); border-color: #D97706; color: var(--warn); }
-.ds-note { width: 100%; min-width: 120px; }
-.ds-foot { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; font-size: 13px; color: var(--text-2); }
-.ds-foot b { font-family: var(--mono); }
-.fd-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; font-size: 12px; color: var(--text-2); }
+/* ตารางสถานะ: ตาราง 10 วัน + แถบตั้งค่าด้านขวา */
+.ds-split { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 14px; align-items: start; }
+.ds-side { position: sticky; top: 12px; }
+.ds-form { display: flex; flex-direction: column; gap: 12px; }
+.ds-form .btn.orange { justify-content: center; height: 38px; }
+.ds-kv { display: flex; justify-content: space-between; gap: 8px; align-items: center; font-size: 13px; }
+.ds-why { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--line-soft); color: var(--text-2); font-size: 13px; }
+@media (max-width: 1100px) { .ds-split { grid-template-columns: minmax(0, 1fr); } .ds-side { position: static; } }
+.fd-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; font-size: 12px; color: var(--text-2); }
 .fd-legend span { display: inline-flex; gap: 5px; align-items: center; }
-.fd-legend i.x { width: 14px; height: 14px; border-radius: 4px; }
-.x { display: block; height: 24px; border-radius: 5px; }
-.x.lv { background: #F8C9C4; } .x.rp { background: #FBD38D; } .x.jb { background: #BFD3FB; } .x.jb2 { background: #DCE7FD; }
-.sent-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); vertical-align: middle; }
+.fd-legend i.c { font-style: normal; display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 5px; font-size: 11px; }
+.c { border: 1px solid transparent; }
+.c.jb { background: #BFD3FB; color: #1E3A8A; } .c.jb2 { background: #DCE7FD; color: #1E40AF; }
+.c.lv { background: #F8C9C4; color: #991B1B; } .c.rp { background: #FBD38D; color: #92400E; }
+.c.ok { background: var(--ok-bg); color: var(--ok); font-weight: 600; border-color: #86EFAC; }
+.c.free { background: #fff; color: var(--ok); border-color: var(--ok); }
+.c.wait { background: #fff; color: var(--muted); border: 1px dashed var(--line-strong); }
+.c.past { background: transparent; color: var(--faint); }
 .fd-range { display: inline-flex; gap: 4px; align-items: center; }
 #range { font-size: 13px; }
-table.dgrid { width: 100%; min-width: 820px; border-collapse: separate; border-spacing: 0; font-size: 12px; table-layout: fixed; }
+table.dgrid { width: 100%; min-width: 780px; border-collapse: separate; border-spacing: 0; font-size: 12px; table-layout: fixed; }
 table.dgrid th { font-weight: 500; color: var(--muted); padding: 5px 0; border-bottom: 1px solid var(--line); text-align: center; background: var(--head-bg); line-height: 1.2; }
 table.dgrid thead th small { display: block; font-size: 10.5px; color: var(--faint); }
 table.dgrid th.today { color: var(--text); font-weight: 700; }
 table.dgrid thead th.today small { color: var(--primary); }
 table.dgrid th.sun { background: #F1F5F9; }
 table.dgrid th.sel { box-shadow: inset 0 -3px 0 var(--orange); color: var(--text); }
-table.dgrid thead th:first-child, table.dgrid tbody th { width: 190px; text-align: center; padding: 0 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+table.dgrid thead th:first-child, table.dgrid tbody th, table.dgrid tfoot th { width: 150px; text-align: center; padding: 0 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 table.dgrid tbody th { font-weight: 500; color: var(--text); border-bottom: 1px solid var(--line-soft); background: #fff; }
 table.dgrid tbody th small { color: var(--faint); font-family: var(--mono); margin-right: 6px; font-size: 11px; }
+table.dgrid thead th small.m { display: inline; font-size: 10.5px; }
 table.dgrid td { height: 34px; padding: 2px; border-bottom: 1px solid var(--line-soft); border-left: 1px solid #F1F5F9; }
 table.dgrid td.today { background: #F5F8FF; }
 table.dgrid td.sel { background: #FFF7E6; }
-table.dgrid td[data-day] { cursor: pointer; }
-table.dgrid td[data-day]:hover { background: var(--primary-soft); }
+table.dgrid td button.c { display: block; width: 100%; height: 28px; padding: 0 2px; border-radius: 5px; font: inherit; font-size: 11.5px; cursor: pointer;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+table.dgrid td button.c:hover { filter: brightness(.96); box-shadow: inset 0 0 0 1px rgba(15, 23, 42, .18); }
+table.dgrid td.sel button.c { outline: 2px solid var(--orange); outline-offset: 1px; }
+table.dgrid tfoot th, table.dgrid tfoot td { border-top: 1px solid var(--line); border-bottom: 0; padding: 6px 2px; text-align: center; background: #FAFBFC; }
+table.dgrid tfoot th { font-size: 12px; color: var(--text-2); }
+table.dgrid tfoot .badge { font-size: 11px; padding: 1px 6px; }
+table.dgrid .ds-send { height: 28px; padding: 0 4px; font-size: 12px; width: 100%; justify-content: center; white-space: nowrap;
+  background: #FFFBEB; color: #92400E; border: 1px solid var(--orange); font-weight: 600; }
+table.dgrid .ds-send:hover { background: var(--orange); color: var(--orange-fg); }
 /* สถานะงานวันนี้: หน้าต่างอัปเดตสถานะตู้ */
 dialog.ds-dlg { width: min(560px, calc(100vw - 24px)); border: 0; border-radius: 14px; padding: 0; box-shadow: 0 16px 48px rgba(17, 24, 39, .28); }
 dialog.ds-dlg::backdrop { background: rgba(11, 27, 51, .45); }

@@ -1,7 +1,8 @@
 // สถานะ พขร. บริษัทรายวัน (หน้า จัดการ พขร.) — คำนวณสดจากแพลน ไม่เก็บซ้ำ: ยกเลิกแพลนแล้วกลับเป็นว่างงานเอง
 // ลำดับ: มีงานในแพลนวันนั้น → ไม่ว่าง (ต่อเที่ยว / มีงานรับตู้ ตามกติกา 2 วันของ freeTrucks.js) → ลางาน / ซ่อมรถ ที่ Officer ตั้ง → ว่างงาน
-// ctx: jobs = ตู้ในแพลน {driver_id, effective_date, bl_no, job_no} (ทุกสถานะแพลน) · pickups = รับตู้ของแพลนที่ยืนยันแล้ว {driver_id, date}
+// ctx: jobs = ตู้ในแพลน {driver_id, effective_date, bl_no, job_no} (ทุกสถานะแพลน) · pickups = รับตู้ที่ Senior บันทึกในแพลนแล้ว {driver_id, date}
 //      off = driver_day_status {driver_id, day, status, note} · rosters = Set ของวันที่ส่งยืนยันแล้ว
+// free.set = Officer ตั้ง ว่างงาน เองแล้ว (ไม่ใช่ค่าอัตโนมัติ) · free.ready = ส่งยืนยันวันนั้นแล้ว → พร้อมรับงาน
 import { addDays } from './dates.js';
 
 export const DAY_STATUS = ['ว่างงาน', 'ลางาน', 'ซ่อมรถ'];
@@ -15,6 +16,6 @@ export function dayState(driverId, day, { jobs = [], pickups = [], off = [], ros
   const p = pickups.find((x) => x.driver_id === driverId && near.includes(x.date));
   if (p) return { kind: 'trip', date: p.date };
   const o = off.find((x) => x.driver_id === driverId && x.day === day);
-  if (o) return { kind: 'off', status: o.status, note: o.note ?? null };
-  return { kind: 'free', ready: rosters.has(day) };
+  if (o && o.status !== 'ว่างงาน') return { kind: 'off', status: o.status, note: o.note ?? null };
+  return { kind: 'free', ready: rosters.has(day), set: !!o };
 }

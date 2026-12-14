@@ -28,12 +28,18 @@ describe('dayState', () => {
   it('leave and repair count only on their own day', () => {
     const c = base({ off: [{ driver_id: 'C03', day: D, status: 'ซ่อมรถ', note: 'เปลี่ยนยาง' }] });
     expect(dayState('C03', D, c)).toEqual({ kind: 'off', status: 'ซ่อมรถ', note: 'เปลี่ยนยาง' });
-    expect(dayState('C03', '2026-12-16', c)).toEqual({ kind: 'free', ready: false });
+    expect(dayState('C03', '2026-12-16', c)).toEqual({ kind: 'free', ready: false, set: false });
   });
 
   it('free is ready only once the roster for that day is sent', () => {
-    expect(dayState('C04', D, base())).toEqual({ kind: 'free', ready: false });
-    expect(dayState('C04', D, base({ rosters: new Set([D]) }))).toEqual({ kind: 'free', ready: true });
+    expect(dayState('C04', D, base())).toEqual({ kind: 'free', ready: false, set: false });
+    expect(dayState('C04', D, base({ rosters: new Set([D]) }))).toEqual({ kind: 'free', ready: true, set: false });
+  });
+
+  it('ว่างงาน set by the officer is free and marked as set (not "รอยืนยัน")', () => {
+    const c = base({ off: [{ driver_id: 'C05', day: D, status: 'ว่างงาน', note: null }] });
+    expect(dayState('C05', D, c)).toEqual({ kind: 'free', ready: false, set: true });
+    expect(dayState('C05', D, { ...c, rosters: new Set([D]) })).toEqual({ kind: 'free', ready: true, set: true });
   });
 });
 

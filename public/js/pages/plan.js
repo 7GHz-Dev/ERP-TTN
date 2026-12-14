@@ -131,7 +131,9 @@ async function mountPlan() {
     const confirmedDays = new Set(pds.data.filter((p) => p.status === 'confirmed').map((p) => p.plan_date));
     fleetCtx = {
       drivers,
-      pickups: near.data.filter((x) => confirmedDays.has(x.effective_date)).map((x) => ({ driver_id: x.driver_id, date: x.effective_date })),
+      // รับตู้ของวันอื่นที่ Senior บันทึกแล้วนับทันที (ไม่ต้องรอยืนยันแพลน) · วันนี้นับเมื่อยืนยันแล้ว: ที่ยังไม่ยืนยันกำลังจัดอยู่บนหน้านี้
+      pickups: near.data.filter((x) => confirmedDays.has(x.effective_date) || x.effective_date !== day)
+        .map((x) => ({ driver_id: x.driver_id, date: x.effective_date })),
       off: un.data,
       rosters: new Set(rr.data.map((r) => r.day)),
     };
