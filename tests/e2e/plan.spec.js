@@ -274,3 +274,21 @@ test('leave approved for a confirmed day removes the driver from the list right 
   await expect(page.getByRole('option', { name: new RegExp(c03.name) })).toHaveCount(0);
   await expect(page.getByRole('option', { name: new RegExp(c04.name) })).toHaveCount(1);
 });
+
+// น้ำหนักตามเอกสาร: ERP KOLA ส่งน้ำหนักรวม BL มาทุกตู้ → แพลนแสดงค่าเฉลี่ยต่อตู้ · ตารางกว้างเต็มหน้าจอ (ผู้ใช้กำหนด 14 ธ.ค. 69)
+test('document weight of a KOLA BL is averaged per container; the plan fills the browser width', async ({ page }) => {
+  const ids = jobs.map((j) => j.id);
+  await sql(`update public.jobs set source = 'KOLA', cargo_weight_kg = 10001 where id = any($1)`, [ids]);
+  try {
+    await page.setViewportSize({ width: 2400, height: 900 });
+    await loginAs(page, 'planner');
+    await page.goto(`/plan?date=${DAY}`);
+    const cell = page.locator(`tr[data-job="${jobs[0].id}"] td`).nth(5);
+    await expect(cell).toContainText('5,000.5');
+    await expect(cell.locator('.avg')).toHaveText('รวม 10,001 ÷ 2 ตู้');
+    const w = await page.locator('main.page').evaluate((m) => m.getBoundingClientRect().width);
+    expect(w).toBeGreaterThan(2000);
+  } finally {
+    await sql(`update public.jobs set source = null, cargo_weight_kg = null where id = any($1)`, [ids]);
+  }
+});

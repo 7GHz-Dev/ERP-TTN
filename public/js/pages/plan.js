@@ -11,7 +11,7 @@ import { readyCompanyDrivers } from '../lib/freeTrucks.js';
 import { platesOf, shipmeText, driverText } from '../lib/planText.js';
 import { shipperOf } from '../lib/jobs.js'; // Shipper ที่ ERP KOLA ส่งมา · งานที่เปิดเองที่ TTN ไม่มี
 import { hasRole } from '../lib/roles.js';
-import { parseKg } from '../lib/weight.js';
+import { parseKg, docWeight } from '../lib/weight.js';
 
 const { user } = await initPage({ page: 'plan' });
 const root = document.getElementById('root');
@@ -30,6 +30,7 @@ await mountPlan();
 async function mountPlan() {
   let day = /^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get('date') || '') ? url.searchParams.get('date') : todayBkk();
   let jobs = [];
+  let blJobs = new Map(); // bl_no → ตู้ทั้งหมดของ BL KOLA (หารน้ำหนักตามเอกสาร)
   let drivers = [];
   let planDay = null;
   let fleetCtx = {};
@@ -73,6 +74,12 @@ async function mountPlan() {
   const labelOf = (d) => `${d.code} ${d.name.trim()}`; // ทะเบียนและเบอร์โทรอยู่บรรทัดใต้ช่อง
   const driverById = (id) => drivers.find((d) => d.id === id);
   // น้ำหนักจริง: Fleet Officer / Manager กรอกได้ (บันทึกทันที) · คนอื่นเห็นเป็นตัวเลข · ชี้ = ใครกรอกเมื่อไร
+  // น้ำหนักตามเอกสารต่อตู้: งาน KOLA ส่งน้ำหนักรวม BL มาทุกตู้ → แสดงค่าเฉลี่ย + บรรทัดเล็ก "รวม BL ÷ N ตู้"
+  const docWeightCell = (x) => {
+    const w = docWeight(x, blJobs.get(x.bl_no) || [x]);
+    return w.total == null ? fmtNum(w.kg)
+      : `${fmtNum(w.kg)}<div class="avg" title="น้ำหนักรวมทั้ง BL ${fmtNum(w.total)} กก. เฉลี่ย ${w.boxes} ตู้">รวม ${fmtNum(w.total)} ÷ ${w.boxes} ตู้</div>`;
+  };
   const weightTitle = (w) => (w ? ` title="กรอกโดย ${esc(w.by_name || '-')} · ${esc(whenText(w.at))}"` : '');
   const weightCell = (x) => (canWeigh
     ? `<input class="in wt" data-weight="${x.id}" inputmode="decimal" aria-label="น้ำหนักจริง ${esc(x.job_no)}" value="${esc(kgText(x.job_weights?.kg))}"${weightTitle(x.job_weights)}>`
@@ -122,6 +129,15 @@ async function mountPlan() {
     const err = [j, pd, near, pds, dv, un, rr, lk, pc].find((r) => r.error);
     if (err) return toastError(err.error);
     jobs = j.data;
+    // น้ำหนักตามเอกสาร: ตู้ทั้งหมดของ BL KOLA (ทุกวัน · ไม่นับที่ยกเลิก) ใช้หารน้ำหนักรวม BL → lib/weight.js docWeight
+    const kolaBls = [...new Set(jobs.filter((x) => x.source === 'KOLA' && x.bl_no).map((x) => x.bl_no))];
+    blJobs = new Map();
+    if (kolaBls.length) {
+      const sib = await sb.from('jobs').select('bl_no, source, cargo_weight_kg').eq('kind', 'TR').eq('source', 'KOLA')
+        .neq('status', 'cancelled').in('bl_no', kolaBls);
+      if (sib.error) return toastError(sib.error);
+      for (const x of sib.data) blJobs.set(x.bl_no, [...(blJobs.get(x.bl_no) || []), x]);
+    }
     planDay = pd.data;
     drivers = dv.data;
     serviceTypes = lk.data.map((x) => x.label);
@@ -180,7 +196,7 @@ async function mountPlan() {
             <td>${esc(shipperOf(x))}</td>
             <td><select class="in" data-svc aria-label="Service Type ${esc(x.job_no)}"${dis}>${opts.map((o) => `<option${o === st ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select></td>
             <td>${fmtDate(x.eta)}</td><td>${fmtDate(x.effective_date)}</td>
-            <td class="num">${fmtNum(x.cargo_weight_kg)}</td><td class="num">${weightCell(x)}</td>
+            <td class="num">${docWeightCell(x)}</td><td class="num">${weightCell(x)}</td>
             <td>${esc(x.shipping_line || '')}</td><td>${esc(x.origin || '')}</td><td>${esc(x.pod || '')}</td><td>${esc(x.destination || '')}</td><td>${esc(x.shipping_agent || '')}</td>
             <td class="drv"><div class="cb">
               <input class="in" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="dd" aria-label="คนขับ ${esc(x.job_no)}"

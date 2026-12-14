@@ -8,6 +8,8 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="/css/app.css">
 <style>
+  main.page, .app-header .in { max-width: none; } /* ตารางแพลนกว้างเต็มหน้าจอ (ผู้ใช้กำหนด 14 ธ.ค. 69) */
+  #rows .avg { font-family: 'IBM Plex Sans Thai', system-ui, sans-serif; font-size: 11px; color: var(--muted); white-space: nowrap; } /* น้ำหนักตามเอกสาร: รวม BL ÷ จำนวนตู้ */
   .datebar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .chip { border: 1px solid var(--line, #d8dee8); background: #fff; border-radius: 999px; padding: 6px 12px; cursor: pointer; font: inherit; font-size: 13px; }
   .chip[aria-pressed="true"] { background: var(--navy, #1e2a4a); color: #fff; border-color: transparent; }
