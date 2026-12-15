@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { dayState, DAY_STATUS, JOB_STATUS, isFinal, shownStatus } from '../../public/js/lib/driverDay.js';
+import { dayState, DAY_STATUS, JOB_STATUS, isFinal, shownStatus, JOB_ASK, hasNote, noteMissing } from '../../public/js/lib/driverDay.js';
 import { fitSize } from '../../public/js/lib/photo.js';
 
 // สถานะ พขร. บริษัทของวัน D ตามลำดับ: มีงาน → ไม่ว่าง (ต่อเที่ยว) → ลางาน / ซ่อมรถ → ว่างงาน (พร้อมรับงานเมื่อส่งยืนยันแล้ว)
@@ -59,9 +59,21 @@ describe('shownStatus (a confirmed day, as people see it)', () => {
   });
 });
 
+describe('notes on a day status', () => {
+  it('ลางาน / ซ่อมรถ / อื่นๆ keep a note; อื่นๆ must have one', () => {
+    expect(['ลางาน', 'ซ่อมรถ', 'อื่นๆ'].map(hasNote)).toEqual([true, true, true]);
+    expect(['รอยืนยัน', 'ว่างงาน'].map(hasNote)).toEqual([false, false]);
+    expect(noteMissing('อื่นๆ', '')).toBe(true);
+    expect(noteMissing('อื่นๆ', '   ')).toBe(true);
+    expect(noteMissing('อื่นๆ', 'ไปงานศพ')).toBe(false);
+    expect(noteMissing('ลางาน', '')).toBe(false);
+  });
+});
+
 describe('status lists', () => {
   it('uses the exact words the user gave', () => {
-    expect(DAY_STATUS).toEqual(['รอยืนยัน', 'ว่างงาน', 'ลางาน', 'ซ่อมรถ']);
+    expect(DAY_STATUS).toEqual(['รอยืนยัน', 'ว่างงาน', 'ลางาน', 'ซ่อมรถ', 'อื่นๆ']);
+    expect(JOB_ASK).toEqual(['ลางาน', 'ซ่อมรถ', 'อื่นๆ']);   // คนขับมีตู้แล้ว ขอแก้ได้เฉพาะสถานะที่ไม่ว่าง
     expect(JOB_STATUS).toEqual(['รับตู้สินค้าแล้ว', 'รับตู้เปล่า', 'ลงสินค้าเรียบร้อย', 'บรรจุสินค้าแล้ว', 'คืนตู้เปล่าแล้ว', 'คืนตู้หนักแล้ว']);
   });
 

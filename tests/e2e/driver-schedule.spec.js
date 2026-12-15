@@ -122,6 +122,7 @@ test('once Senior saves a driver into the plan, that day shows มีงาน a
   await openCell(page, 'C03');   // มีงาน: ขอแก้ได้เฉพาะ ลางาน / ซ่อมรถ ส่งให้ Senior อนุมัติ
   await expect(side(page).getByRole('button', { name: 'ลางาน', exact: true })).toBeVisible();
   await expect(side(page).getByRole('button', { name: 'ซ่อมรถ', exact: true })).toBeVisible();
+  await expect(side(page).getByRole('button', { name: 'อื่นๆ', exact: true })).toBeVisible();
   await expect(side(page).getByRole('button', { name: 'ว่างงาน', exact: true })).toHaveCount(0);
   await expect(side(page).getByRole('button', { name: 'รอยืนยัน', exact: true })).toHaveCount(0);
   await expect(side(page).getByRole('button', { name: 'ขอแก้ไข' })).toBeDisabled();
@@ -248,6 +249,26 @@ test('a driver with a container in a confirmed plan: the officer asks for ซ่
   expect((await sql('select status from public.plan_days where plan_date = $1', [D2]))[0].status).toBe('draft');
   expect(await rowOf('C06', D2)).toEqual({ status: 'ซ่อมรถ', note: 'ยางแตก' });
   await expect(cell(page, 'C06', D2)).toHaveText('ซ่อมรถ');
+});
+
+test('อื่นๆ needs a note: without one nothing is saved; with one the cell shows อื่นๆ and the note', async ({ page }) => {
+  const D3 = '2099-09-11';   // ศุกร์ (10/09 ถูกตั้งว่างงานอัตโนมัติจากการยืนยันแพลน 09/09)
+  await loginAs(page, 'readiness');
+  await page.goto(`/fleet-data?date=${D3}`);
+  await openCell(page, 'C07', D3);
+  await side(page).getByRole('button', { name: 'อื่นๆ', exact: true }).click();
+  await expect(side(page).getByLabel(/^หมายเหตุ/)).toHaveAttribute('placeholder', 'จำเป็น · ระบุเหตุผล');
+  await side(page).getByRole('button', { name: 'บันทึก' }).click();
+  await expect(page.locator('.toast.err', { hasText: 'สถานะ อื่นๆ ต้องใส่หมายเหตุ' })).toBeVisible();
+  await expect(side(page).getByLabel(/^หมายเหตุ/)).toBeFocused();
+  expect(await rowOf('C07', D3)).toBeUndefined();
+  await side(page).getByLabel(/^หมายเหตุ/).fill('ไปอบรมขับขี่');
+  await side(page).getByRole('button', { name: 'บันทึก' }).click();
+  await expect(page.locator('.toast.ok', { hasText: 'C07 อื่นๆ' })).toBeVisible();
+  expect(await rowOf('C07', D3)).toEqual({ status: 'อื่นๆ', note: 'ไปอบรมขับขี่' });
+  await expect(cell(page, 'C07', D3)).toHaveText('อื่นๆ');
+  await openCell(page, 'C07', D3);
+  await expect(side(page)).toContainText('ไปอบรมขับขี่');
 });
 
 test('Senior Fleet sees the schedule read-only', async ({ page }) => {

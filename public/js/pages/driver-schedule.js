@@ -11,7 +11,7 @@
 import { sb, rpc } from '../sb.js';
 import { esc, toast, toastError } from '../ui.js';
 import { addDays, fmtDate, todayBkk } from '../lib/dates.js';
-import { dayState, DAY_STATUS, JOB_STATUS, isFinal, shownStatus as shown } from '../lib/driverDay.js';
+import { dayState, DAY_STATUS, JOB_STATUS, JOB_ASK, isFinal, hasNote, noteMissing, shownStatus as shown } from '../lib/driverDay.js';
 import { shrinkPhoto } from '../lib/photo.js';
 import { platesOf } from '../lib/planText.js';
 import { hasRole } from '../lib/roles.js';
@@ -34,11 +34,12 @@ const BACK = 3;   // สถานะงานวันนี้: ตู้ย้
 
 
 // ข้อความ + สีของช่องในตาราง / ป้ายใน pop-up
+const OFF_LOOK = { ลางาน: { cls: 'lv', badge: 'purple' }, ซ่อมรถ: { cls: 'rp', badge: 'warn' }, อื่นๆ: { cls: 'ot', badge: '' } };
 function look(s, iso, today) {
   if (s.kind === 'job') return { cls: 'jb', badge: 'info', text: 'มีงาน', why: `มีงานในแพลน · ${[...new Set(s.jobs.map((j) => j.bl_no || j.job_no))].join(', ')}` };
   if (s.kind === 'trip') return { cls: 'jb2', badge: 'err', text: 'ไม่ว่าง', why: s.date < iso ? `ต่อเที่ยวจากวันรับตู้ ${ddmm(s.date)}` : `มีงานรับตู้ ${ddmm(s.date)}` };
   if (s.kind === 'off' && s.status === 'รอยืนยัน') return { cls: 'wait', badge: 'warn', text: 'รอยืนยัน', why: 'ตั้งรอยืนยัน · ยังไม่พร้อม รับตู้ไม่ได้' };
-  if (s.kind === 'off') return { cls: s.status === 'ลางาน' ? 'lv' : 'rp', badge: s.status === 'ลางาน' ? 'purple' : 'warn', text: s.status, why: s.note || '' };
+  if (s.kind === 'off') return { ...(OFF_LOOK[s.status] || OFF_LOOK['ซ่อมรถ']), text: s.status, why: s.note || '' };
   if (isSun(iso)) return { cls: 'sun', badge: '', text: 'วันหยุด', why: 'วันอาทิตย์ · วันหยุด' };
   if (s.ready) return { cls: 'ok', badge: 'ok', text: 'พร้อมรับงาน', why: 'ยืนยันให้ Senior Fleet แล้ว' };
   if (iso < today) return { cls: 'past', badge: '', text: '–', why: 'ไม่ได้ยืนยันสถานะ' };
@@ -47,8 +48,6 @@ function look(s, iso, today) {
 }
 // ค่าที่ปุ่มตั้งสถานะเลือกไว้ตอนเปิด pop-up = สถานะตอนนี้ (วันที่ยืนยันแล้ว ว่างอัตโนมัติ = ว่างงาน เพราะเป็นพร้อมรับงานอยู่)
 const pickOf = (s, locked) => (s.kind === 'job' ? '' : s.kind === 'off' ? s.status : s.set || locked ? 'ว่างงาน' : 'รอยืนยัน');
-// มีตู้ในแพลนแล้ว (แม้ Senior ยืนยันแพลนแล้ว): ขอแก้ได้เฉพาะ ลา / ซ่อม → Senior อนุมัติ = เอาคนขับออกจากตู้ แพลนวันนั้นกลับเป็นร่าง
-const JOB_ASK = ['ลางาน', 'ซ่อมรถ'];
 const STATE = { pending: 'รออนุมัติ', approved: 'อนุมัติแล้ว', rejected: 'ไม่อนุมัติ', cancelled: 'ยกเลิกคำขอแล้ว' };
 
 export function mount(root, { user }) {
@@ -140,7 +139,7 @@ export function mount(root, { user }) {
               : 'ดูอย่างเดียว · Fleet Officer ตั้งสถานะและยืนยันให้ Senior Fleet'}</p></div></div>
           <div class="bd fd-legend" style="padding-top: 0">
             <span><i class="c ok">พร้อมรับงาน</i>ยืนยันแล้ว เลือกในแพลนได้</span><span><i class="c free">ว่างงาน</i><i class="c wait">รอยืนยัน</i>ยังเลือกไม่ได้</span>
-            <span><i class="c lv">ลางาน</i></span><span><i class="c rp">ซ่อมรถ</i></span><span><i class="c jb">มีงาน</i>วันรับตู้</span><span><i class="c jb2">ไม่ว่าง</i>ต่อเที่ยว</span><span><i class="c sun">วันหยุด</i>วันอาทิตย์</span>
+            <span><i class="c lv">ลางาน</i></span><span><i class="c rp">ซ่อมรถ</i></span><span><i class="c ot">อื่นๆ</i></span><span><i class="c jb">มีงาน</i>วันรับตู้</span><span><i class="c jb2">ไม่ว่าง</i>ต่อเที่ยว</span><span><i class="c sun">วันหยุด</i>วันอาทิตย์</span>
             <span><i class="req-dot"></i>รออนุมัติขอแก้ไข</span></div>
           <div class="tbl-wrap"><table class="dgrid" aria-label="ตารางสถานะ พขร. บริษัท ${DAYS} วัน">
             <thead id="g-head"></thead><tbody id="g-rows"></tbody><tfoot id="g-foot"></tfoot></table></div>
@@ -224,8 +223,8 @@ export function mount(root, { user }) {
               `<button type="button" data-set="${k}" aria-pressed="${k === draft.pick}">${k}</button>`).join('')}</div></div>
           ${asking ? '' : `<div class="field"><label for="ds-to">ถึงวันที่ <span class="muted">(ตั้งหลายวันต่อกัน)</span></label>
             <input class="in" type="date" id="ds-to" min="${sel.day}" max="${addDays(sel.day, MAX_RANGE - 1)}" value="${draft.to}"></div>`}
-          <div class="field" id="f-note"${['ลางาน', 'ซ่อมรถ'].includes(draft.pick) ? '' : ' hidden'}><label for="ds-note">หมายเหตุ</label>
-            <input class="in" id="ds-note" value="${esc(draft.note)}" placeholder="ไม่บังคับ"></div>
+          <div class="field" id="f-note"${hasNote(draft.pick) ? '' : ' hidden'}><label for="ds-note">หมายเหตุ</label>
+            <input class="in" id="ds-note" value="${esc(draft.note)}" placeholder="${draft.pick === 'อื่นๆ' ? 'จำเป็น · ระบุเหตุผล' : 'ไม่บังคับ'}"></div>
           ${asking ? `<button class="btn ds-ask" type="submit" id="ds-save"${!draft.pick || draft.pick === cur ? ' disabled' : ''}>ขอแก้ไข</button>
             <p class="muted" style="margin: 0; font-size: 12px">${jobAsk ? 'มีงานในแพลนแล้ว · เมื่อ Senior / Manager อนุมัติ จะเอาคนขับออกจากตู้ และแพลนวันนั้นกลับเป็นร่างให้ Senior จัดใหม่'
               : 'วันนี้ยืนยันให้ Senior แล้ว · เปลี่ยนได้เมื่อ Senior / Manager อนุมัติ'}</p>`
@@ -282,6 +281,10 @@ export function mount(root, { user }) {
   }
 
   async function save() {
+    if (noteMissing(draft.pick, draft.note)) {
+      toast('สถานะ อื่นๆ ต้องใส่หมายเหตุ', 'err');
+      return root.querySelector('#ds-note')?.focus();
+    }
     if (ctx.rosters.has(sel.day) || dayState(sel.drv, sel.day, ctx).kind === 'job') return ask();
     const to = isDate(draft.to) && draft.to >= sel.day ? draft.to : sel.day;
     const list = [];
@@ -296,7 +299,7 @@ export function mount(root, { user }) {
     let done = 0;
     try {
       for (const d of free) {
-        await rpc('driver_day_set', { p_driver: sel.drv, p_day: d, p_status: draft.pick, p_note: ['ลางาน', 'ซ่อมรถ'].includes(draft.pick) ? draft.note.trim() || null : null });
+        await rpc('driver_day_set', { p_driver: sel.drv, p_day: d, p_status: draft.pick, p_note: hasNote(draft.pick) ? draft.note.trim() || null : null });
         done += 1;
       }
       const drv = driverOf(sel.drv);
@@ -317,7 +320,7 @@ export function mount(root, { user }) {
     busy = true;
     try {
       await rpc('driver_day_request', { p_driver: sel.drv, p_day: sel.day, p_status: draft.pick,
-        p_note: ['ลางาน', 'ซ่อมรถ'].includes(draft.pick) ? draft.note.trim() || null : null });
+        p_note: hasNote(draft.pick) ? draft.note.trim() || null : null });
       toast(`ส่งคำขอแก้ไขแล้ว · ${driverOf(sel.drv).code} ${ddmm(sel.day)} → ${shown(draft.pick)} · รอ Senior / Manager อนุมัติ`, 'ok');
     } catch (err) {
       toastError(err);

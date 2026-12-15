@@ -66,7 +66,7 @@ describe('driver schedule: day status, roster, container status with photo', () 
     const rd = await asRole('readiness');
     expect(errOf(await rd.rpc('driver_day_set', { p_driver: C.C01.id, p_day: '2020-01-01', p_status: 'ลางาน', p_note: null }))).toBe('ตั้งสถานะย้อนหลังไม่ได้');
     expect(errOf(await rd.rpc('driver_day_set', { p_driver: partner.id, p_day: day, p_status: 'ลางาน', p_note: null }))).toBe('ตั้งสถานะได้เฉพาะ พขร. รถบริษัท');
-    expect(errOf(await rd.rpc('driver_day_set', { p_driver: C.C01.id, p_day: day, p_status: 'อื่นๆ', p_note: null }))).toBe('สถานะไม่ถูกต้อง');
+    expect(errOf(await rd.rpc('driver_day_set', { p_driver: C.C01.id, p_day: day, p_status: 'ไปเที่ยว', p_note: null }))).toBe('สถานะไม่ถูกต้อง');
   });
 
   it('driver_day_set rejects leave for an assigned driver', async () => {

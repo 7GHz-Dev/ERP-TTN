@@ -73,7 +73,7 @@ describe('driver day status: confirmed days need an approved change request', ()
     }
     ok(await (await asRole('planner')).rpc('plan_save', { p_date: day, p_rows: [{ job_id: job.id, driver_id: C.C05.id }] }));
     expect(errOf(await rd.rpc('driver_day_request', { p_driver: C.C05.id, p_day: day, p_status: 'ว่างงาน', p_note: null })))
-      .toBe('คนขับมีงานในแพลนวันนี้ ขอได้เฉพาะ ลางาน / ซ่อมรถ'); // ลา / ซ่อม ขอได้ → driverRequestJob.test.js
+      .toBe('คนขับมีงานในแพลนวันนี้ ขอได้เฉพาะ ลางาน / ซ่อมรถ / อื่นๆ'); // ลา / ซ่อม ขอได้ → driverRequestJob.test.js
   });
 
   it('Senior Fleet approves: the status changes at once and the decision is recorded; the officer cannot approve', async () => {
