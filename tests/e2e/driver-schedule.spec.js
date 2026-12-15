@@ -15,20 +15,21 @@ const ok = (r) => { if (r.error) throw r.error; return r.data; };
 let C;
 let job;
 let job1;   // ตู้ของวัน D1: ใช้เปิดรายชื่อคนขับในแพลนวัน D1
+// ตู้ทดสอบ 1 ตู้ของวันนั้น (ผ่านเช็กแล้ว เข้า Transport plan)
+const make = async (day, k) => {
+  const sale = await asRole('sale');
+  const j = ok(await sale.rpc('job_create', { p: {
+    kind: 'TR', customer: `TEST ลูกค้า ${tag}`, service_type: 'Import Cons', description: 'Used car', bl_no: `TESTBL${k}${tag}`,
+    effective_date: day, origin: 'LCH', destination: 'MSFZ', container_no: `TSD${k}${String(Date.now()).slice(-7)}`,
+  } }));
+  ok(await sale.rpc('job_apply_profile', { p_job: j.id, p_profile: null }));
+  ok(await sale.rpc('job_check', { p_ids: [j.id] }));
+  return j;
+};
 
 test.beforeAll(async () => {
   const rows = await sql(`select id, code, name from public.drivers where code in ('C01','C02','C03','C04','C05','C06','C07') order by code`);
   C = Object.fromEntries(rows.map((r) => [r.code, r]));
-  const sale = await asRole('sale');
-  const make = async (day, k) => {
-    const j = ok(await sale.rpc('job_create', { p: {
-      kind: 'TR', customer: `TEST ลูกค้า ${tag}`, service_type: 'Import Cons', description: 'Used car', bl_no: `TESTBL${k}${tag}`,
-      effective_date: day, origin: 'LCH', destination: 'MSFZ', container_no: `TSD${k}${String(Date.now()).slice(-7)}`,
-    } }));
-    ok(await sale.rpc('job_apply_profile', { p_job: j.id, p_profile: null }));
-    ok(await sale.rpc('job_check', { p_ids: [j.id] }));
-    return j;
-  };
   job = await make(D, 'A');
   job1 = await make(D1, 'B');
 });
@@ -118,9 +119,12 @@ test('once Senior saves a driver into the plan, that day shows มีงาน a
   ok(await pl.rpc('plan_save', { p_date: D, p_rows: [{ job_id: job.id, driver_id: C.C03.id }] })); // บันทึกเท่านั้น ยังไม่ยืนยันแพลน
   await expect(cell(page, 'C03')).toHaveText('มีงาน'); // ขึ้นเองทันที (Realtime)
   await expect(cell(page, 'C03', D1)).toHaveText('ไม่ว่าง');
-  await openCell(page, 'C03');
-  await expect(side(page)).toContainText('มีงานในแพลนวันนั้น');
-  await expect(side(page).getByRole('button', { name: 'ลางาน' })).toHaveCount(0);
+  await openCell(page, 'C03');   // มีงาน: ขอแก้ได้เฉพาะ ลางาน / ซ่อมรถ ส่งให้ Senior อนุมัติ
+  await expect(side(page).getByRole('button', { name: 'ลางาน', exact: true })).toBeVisible();
+  await expect(side(page).getByRole('button', { name: 'ซ่อมรถ', exact: true })).toBeVisible();
+  await expect(side(page).getByRole('button', { name: 'ว่างงาน', exact: true })).toHaveCount(0);
+  await expect(side(page).getByRole('button', { name: 'รอยืนยัน', exact: true })).toHaveCount(0);
+  await expect(side(page).getByRole('button', { name: 'ขอแก้ไข' })).toBeDisabled();
   await openCell(page, 'C03', D1);
   await expect(side(page)).toContainText('ต่อเที่ยวจากวันรับตู้ 07/09');
   await expect(side(page).getByRole('button', { name: 'ลางาน' })).toHaveCount(0);
@@ -209,6 +213,41 @@ test('a plan cancelled for ERP KOLA frees the driver again', async ({ page }) =>
   await page.goto(`/fleet-data?date=${D}`);
   await expect(cell(page, 'C03')).toHaveText('พร้อมรับงาน');
   await expect(cell(page, 'C03', D1)).toHaveText('พร้อมรับงาน');
+});
+
+test('a driver with a container in a confirmed plan: the officer asks for ซ่อมรถ, Senior approves, the driver leaves the container and the plan returns to draft', async ({ page, browser }) => {
+  const D2 = '2099-09-09';   // พุธ
+  const j = await make(D2, 'C');
+  const pl = await asRole('planner');
+  ok(await pl.rpc('plan_save', { p_date: D2, p_rows: [{ job_id: j.id, driver_id: C.C06.id }] }));
+  ok(await pl.rpc('plan_confirm', { p_date: D2 }));
+  await loginAs(page, 'readiness');
+  await page.goto(`/fleet-data?date=${D2}`);
+  await expect(cell(page, 'C06', D2)).toHaveText('มีงาน');
+  await openCell(page, 'C06', D2);
+  await expect(side(page)).toContainText('เอาคนขับออกจากตู้');
+  await expect(side(page).getByLabel(/^ถึงวันที่/)).toHaveCount(0); // ขอทีละวัน
+  await side(page).getByRole('button', { name: 'ซ่อมรถ', exact: true }).click();
+  await side(page).getByLabel('หมายเหตุ').fill('ยางแตก');
+  await side(page).getByRole('button', { name: 'ขอแก้ไข' }).click();
+  await expect(page.locator('.toast.ok', { hasText: 'ส่งคำขอแก้ไขแล้ว' })).toBeVisible();
+  await expect(side(page).locator('#pop-req')).toContainText('มีงาน → ซ่อมรถ');
+  expect((await sql('select driver_id from public.jobs where id = $1', [j.id]))[0].driver_id).toBe(C.C06.id);
+
+  const ctx = await browser.newContext({ baseURL: test.info().project.use.baseURL, locale: 'th-TH', timezoneId: 'Asia/Bangkok' });
+  const senior = await ctx.newPage();
+  await loginAs(senior, 'planner');
+  const item = senior.getByRole('dialog', { name: /^คำขอแก้สถานะ พขร\./ }).locator('li', { hasText: C.C06.name });
+  await expect(item).toContainText('มีงาน → ซ่อมรถ');
+  await expect(item).toContainText('อนุมัติแล้วคนขับจะถูกเอาออกจากตู้');
+  await item.getByRole('button', { name: 'อนุมัติ', exact: true }).click();
+  await expect(senior.locator('.toast.ok', { hasText: 'เอาคนขับออกจากตู้แล้ว' })).toBeVisible();
+  await ctx.close();
+
+  expect((await sql('select driver_id from public.jobs where id = $1', [j.id]))[0].driver_id).toBeNull();
+  expect((await sql('select status from public.plan_days where plan_date = $1', [D2]))[0].status).toBe('draft');
+  expect(await rowOf('C06', D2)).toEqual({ status: 'ซ่อมรถ', note: 'ยางแตก' });
+  await expect(cell(page, 'C06', D2)).toHaveText('ซ่อมรถ');
 });
 
 test('Senior Fleet sees the schedule read-only', async ({ page }) => {

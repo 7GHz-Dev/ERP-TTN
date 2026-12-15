@@ -12,3 +12,6 @@ export function unseen(list, seenIds) {
 
 // "สถานะเดิม → สถานะใหม่" ตามที่คนเห็น
 export const changeText = (r) => `${shownStatus(r.from_status)} → ${shownStatus(r.to_status)}`;
+
+// ขอตอนคนขับมีตู้ในแพลนแล้ว → อนุมัติ = เอาคนขับออกจากตู้ + แพลนวันนั้นกลับเป็นร่าง (driver_day_request_decide)
+export const offContainer = (r) => r.from_status === 'มีงาน';

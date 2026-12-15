@@ -1,11 +1,12 @@
 // การแจ้งเตือนสีแดง "ขอแก้สถานะ พขร." ที่หัวทุกหน้า — Senior Fleet / Fleet Manager / admin (ผู้ใช้กำหนด 14 ธ.ค. 69)
 // Fleet Officer ขอแก้สถานะในวันที่ยืนยันให้ Senior แล้ว (หน้า จัดการ พขร.) → ปุ่มแดงที่หัวหน้า + pop-up เด้งเมื่อมีคำขอที่ยังไม่เคยเห็น
 // บอก พขร. / วันที่ / สถานะเดิม → ใหม่ / หมายเหตุ / ผู้ขอ · อนุมัติ = สถานะเปลี่ยนทันที (driver_day_request_decide) · ไม่อนุมัติ = ไม่เปลี่ยน
+// คนขับมีตู้ในแพลนแล้ว (สถานะเดิม มีงาน): อนุมัติ = เอาคนขับออกจากตู้ + แพลนวันนั้นกลับเป็นร่าง
 // แยกจากกระดิ่ง ERP KOLA (js/kola-notices.js ใช้ร่วมกับ ERP-SHIPME) · "เห็นแล้ว" เก็บในเบราว์เซอร์ต่อผู้ใช้
 import { sb, rpc } from './sb.js';
 import { esc, toast, toastError } from './ui.js';
 import { fmtDate } from './lib/dates.js';
-import { unseen, changeText } from './lib/driverRequests.js';
+import { unseen, changeText, offContainer } from './lib/driverRequests.js';
 
 const hhmm = (ts) => new Date(ts).toLocaleTimeString('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit' });
 const dayOf = (ts) => new Date(ts).toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' });
@@ -59,6 +60,7 @@ export function startDriverRequests(header, user) {
           <div class="dr-who"><b>${esc(r.drivers?.code || '')} · ${esc((r.drivers?.name || '').trim())}</b><span>วันที่ ${fmtDate(r.day)}</span></div>
           <div class="dr-chg">${esc(changeText(r))}</div>
           ${r.note ? `<div class="dr-note">หมายเหตุ: ${esc(r.note)}</div>` : ''}
+          ${offContainer(r) ? '<div class="dr-warn">คนขับมีตู้ในแพลนแล้ว · อนุมัติแล้วคนขับจะถูกเอาออกจากตู้ และแพลนวันนั้นกลับเป็นร่างให้จัดใหม่</div>' : ''}
           <div class="dr-by">ขอโดย ${esc(r.by_name || '–')} · ${fmtDate(dayOf(r.at))} ${hhmm(r.at)}</div>
           <div class="dr-act"><a class="btn sm" href="/fleet-data?date=${r.day}">ดูตาราง</a><span class="grow"></span>
             <button type="button" class="btn sm" data-reject="${r.id}">ไม่อนุมัติ</button>
@@ -76,7 +78,7 @@ export function startDriverRequests(header, user) {
     for (const x of b.closest('li').querySelectorAll('button')) x.disabled = true;
     try {
       await rpc('driver_day_request_decide', { p_id: r.id, p_approve: approve });
-      toast(`${approve ? 'อนุมัติ' : 'ไม่อนุมัติ'}แล้ว · ${r.drivers?.code || ''} ${fmtDate(r.day)} ${changeText(r)}`, 'ok');
+      toast(`${approve ? 'อนุมัติ' : 'ไม่อนุมัติ'}แล้ว · ${r.drivers?.code || ''} ${fmtDate(r.day)} ${changeText(r)}${approve && offContainer(r) ? ' · เอาคนขับออกจากตู้แล้ว แพลนวันนั้นกลับเป็นร่าง' : ''}`, 'ok');
     } catch (err) { toastError(err); }
     busy = false;
     await load();

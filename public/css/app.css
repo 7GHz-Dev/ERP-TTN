@@ -235,6 +235,7 @@ dialog.dr-dlg::backdrop { background: rgba(11, 27, 51, .5); }
 .dr-who { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .dr-chg { font-size: 15px; font-weight: 700; color: var(--err); }
 .dr-note { color: var(--text-2); }
+.dr-warn { background: var(--warn-bg); color: var(--warn); border-radius: 6px; padding: 4px 8px; font-weight: 600; }
 .dr-by { color: var(--muted); font-size: 12px; }
 .dr-act { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
 .dr-act .grow { flex: 1; }

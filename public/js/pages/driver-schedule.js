@@ -46,7 +46,9 @@ function look(s, iso, today) {
   return { cls: 'wait', badge: 'warn', text: 'รอยืนยัน', why: 'ว่างอัตโนมัติ · ยังไม่ยืนยัน รับตู้ไม่ได้' };
 }
 // ค่าที่ปุ่มตั้งสถานะเลือกไว้ตอนเปิด pop-up = สถานะตอนนี้ (วันที่ยืนยันแล้ว ว่างอัตโนมัติ = ว่างงาน เพราะเป็นพร้อมรับงานอยู่)
-const pickOf = (s, locked) => (s.kind === 'off' ? s.status : s.set || locked ? 'ว่างงาน' : 'รอยืนยัน');
+const pickOf = (s, locked) => (s.kind === 'job' ? '' : s.kind === 'off' ? s.status : s.set || locked ? 'ว่างงาน' : 'รอยืนยัน');
+// มีตู้ในแพลนแล้ว (แม้ Senior ยืนยันแพลนแล้ว): ขอแก้ได้เฉพาะ ลา / ซ่อม → Senior อนุมัติ = เอาคนขับออกจากตู้ แพลนวันนั้นกลับเป็นร่าง
+const JOB_ASK = ['ลางาน', 'ซ่อมรถ'];
 const STATE = { pending: 'รออนุมัติ', approved: 'อนุมัติแล้ว', rejected: 'ไม่อนุมัติ', cancelled: 'ยกเลิกคำขอแล้ว' };
 
 export function mount(root, { user }) {
@@ -193,11 +195,12 @@ export function mount(root, { user }) {
     const s = dayState(d.id, sel.day, ctx);
     const l = look(s, sel.day, t);
     const locked = ctx.rosters.has(sel.day);
-    const settable = canEdit && sel.day >= t && !isSun(sel.day) && (s.kind === 'off' || s.kind === 'free');
+    const jobAsk = s.kind === 'job';
+    const settable = canEdit && sel.day >= t && !isSun(sel.day) && (s.kind === 'off' || s.kind === 'free' || jobAsk);
+    const asking = locked || jobAsk;   // ส่งคำขอให้ Senior / Manager อนุมัติ แทนบันทึกตรง
     const reason = !canEdit ? 'ดูอย่างเดียว · Fleet Officer เป็นผู้ตั้งสถานะ'
       : sel.day < t ? 'วันที่ผ่านมาแล้ว แก้ไม่ได้'
-        : s.kind === 'job' ? 'มีงานในแพลนวันนั้น เปลี่ยนสถานะไม่ได้ · ต้องให้ Senior Fleet ยกเลิกในแพลนก่อน'
-          : s.kind === 'trip' ? `${l.why} · ใช้รถ 2 วันต่อเที่ยว เปลี่ยนสถานะไม่ได้`
+        : s.kind === 'trip' ? `${l.why} · ใช้รถ 2 วันต่อเที่ยว เปลี่ยนสถานะไม่ได้`
             : isSun(sel.day) ? 'วันอาทิตย์เป็นวันหยุด ตั้งสถานะไม่ได้' : '';
     const [last] = reqsOf(d.id, sel.day);
     const pending = last?.state === 'pending' ? last : null;
@@ -217,14 +220,15 @@ export function mount(root, { user }) {
             <b>${STATE[last.state]}</b>${last.decided_name ? ` โดย ${esc(last.decided_name)}` : ''}</p>` : ''}
         ${settable && !pending ? `
           <div class="field"><span>ตั้งสถานะ</span>
-            <div class="ds-set" role="group" aria-label="ตั้งสถานะ">${DAY_STATUS.map((k) =>
+            <div class="ds-set" role="group" aria-label="ตั้งสถานะ">${(jobAsk ? JOB_ASK : DAY_STATUS).map((k) =>
               `<button type="button" data-set="${k}" aria-pressed="${k === draft.pick}">${k}</button>`).join('')}</div></div>
-          ${locked ? '' : `<div class="field"><label for="ds-to">ถึงวันที่ <span class="muted">(ตั้งหลายวันต่อกัน)</span></label>
+          ${asking ? '' : `<div class="field"><label for="ds-to">ถึงวันที่ <span class="muted">(ตั้งหลายวันต่อกัน)</span></label>
             <input class="in" type="date" id="ds-to" min="${sel.day}" max="${addDays(sel.day, MAX_RANGE - 1)}" value="${draft.to}"></div>`}
           <div class="field" id="f-note"${['ลางาน', 'ซ่อมรถ'].includes(draft.pick) ? '' : ' hidden'}><label for="ds-note">หมายเหตุ</label>
             <input class="in" id="ds-note" value="${esc(draft.note)}" placeholder="ไม่บังคับ"></div>
-          ${locked ? `<button class="btn ds-ask" type="submit" id="ds-save"${draft.pick === cur ? ' disabled' : ''}>ขอแก้ไข</button>
-            <p class="muted" style="margin: 0; font-size: 12px">วันนี้ยืนยันให้ Senior แล้ว · เปลี่ยนได้เมื่อ Senior / Manager อนุมัติ</p>`
+          ${asking ? `<button class="btn ds-ask" type="submit" id="ds-save"${!draft.pick || draft.pick === cur ? ' disabled' : ''}>ขอแก้ไข</button>
+            <p class="muted" style="margin: 0; font-size: 12px">${jobAsk ? 'มีงานในแพลนแล้ว · เมื่อ Senior / Manager อนุมัติ จะเอาคนขับออกจากตู้ และแพลนวันนั้นกลับเป็นร่างให้ Senior จัดใหม่'
+              : 'วันนี้ยืนยันให้ Senior แล้ว · เปลี่ยนได้เมื่อ Senior / Manager อนุมัติ'}</p>`
             : '<button class="btn orange" type="submit" id="ds-save">บันทึก</button>'}`
           : !settable && reason ? `<p class="ds-why">${esc(reason)}</p>` : ''}
       </form>`;
@@ -278,7 +282,7 @@ export function mount(root, { user }) {
   }
 
   async function save() {
-    if (ctx.rosters.has(sel.day)) return ask();
+    if (ctx.rosters.has(sel.day) || dayState(sel.drv, sel.day, ctx).kind === 'job') return ask();
     const to = isDate(draft.to) && draft.to >= sel.day ? draft.to : sel.day;
     const list = [];
     for (let d = sel.day; d <= to && list.length < MAX_RANGE; d = addDays(d, 1)) list.push(d);

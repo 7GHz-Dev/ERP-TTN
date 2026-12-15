@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { unseen, changeText, REQUEST_ROLES } from '../../public/js/lib/driverRequests.js';
+import { unseen, changeText, REQUEST_ROLES, offContainer } from '../../public/js/lib/driverRequests.js';
 
 // การแจ้งเตือนสีแดง "ขอแก้สถานะ พขร." สำหรับ Senior Fleet / Fleet Manager / admin (js/driver-requests.js)
 describe('driver change request notices', () => {
@@ -18,5 +18,12 @@ describe('driver change request notices', () => {
 
   it('goes to Senior Fleet, Fleet Manager and admin only', () => {
     expect(REQUEST_ROLES).toEqual(['planner', 'manager', 'admin']);
+  });
+
+  it('warns that approving takes the driver off the container when the driver already has one (from มีงาน)', () => {
+    expect(changeText({ from_status: 'มีงาน', to_status: 'ซ่อมรถ' })).toBe('มีงาน → ซ่อมรถ');
+    expect(offContainer({ from_status: 'มีงาน' })).toBe(true);
+    expect(offContainer({ from_status: 'พร้อมรับงาน' })).toBe(false);
+    expect(offContainer({ from_status: 'รอยืนยัน' })).toBe(false);
   });
 });
