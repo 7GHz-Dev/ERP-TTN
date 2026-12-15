@@ -168,7 +168,8 @@ test('a confirmed day is locked: the officer asks for a change, Senior approves 
   const item = notice.locator('li', { hasText: C.C04.name });
   await expect(item).toContainText('พร้อมรับงาน → ลางาน');
   await expect(item).toContainText('ลาป่วย');
-  await expect(item).toContainText('07/09/2099');
+  await expect(item).toContainText('วันที่รับตู้ 07/09/2099');
+  await expect(item.locator('.dr-job')).toHaveText('ยังไม่มีตู้ในแพลนวันนั้น');
   await expect(senior.locator('#dr-bell')).toBeVisible();
   await item.getByRole('button', { name: 'อนุมัติ', exact: true }).click();
   await expect(senior.locator('.toast.ok', { hasText: 'อนุมัติแล้ว' })).toBeVisible();
@@ -241,6 +242,8 @@ test('a driver with a container in a confirmed plan: the officer asks for ซ่
   const item = senior.getByRole('dialog', { name: /^คำขอแก้สถานะ พขร\./ }).locator('li', { hasText: C.C06.name });
   await expect(item).toContainText('มีงาน → ซ่อมรถ');
   await expect(item).toContainText('อนุมัติแล้วคนขับจะถูกเอาออกจากตู้');
+  await expect(item).toContainText('วันที่รับตู้ 09/09/2099');
+  await expect(item.locator('.dr-job')).toHaveText(`TEST ลูกค้า ${tag} · Import Cons · ตู้ ${j.container_no}`);
   await item.getByRole('button', { name: 'อนุมัติ', exact: true }).click();
   await expect(senior.locator('.toast.ok', { hasText: 'เอาคนขับออกจากตู้แล้ว' })).toBeVisible();
   await ctx.close();

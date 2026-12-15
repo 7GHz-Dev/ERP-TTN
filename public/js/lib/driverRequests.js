@@ -15,3 +15,7 @@ export const changeText = (r) => `${shownStatus(r.from_status)} → ${shownStatu
 
 // ขอตอนคนขับมีตู้ในแพลนแล้ว → อนุมัติ = เอาคนขับออกจากตู้ + แพลนวันนั้นกลับเป็นร่าง (driver_day_request_decide)
 export const offContainer = (r) => r.from_status === 'มีงาน';
+
+// ตู้ของคนขับในวันรับตู้ที่ขอแก้ (ให้ผู้อนุมัติเห็นว่ากระทบงานไหน): ลูกค้า · Service type (ที่ Senior ตั้งในแพลนก่อน) · เลขตู้
+export const jobsFor = (r, jobs) => jobs.filter((j) => j.driver_id === r.driver_id && j.effective_date === r.day);
+export const jobText = (j) => [j.customer || '–', j.plan_service_type || j.service_type || '–', `ตู้ ${j.container_no || '–'}`].join(' · ');

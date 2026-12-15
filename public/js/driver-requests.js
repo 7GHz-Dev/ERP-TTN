@@ -6,7 +6,7 @@
 import { sb, rpc } from './sb.js';
 import { esc, toast, toastError } from './ui.js';
 import { fmtDate } from './lib/dates.js';
-import { unseen, changeText, offContainer } from './lib/driverRequests.js';
+import { unseen, changeText, offContainer, jobsFor, jobText } from './lib/driverRequests.js';
 
 const hhmm = (ts) => new Date(ts).toLocaleTimeString('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit' });
 const dayOf = (ts) => new Date(ts).toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' });
@@ -20,6 +20,7 @@ export function startDriverRequests(header, user) {
   btn.hidden = true;
   header.querySelector('.who').before(btn);
   let list = [];
+  let jobs = null;   // ตู้ในแพลนของคนขับ / วันรับตู้ที่ขอแก้ (null = โหลดไม่ได้ ไม่แสดง)
   let dlg = null;
   let busy = false;
 
@@ -32,12 +33,21 @@ export function startDriverRequests(header, user) {
     const { data, error } = await sb.from('driver_day_requests').select('*, drivers(code, name)').eq('state', 'pending').order('at');
     if (error) return;
     list = data;
+    jobs = list.length ? await jobsOf(list) : [];
     btn.hidden = !list.length;
     btn.innerHTML = `<span aria-hidden="true">!</span>ขอแก้สถานะ พขร. <b>${list.length}</b>`;
     btn.setAttribute('aria-label', `คำขอแก้สถานะ พขร. รออนุมัติ ${list.length} รายการ`);
     if (dlg && !list.length) dlg.close(); // ไม่มีคำขอเหลือ (อนุมัติครบ / คนอื่นตัดสินแล้ว) = ปิดเอง
     else if (dlg) renderList();
     else if (unseen(list, seenIds()).length) open();
+  }
+
+  async function jobsOf(reqs) {
+    const { data: rows, error: err } = await sb.from('jobs').select('driver_id, effective_date, customer, service_type, plan_service_type, container_no')
+      .eq('kind', 'TR').in('status', ['checked', 'sent'])
+      .in('driver_id', [...new Set(reqs.map((r) => r.driver_id))]).in('effective_date', [...new Set(reqs.map((r) => r.day))])
+      .order('container_no');
+    return err ? null : rows;
   }
 
   function open() {
@@ -57,8 +67,9 @@ export function startDriverRequests(header, user) {
         <button type="button" class="dr-x" data-close aria-label="ปิดหน้าต่างคำขอ">✕</button></div>
       <div class="dr-bd"><p class="dr-sub">Fleet Officer ขอแก้สถานะในวันที่ยืนยันให้ Senior แล้ว · อนุมัติแล้วสถานะเปลี่ยนทันที</p>
       ${list.length ? `<ul class="dr-list">${list.map((r) => `<li data-req="${r.id}">
-          <div class="dr-who"><b>${esc(r.drivers?.code || '')} · ${esc((r.drivers?.name || '').trim())}</b><span>วันที่ ${fmtDate(r.day)}</span></div>
+          <div class="dr-who"><b>${esc(r.drivers?.code || '')} · ${esc((r.drivers?.name || '').trim())}</b><span>วันที่รับตู้ ${fmtDate(r.day)}</span></div>
           <div class="dr-chg">${esc(changeText(r))}</div>
+          ${jobs ? (jobsFor(r, jobs).map((j) => `<div class="dr-job">${esc(jobText(j))}</div>`).join('') || '<div class="dr-job none">ยังไม่มีตู้ในแพลนวันนั้น</div>') : ''}
           ${r.note ? `<div class="dr-note">หมายเหตุ: ${esc(r.note)}</div>` : ''}
           ${offContainer(r) ? '<div class="dr-warn">คนขับมีตู้ในแพลนแล้ว · อนุมัติแล้วคนขับจะถูกเอาออกจากตู้ และแพลนวันนั้นกลับเป็นร่างให้จัดใหม่</div>' : ''}
           <div class="dr-by">ขอโดย ${esc(r.by_name || '–')} · ${fmtDate(dayOf(r.at))} ${hhmm(r.at)}</div>
