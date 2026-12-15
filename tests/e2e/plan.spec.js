@@ -143,7 +143,8 @@ test('the BL row shows the Shipper KOLA sent before PIC; Service Type is shown, 
   await expect(heads.nth(2)).toHaveText('Service Type');
   await expect(heads.filter({ hasText: 'Shipper' })).toHaveCount(0);
   // ไม่มีคอลัมน์ ชิปปิ้ง (ผู้ใช้ขอเอาออก 14 ธ.ค. 69)
-  await expect(heads).toHaveText(['ลำดับ', 'Job No. / Container No.', 'Service Type', 'ETA', 'วันที่รับตู้', 'น้ำหนักตามเอกสาร (KG)', 'น้ำหนักจริง (KG)', 'สายเรือ', 'ต้นทาง', 'เลขท่าเรือ', 'ปลายทาง', 'คนขับ']);
+  await expect(heads).toHaveText(['ลำดับ', 'Job No. / Container No.', 'Service Type', 'Description', 'ETA', 'วันที่รับตู้', 'น้ำหนักตามเอกสาร (KG)', 'น้ำหนักจริง (KG)', 'สายเรือ', 'ต้นทาง', 'เลขท่าเรือ', 'ปลายทาง', 'คนขับ',
+    'ค่าขนส่ง (บาท)', 'เพิ่มเติม (บาท)', 'ยอดโอน (บาท)']);
   await expect(page.locator(`[data-bl="TESTBL${tag}"] > td`).first()).toHaveText(`TESTBL${tag} · TEST ลูกค้า ${tag} · TEST SHIPPER ${tag} · PIC – · 2 ตู้`);
   await expect(page.locator(`tr[data-job="${jobs[0].id}"] > td`).nth(2)).toHaveText('Import Cons');
   // ลำดับงานนับต่อกันทั้งวัน · จำนวนตู้รวมบนตาราง (ผู้ใช้ขอ 14 ธ.ค. 69)
@@ -153,8 +154,8 @@ test('the BL row shows the Shipper KOLA sent before PIC; Service Type is shown, 
   const bls = await page.locator('#rows tr.grp').count();
   await expect(page.locator('#sum')).toHaveText(`รวม ${n} ตู้ · ${bls} BL`);
   await expect(page.locator('[data-svc], tr[data-job] select')).toHaveCount(0);
-  // แถว BL ยาวถึงช่องคนขับพอดี
-  await expect(page.locator(`[data-bl="TESTBL${tag}"] > td`).first()).toHaveAttribute('colspan', String(await heads.count() - 1));
+  // แถว BL ยาวถึงช่องคนขับพอดี (หลังคนขับมีค่าขนส่ง / เพิ่มเติม / ยอดโอน)
+  await expect(page.locator(`[data-bl="TESTBL${tag}"] > td`).first()).toHaveAttribute('colspan', String(await heads.count() - 4));
 });
 
 // ----- 3 ตำแหน่ง: Senior Fleet จัดแพลน + แก้น้ำหนักจริง (14 ธ.ค. 69) · Fleet Officer กรอกน้ำหนักจริง · Fleet Manager ทำได้ทั้งสองอย่าง -----
@@ -298,7 +299,7 @@ test('document weight of a KOLA BL is averaged per container; the plan fills the
     await page.setViewportSize({ width: 2400, height: 900 });
     await loginAs(page, 'planner');
     await page.goto(`/plan?date=${DAY}`);
-    const cell = page.locator(`tr[data-job="${jobs[0].id}"] td`).nth(5);
+    const cell = page.locator(`tr[data-job="${jobs[0].id}"] td`).nth(6);   // ลำดับ · Job · Service Type · Description · ETA · วันที่รับตู้ · น้ำหนักตามเอกสาร
     await expect(cell).toHaveText('5,000.5'); // ไม่มีข้อความบอกวิธีคำนวณ (ผู้ใช้ขอเอาออก 14 ธ.ค. 69)
     const w = await page.locator('main.page').evaluate((m) => m.getBoundingClientRect().width);
     expect(w).toBeGreaterThan(2000);
@@ -312,4 +313,87 @@ test('the plan opens on the next working day', async ({ page }) => {
   await loginAs(page, 'planner');
   await page.goto('/plan');
   await expect(page.locator('#date')).toHaveValue(nextWorkDay(todayBkk()));
+});
+
+// ค่าขนส่ง / ค่าขนส่งเพิ่มเติม / ยอดโอน + คัดลอกข้อความตั้งเบิก (ผู้ใช้กำหนด 15 ธ.ค. 69)
+// รถร่วม: กรอกยอดก่อนหัก ณ ที่จ่าย 1% → ยอดโอน = หลังหัก · รถบริษัท: เงินทดรองจ่าย 5,000 ไม่มี WHT ไม่อยู่ในข้อความ
+const PAYEE_SQL = `${DRIVER_SQL} join public.partner_payees pp on pp.driver_id = d.id
+  where d.kind = 'partner' and d.active and d.plate_text is not null and pp.bank is not null and pp.account_no is not null order by d.code limit 1`;
+async function planWith(company, partner) {
+  await sql('delete from public.job_costs where job_id = any($1)', [jobs.map((j) => j.id)]);
+  await sql(`update public.plan_days set status = 'draft' where plan_date = $1`, [DAY]);
+  ok(await (await asRole('planner')).rpc('plan_save', { p_date: DAY, p_rows: [
+    { job_id: jobs[0].id, driver_id: company.id }, { job_id: jobs[1].id, driver_id: partner.id },
+  ] }));
+}
+
+test('Senior types ค่าขนส่ง and เพิ่มเติม for a partner truck, sees ยอดโอน after WHT 1%, and copies the ตั้งเบิก text', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const [c] = await sql(`${DRIVER_SQL} where d.code = 'C01'`);
+  const [p] = await sql(PAYEE_SQL.replace('select d.id,', 'select pp.bank, pp.account_no, pp.account_name, d.id,'));
+  await planWith(c, p);
+  const [box0, box1] = await sql('select job_no, container_no from public.jobs where id = any($1) order by job_no', [jobs.map((j) => j.id)]);
+  const clip = async () => (await page.evaluate(() => navigator.clipboard.readText())).split(String.fromCharCode(13)).join('');
+
+  await loginAs(page, 'planner');
+  await page.goto(`/plan?date=${DAY}`);
+  const row = (i) => page.locator(`tr[data-job="${jobs[i].id}"]`);
+  await expect(page.getByRole('columnheader', { name: 'Description' })).toBeVisible();
+  await expect(row(0)).toContainText('Used car');
+
+  // รถบริษัท: เงินทดรองจ่าย ตั้งต้น 5,000 · ไม่มีเพิ่มเติม · ยอด = ทดรองจ่าย
+  await expect(row(0).getByLabel(`เงินทดรองจ่าย ${box0.job_no}`)).toHaveValue('5,000');
+  await expect(row(0).locator('[data-net]')).toHaveText('5,000');
+
+  // รถร่วม
+  await expect(page.getByRole('button', { name: 'คัดลอกตั้งเบิก' })).toBeEnabled();
+  await page.getByRole('button', { name: 'คัดลอกตั้งเบิก' }).click();
+  await expect(page.locator('.toast.err', { hasText: 'ยังไม่มีตู้รถร่วมที่ใส่ค่าขนส่ง' })).toBeVisible();
+  const freight = row(1).getByLabel(`ค่าขนส่ง ${box1.job_no}`);
+  await freight.fill('22000');
+  await freight.press('Enter');
+  await expect(page.locator('.toast.ok', { hasText: `บันทึกค่าขนส่งแล้ว · ${box1.container_no}` })).toBeVisible();
+  await expect(freight).toHaveValue('22,000');
+  await expect(row(1).locator('[data-net]')).toHaveText('21,780');
+  await row(1).getByLabel(`ค่าขนส่งเพิ่มเติม ${box1.job_no}`).fill('500');
+  await row(1).getByLabel(`ค่าขนส่งเพิ่มเติม ${box1.job_no}`).blur();
+  await expect(row(1).locator('[data-net]')).toHaveText('22,275');
+  expect((await sql('select freight::float8 f, extra::float8 e from public.job_costs where job_id = $1', [jobs[1].id]))[0]).toEqual({ f: 22000, e: 500 });
+
+  await page.getByRole('button', { name: 'คัดลอกตั้งเบิก' }).click();
+  await expect(page.locator('.toast.ok', { hasText: 'คัดลอกข้อความตั้งเบิกแล้ว · 1 ตู้' })).toBeVisible();
+  expect(await clip()).toBe(lines('เบิกชำระค่าบริการลากตู้ วันที่ 10/06/2642', 'ดังนี้', '1.',
+    `BL : TESTBL${tag}`, `เลขตู้ : ${box1.container_no}`, `ชื่อพขร : ${p.name.trim()}`, `ทะเบียน : ${p.plate_text.trim()}`,
+    `บัญชีธนาคาร : ${p.bank.trim()}`, `เลขบัญชี : ${p.account_no.trim()}`, `ชื่อบัญชี : ${(p.account_name || '').trim() || '-'}`, 'ยอดโอน : 22,275 บาท'));
+
+  // แก้คนขับแล้วยังไม่บันทึก = คัดลอกไม่ได้จนกว่าจะบันทึก
+  await row(0).getByRole('button', { name: /^ล้างคนขับ/ }).click();
+  await expect(page.getByRole('button', { name: 'คัดลอกตั้งเบิก' })).toBeDisabled();
+});
+
+test('a bad amount is refused and the box goes back; Fleet Officer sees the amounts but cannot change them', async ({ page, browser }) => {
+  const [c] = await sql(`${DRIVER_SQL} where d.code = 'C01'`);
+  const [p] = await sql(PAYEE_SQL);
+  await planWith(c, p);
+  ok(await (await asRole('planner')).rpc('plan_set_cost', { p_job: jobs[1].id, p_field: 'freight', p_amount: 18000 }));
+  const [box1] = await sql('select job_no from public.jobs where id = $1', [jobs[1].id]);
+
+  await loginAs(page, 'planner');
+  await page.goto(`/plan?date=${DAY}`);
+  const freight = page.locator(`tr[data-job="${jobs[1].id}"]`).getByLabel(`ค่าขนส่ง ${box1.job_no}`);
+  await freight.fill('-5');
+  await freight.blur();
+  await expect(page.locator('.toast.err', { hasText: 'จำนวนเงินต้องเป็นตัวเลขไม่ติดลบ' })).toBeVisible();
+  await expect(freight).toHaveValue('18,000');
+
+  const ctx = await browser.newContext({ baseURL: test.info().project.use.baseURL, locale: 'th-TH', timezoneId: 'Asia/Bangkok' });
+  const officer = await ctx.newPage();
+  await loginAs(officer, 'readiness');
+  await officer.goto(`/plan?date=${DAY}`);
+  const row = officer.locator(`tr[data-job="${jobs[1].id}"]`);
+  await expect(row.locator('[data-cost-text="freight"]')).toHaveText('18,000');
+  await expect(row.locator('[data-net]')).toHaveText('17,820');
+  await expect(row.getByLabel(/^ค่าขนส่ง/)).toHaveCount(0);
+  await expect(officer.getByRole('button', { name: 'คัดลอกตั้งเบิก' })).toHaveCount(0);
+  await ctx.close();
 });

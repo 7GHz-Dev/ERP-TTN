@@ -37,6 +37,7 @@ test.afterAll(cleanup);
 
 const cell = (page, code, day = D) => page.locator(`td[data-drv="${C[code].id}"][data-day="${day}"] button`);
 const side = (page) => page.locator('#ds-pop');   // pop-up ตั้งสถานะข้างช่องที่กด
+// คำขอจริงของ พขร. คนเดียวกันอาจค้างอยู่ใน pop-up แดง: เลือกเฉพาะรายการของวันทดสอบ (ปี 2099)
 // pop-up บังช่องข้าง ๆ: ปิดก่อน (Esc) แล้วค่อยกดช่องใหม่ — เหมือนผู้ใช้
 async function openCell(page, code, day = D) {
   if (await side(page).isVisible()) await page.keyboard.press('Escape');
@@ -165,7 +166,7 @@ test('a confirmed day is locked: the officer asks for a change, Senior approves 
   await loginAs(senior, 'planner');
   const notice = senior.getByRole('dialog', { name: /^คำขอแก้สถานะ พขร\./ });
   await expect(notice).toBeVisible();
-  const item = notice.locator('li', { hasText: C.C04.name });
+  const item = notice.locator('li', { hasText: C.C04.name }).filter({ hasText: '/2099' });
   await expect(item).toContainText('พร้อมรับงาน → ลางาน');
   await expect(item).toContainText('ลาป่วย');
   await expect(item).toContainText('วันที่รับตู้ 07/09/2099');
@@ -200,7 +201,7 @@ test('the officer can cancel a change request, and Fleet Manager can reject one'
   const mgr = await ctx.newPage();
   await loginAs(mgr, 'manager');
   const notice = mgr.getByRole('dialog', { name: /^คำขอแก้สถานะ พขร\./ });
-  await notice.locator('li', { hasText: C.C07.name }).getByRole('button', { name: 'ไม่อนุมัติ' }).click();
+  await notice.locator('li', { hasText: C.C07.name }).filter({ hasText: '/2099' }).getByRole('button', { name: 'ไม่อนุมัติ' }).click();
   await expect(mgr.locator('.toast.ok', { hasText: 'ไม่อนุมัติแล้ว' })).toBeVisible();
   await ctx.close();
   await expect(side(page).locator('#pop-last')).toContainText('ไม่อนุมัติ');
@@ -239,7 +240,7 @@ test('a driver with a container in a confirmed plan: the officer asks for ซ่
   const ctx = await browser.newContext({ baseURL: test.info().project.use.baseURL, locale: 'th-TH', timezoneId: 'Asia/Bangkok' });
   const senior = await ctx.newPage();
   await loginAs(senior, 'planner');
-  const item = senior.getByRole('dialog', { name: /^คำขอแก้สถานะ พขร\./ }).locator('li', { hasText: C.C06.name });
+  const item = senior.getByRole('dialog', { name: /^คำขอแก้สถานะ พขร\./ }).locator('li', { hasText: C.C06.name }).filter({ hasText: '/2099' });
   await expect(item).toContainText('มีงาน → ซ่อมรถ');
   await expect(item).toContainText('อนุมัติแล้วคนขับจะถูกเอาออกจากตู้');
   await expect(item).toContainText('วันที่รับตู้ 09/09/2099');

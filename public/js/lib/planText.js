@@ -1,7 +1,10 @@
 // ข้อความคัดลอกจากหน้า Transport plan
 //   shipmeText  ทั้ง BL ทุกตู้ เรียงเลข 1. 2. 3. — ส่งให้ SHIPME
 //   driverText  หัวข้อของ BL เดียวกัน + ตู้ของ พขร. คนนั้น — ส่งให้ พขร. รายคน
+//   disburseText  ตั้งเบิกค่าลากตู้รถร่วมของวันนั้น พร้อมบัญชีผู้รับเงินและยอดโอน (หลังหัก ณ ที่จ่าย 1%)
 // group = { bl, port, destination, rows: [{ container_no, driver }] } · driver = แถว drivers พร้อม heads(plate, province, trailers(plate, province))
+import { bahtText, thaiDate } from './planCost.js';
+
 const clean = (s) => String(s ?? '').trim();
 const orDash = (s) => clean(s) || '-';
 const plate = (x) => [clean(x?.plate), clean(x?.province)].filter(Boolean).join(' ');
@@ -28,4 +31,19 @@ export function shipmeText(group) {
 
 export function driverText(group, row) {
   return [...heading(group), '', ...block(row)].join('\n');
+}
+
+// rows = [{ bl, container_no, driver, payee: partner_payees {bank, account_no, account_name} | null, net }]
+export function disburseText(day, rows) {
+  return [`เบิกชำระค่าบริการลากตู้ วันที่ ${thaiDate(day)}`, 'ดังนี้', ...rows.flatMap((r, i) => [
+    ...(i ? [''] : []), `${i + 1}.`,
+    `BL : ${orDash(r.bl)}`,
+    `เลขตู้ : ${orDash(r.container_no)}`,
+    `ชื่อพขร : ${orDash(r.driver?.name)}`,
+    `ทะเบียน : ${platesOf(r.driver) || '-'}`,
+    `บัญชีธนาคาร : ${orDash(r.payee?.bank)}`,
+    `เลขบัญชี : ${orDash(r.payee?.account_no)}`,
+    `ชื่อบัญชี : ${orDash(r.payee?.account_name)}`,
+    `ยอดโอน : ${bahtText(r.net)} บาท`,
+  ])].join('\n');
 }

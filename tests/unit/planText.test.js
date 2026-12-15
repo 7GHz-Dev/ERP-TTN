@@ -1,6 +1,6 @@
 // ข้อความคัดลอกจากหน้า Transport plan: ส่ง SHIPME (ทั้ง BL) และส่งให้ พขร. รายคน · ทะเบียนหัวลาก - หาง
 import { describe, it, expect } from 'vitest';
-import { platesOf, shipmeText, driverText } from '../../public/js/lib/planText.js';
+import { platesOf, shipmeText, driverText, disburseText } from '../../public/js/lib/planText.js';
 
 const company = (over = {}) => ({
   kind: 'company', name: 'TEST พขร หนึ่ง', phone: '081-000-0001',
@@ -93,6 +93,25 @@ describe('driverText', () => {
       'ชื่อ พขร : TEST รถร่วม สอง',
       'ทะเบียน : 71-0003 นนทบุรี - 71-0004 นนทบุรี',
       'โทรศัพท์ : 082-000-0002',
+    ].join('\n'));
+  });
+});
+
+// ข้อความตั้งเบิกค่าลากตู้ของรถร่วม (ตามรูปที่ผู้ใช้ส่งมา 15 ธ.ค. 69) · ยอดโอน = หลังหัก ณ ที่จ่าย 1%
+describe('disburseText', () => {
+  it('lists each partner container with plates, bank account and the net transfer', () => {
+    const payee = { bank: 'TEST ธนาคาร', account_no: '000-0-00000-0', account_name: 'TEST รถร่วม สอง' };
+    const rows = [
+      { bl: 'TESTBL-1(AMP0000001)', container_no: 'TSTU0000001', driver: partner(), payee, net: 22275 },
+      { bl: 'TESTBL-2', container_no: 'TSTU0000002', driver: partner({ plate_text: null }), payee: null, net: 22109.67 },
+    ];
+    expect(disburseText('2026-12-09', rows)).toBe([
+      'เบิกชำระค่าบริการลากตู้ วันที่ 09/12/2569', 'ดังนี้',
+      '1.', 'BL : TESTBL-1(AMP0000001)', 'เลขตู้ : TSTU0000001', 'ชื่อพขร : TEST รถร่วม สอง', 'ทะเบียน : 71-0003 นนทบุรี - 71-0004 นนทบุรี',
+      'บัญชีธนาคาร : TEST ธนาคาร', 'เลขบัญชี : 000-0-00000-0', 'ชื่อบัญชี : TEST รถร่วม สอง', 'ยอดโอน : 22,275 บาท',
+      '',
+      '2.', 'BL : TESTBL-2', 'เลขตู้ : TSTU0000002', 'ชื่อพขร : TEST รถร่วม สอง', 'ทะเบียน : -',
+      'บัญชีธนาคาร : -', 'เลขบัญชี : -', 'ชื่อบัญชี : -', 'ยอดโอน : 22,109.67 บาท',
     ].join('\n'));
   });
 });
