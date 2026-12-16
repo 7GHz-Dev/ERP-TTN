@@ -460,6 +460,8 @@ export function mount(root, { user }) {
     const index = nextJobStep(j.logs);
     const step = JOB_STEPS[index];
     if (!step) return openHistory(j);
+    const receivedLoaded = j.logs.some((log) => log.status === JOB_STEPS[0].statuses[0] && log.photo_path);
+    const options = index > 0 && receivedLoaded ? step.statuses.slice(0, 1) : step.statuses;
     let previewUrl;
     let uploadedPath;
     let submitting = false;
@@ -470,7 +472,7 @@ export function mount(root, { user }) {
         <p class="muted" style="margin: 0">${tripTitle(j)}</p>
         <ol class="ds-steps" aria-label="ขั้นตอนสถานะตู้">${JOB_STEPS.map(({ label }, i) =>
           `<li${i === index ? ' aria-current="step"' : ''}>${i + 1}. ${label}</li>`).join('')}</ol>
-        <div class="ds-pick" role="group" aria-label="${step.label}">${step.statuses.map((status, i) =>
+        <div class="ds-pick" role="group" aria-label="${step.label}">${options.map((status, i) =>
           `<button type="button" data-pick="${status}" aria-pressed="false">${index + 1}.${i + 1} ${status}</button>`).join('')}</div>
         <div class="field"><label for="dlg-file">รูปหน้างาน</label><input id="dlg-file" type="file" accept="image/*"></div>
         <div class="ds-photo" id="dlg-prev"></div>

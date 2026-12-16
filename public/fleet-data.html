@@ -94,6 +94,7 @@ dialog.ds-dlg::backdrop { background: rgba(11, 27, 51, .45); }
 .ds-pick { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
 #ds-jobs .btn.ds-thumb { padding: 0; height: 42px; min-width: 54px; overflow: hidden; }
 .ds-thumb img { display: block; object-fit: cover; }
+.ds-pick button:only-child { grid-column: 1 / -1; }
 .ds-pick button { min-height: 38px; border: 1px solid var(--line-strong); border-radius: 8px; background: #fff; font: inherit; font-size: 13px; cursor: pointer; color: var(--text); }
 .ds-pick button[aria-pressed="true"] { background: var(--navy); border-color: var(--navy); color: #fff; font-weight: 600; }
 .ds-photo { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }

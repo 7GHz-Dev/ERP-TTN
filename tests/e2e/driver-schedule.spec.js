@@ -397,7 +397,8 @@ test.describe('สถานะงานวันนี้', () => {
     const dlg = page.getByRole('dialog', { name: /^อัปเดตสถานะตู้/ });
     for (const status of ['รับตู้สินค้าแล้ว', 'ลงสินค้าเรียบร้อย', 'คืนตู้เปล่าแล้ว']) {
       await jobRow(page, 'Y').getByRole('button', { name: 'อัปเดตสถานะ' }).click();
-      await expect(dlg.locator('[data-pick]')).toHaveCount(2);
+      if (status === 'รับตู้สินค้าแล้ว') await expect(dlg.locator('[data-pick]')).toHaveCount(2);
+      else await expect(dlg.locator('[data-pick]')).toHaveText([new RegExp(status)]);
       await dlg.getByRole('button', { name: status }).click();
       await dlg.getByLabel('รูปหน้างาน').setInputFiles(photo);
       await dlg.getByRole('button', { name: 'บันทึก' }).click();
