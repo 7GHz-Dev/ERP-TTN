@@ -108,13 +108,21 @@ export function mount(root, { user }) {
 
   // ---------- โครงหน้า ----------
   function frame(inner) {
+    const today = todayBkk();
+    const tomorrow = addDays(today, 1);
     root.innerHTML = `
       <div class="ds-bar">
         <div class="seg" role="group" aria-label="มุมมองตารางงาน">
           <button type="button" data-view="next" aria-pressed="${view === 'next'}">ตารางสถานะ</button>
           <button type="button" data-view="today" aria-pressed="${view === 'today'}">สถานะงานวันนี้</button>
         </div>
-        ${view === 'today' ? `<div class="field"><label for="ds-date">วันที่</label><input class="in" type="date" id="ds-date" value="${day}"></div>` : `
+        ${view === 'today' ? `<div class="ds-date-nav" role="group" aria-label="เลือกวันรับตู้">
+          <button class="btn sm" type="button" data-trip-shift="-1" aria-label="วันก่อนหน้า">‹</button>
+          <input class="in" type="date" id="ds-date" aria-label="วันที่" value="${day}">
+          <button class="btn sm" type="button" data-trip-shift="1" aria-label="วันถัดไป">›</button>
+          <button class="btn sm" type="button" data-trip-offset="0" aria-pressed="${day === today}">วันนี้</button>
+          <button class="btn sm" type="button" data-trip-offset="1" aria-pressed="${day === tomorrow}">พรุ่งนี้</button>
+        </div>` : `
         <span class="fd-range" role="group" aria-label="ช่วงวันที่">
           <button class="btn sm" type="button" data-shift="-7" aria-label="ย้อน 7 วัน">‹</button>
           <button class="btn sm" type="button" data-shift="0">วันนี้</button>
@@ -611,6 +619,13 @@ export function mount(root, { user }) {
   }
 
   // ---------- เหตุการณ์ ----------
+  function changeTripDate(iso) {
+    if (iso === day) return;
+    day = iso;
+    syncUrl();
+    return load();
+  }
+
   async function onClick(e) {
     const b = e.target.closest('button, td[data-day]');
     if (!b) return;
@@ -623,6 +638,8 @@ export function mount(root, { user }) {
     }
     if (b.dataset.update) return tripOf(b.dataset.update) && openUpdate(tripOf(b.dataset.update));
     if (b.dataset.hist) return tripOf(b.dataset.hist) && openHistory(tripOf(b.dataset.hist));
+    if (b.dataset.tripShift) return changeTripDate(addDays(day, Number(b.dataset.tripShift)));
+    if (b.dataset.tripOffset != null) return changeTripDate(addDays(todayBkk(), Number(b.dataset.tripOffset)));
     const td = b.closest('td[data-day][data-drv]');
     if (td) return select(td.dataset.drv, td.dataset.day);
     if (b.dataset.shift != null) {
@@ -655,9 +672,7 @@ export function mount(root, { user }) {
       return;
     }
     if (e.target.id === 'ds-date' && isDate(e.target.value)) {
-      day = e.target.value;
-      syncUrl();
-      load();
+      changeTripDate(e.target.value);
     }
   }
   function onSubmit(e) {
