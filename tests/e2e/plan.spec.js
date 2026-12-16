@@ -154,7 +154,7 @@ test('the BL row shows the Shipper KOLA sent before PIC; Service Type is shown, 
   await expect(all.locator('td.seq')).toHaveText(Array.from({ length: n }, (_, i) => String(i + 1)));
   const bls = await page.locator('#rows tr.grp').count();
   await expect(page.locator('#sum')).toHaveText(`รวม ${n} ตู้ · ${bls} BL`);
-  await expect(page.locator('[data-svc], tr[data-job] select')).toHaveCount(0);
+  await expect(page.locator('[data-svc], tr[data-job] select:not([data-rate])')).toHaveCount(0);
   // แถว BL ยาวถึงช่องคนขับพอดี (หลังคนขับมีค่าขนส่ง)
   await expect(page.locator(`[data-bl="TESTBL${tag}"] > td`).first()).toHaveAttribute('colspan', String(await heads.count() - 5));
 });
@@ -340,6 +340,10 @@ test('Senior copies separate company and partner disbursements with one freight 
   await expect(page.getByRole('columnheader', { name: 'Description' })).toBeVisible();
   await expect(row(0)).toContainText('Used car');
 
+  await page.getByRole('tab', { name: 'ข้อมูลรับเงิน' }).click();
+  await expect(page.getByRole('columnheader')).toHaveText(['Job No. / Container No.', 'วันที่รับตู้', 'คนขับ',
+    'ค่าขนส่ง (บาท)', 'หัก ณ ที่จ่าย (%)', 'ยอดสุทธิ (บาท)', 'บัญชีรับเงิน']);
+  await expect(row(0).locator('td')).toHaveCount(7);
   const companyFare = row(0).getByLabel(`เงินทดรองจ่าย ${box0.job_no}`);
   const [setting] = await sql('select amount::float8 from public.company_freight_settings');
   await expect(companyFare).toHaveValue(bahtText(setting.amount));
@@ -376,6 +380,7 @@ test('Senior copies separate company and partner disbursements with one freight 
     `บัญชีธนาคาร : ${p.bank.trim()}`, `เลขบัญชี : ${p.account_no.trim()}`, `ชื่อบัญชี : ${(p.account_name || '').trim() || '-'}`, 'ยอดโอน : 21,825 บาท'));
 
   // แก้คนขับแล้วยังไม่บันทึก = คัดลอกไม่ได้จนกว่าจะบันทึก
+  await page.getByRole('tab', { name: 'จัดแผนขนส่ง' }).click();
   await row(0).getByRole('button', { name: /^ล้างคนขับ/ }).click();
   await expect(page.getByRole('button', { name: 'คัดลอกตั้งเบิกรถร่วม' })).toBeDisabled();
 });

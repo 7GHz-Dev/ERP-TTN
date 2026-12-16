@@ -6,7 +6,12 @@ const fields = [
   ['bank', 'บัญชีธนาคาร'], ['account_no', 'เลขที่บัญชี'],
 ];
 const compact = (s) => String(s || '').toLowerCase().replace(/[\s-]/g, '');
-export const accountLabel = (a) => [a?.account_name, a?.bank, a?.account_no].filter(Boolean).join(' · ');
+export function accountSummary(account) {
+  if (!account) return '';
+  const name = account.account_name || account.tax_name || '';
+  const bank = [account.bank, account.account_no].filter(Boolean).join(' · ');
+  return `<span class="acct-summary"><strong>${esc(name)}</strong><small>${esc(bank)}</small></span>`;
+}
 
 async function savedAccounts() {
   const accounts = [];
@@ -18,17 +23,19 @@ async function savedAccounts() {
   }
 }
 
-export function openAccountPicker(anchor, { partnerAccounts, defaultAccount, select }) {
+export function openAccountPicker(anchor, { partnerAccounts, currentAccount, defaultAccount, select }) {
   const pop = document.createElement('div');
   pop.className = 'acct-pop';
   pop.popover = 'auto';
   pop.setAttribute('role', 'dialog');
   pop.setAttribute('aria-label', 'เลือกบัญชีรับเงิน');
   pop.innerHTML = `<section data-search>
+    ${currentAccount ? `<div class="acct-current"><div><small>บัญชีของตู้นี้</small>${accountSummary(currentAccount)}</div>
+      <button type="button" class="btn sm" data-edit>แก้ไข</button></div>` : ''}
     <input class="in" type="search" aria-label="ค้นหาบัญชีรับเงิน" placeholder="ค้นหาชื่อ ธนาคาร หรือเลขบัญชี">
     <div class="acct-list" aria-label="บัญชีรับเงิน"></div>
     <button type="button" class="btn" data-new>+ เพิ่มบัญชีรับเงิน</button>
-    </section><form hidden><strong>เพิ่มบัญชีรับเงิน</strong>
+    </section><form hidden><strong data-form-title></strong>
     ${fields.map(([key, label]) => `<label>${label}<input class="in" name="${key}" required maxlength="200"></label>`).join('')}
     <div class="row"><button type="submit" class="btn primary">บันทึกและเลือก</button>
     <button type="button" class="btn" data-back>กลับ</button></div></form>
@@ -50,9 +57,8 @@ export function openAccountPicker(anchor, { partnerAccounts, defaultAccount, sel
     const q = compact(search.value);
     const matches = choices.map((a, i) => ({ a, i })).filter(({ a }) =>
       fields.some(([key]) => compact(a[key]).includes(q)));
-    list.innerHTML = `${!q ? `<button type="button" data-default>ใช้บัญชีตามคนขับ<small>${esc(accountLabel(defaultAccount) || 'ยังไม่มีบัญชี')}</small></button>` : ''}
-      ${matches.map(({ a, i }) => `<button type="button" data-index="${i}"><strong>${esc(a.account_name || a.tax_name)}</strong>
-      <small>${esc([a.bank, a.account_no].filter(Boolean).join(' · '))}</small><small>${esc(a.tax_name)}</small></button>`).join('')}
+    list.innerHTML = `${!q && (defaultAccount || currentAccount) ? `<button type="button" data-default>${defaultAccount ? 'ใช้บัญชีตามคนขับ' : 'ยกเลิกการเลือกบัญชี'}${defaultAccount ? accountSummary(defaultAccount) : ''}</button>` : ''}
+      ${matches.map(({ a, i }) => `<button type="button" data-index="${i}">${accountSummary(a)}</button>`).join('')}
       ${matches.length ? '' : '<p class="muted">ไม่พบบัญชีรับเงิน</p>'}`;
     place();
   };
@@ -71,17 +77,24 @@ export function openAccountPicker(anchor, { partnerAccounts, defaultAccount, sel
       pop.removeAttribute('aria-busy');
     }
   };
-  const toggleForm = (add) => {
-    form.hidden = !add;
-    pop.querySelector('[data-search]').hidden = add;
+  const toggleForm = (mode) => {
+    form.hidden = !mode;
+    pop.querySelector('[data-search]').hidden = Boolean(mode);
+    if (mode) {
+      const editing = mode === 'edit';
+      form.querySelector('[data-form-title]').textContent = editing ? 'แก้ไขบัญชีของตู้นี้' : 'เพิ่มบัญชีรับเงิน';
+      form.querySelector('[type=submit]').textContent = editing ? 'บันทึกบัญชีของตู้นี้' : 'บันทึกและเลือก';
+      for (const [key] of fields) form.elements[key].value = editing ? currentAccount[key] || '' : '';
+    }
     result.hidden = true;
     place();
-    (add ? form.elements.tax_name : search).focus();
+    (mode ? form.elements.tax_name : search).focus();
   };
   pop.addEventListener('click', (e) => {
     const button = e.target.closest('button');
     if (!button || busy) return;
-    if (button.hasAttribute('data-new')) return toggleForm(true);
+    if (button.hasAttribute('data-new')) return toggleForm('new');
+    if (button.hasAttribute('data-edit')) return toggleForm('edit');
     if (button.hasAttribute('data-back')) return toggleForm(false);
     if (button.hasAttribute('data-default')) return choose({ field: 'driver_default' });
     if (button.dataset.index != null) {
@@ -92,6 +105,13 @@ export function openAccountPicker(anchor, { partnerAccounts, defaultAccount, sel
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     choose({ field: 'new_account', ...Object.fromEntries(new FormData(form)) });
+  });
+  pop.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      pop.hidePopover();
+      anchor.focus();
+    }
   });
   search.addEventListener('input', paint);
   search.addEventListener('keydown', (e) => {

@@ -42,7 +42,16 @@
   .in.wt { width: 96px; text-align: right; } /* น้ำหนักจริง (Fleet Officer กรอก) */
   .advance-label { display: block; }
   .in.rate { width: 86px; text-align: right; }
-  .acct-select { max-width: 260px; white-space: normal; text-align: left; }
+  .transport-table { min-width: 2110px; }
+  .payments-view .transport-table { min-width: 930px; }
+  .payments-view #chips, .payments-view .foot, .payments-view #cancel-notice { display: none; }
+  .driver-kind, .acct-summary small, .acct-current > div > small { display: block; color: var(--muted); font-size: 12px; }
+  .acct-summary { display: block; min-width: 0; overflow-wrap: anywhere; }
+  .acct-summary strong { display: block; font-weight: 600; }
+  #rows .btn.acct-select { display: inline-flex; align-items: center; justify-content: space-between; gap: 10px; max-width: 260px; white-space: normal; text-align: left; height: auto; min-height: 30px; padding: 5px 9px; }
+  .acct-caret { color: var(--muted); }
+  .acct-current { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding-bottom: 12px; margin-bottom: 10px; border-bottom: 1px solid var(--line); }
+  .acct-current > div > small { margin-bottom: 4px; }
   .acct-pop { position: fixed; inset: auto; margin: 0; padding: 12px; width: min(360px, calc(100vw - 16px)); max-height: 90vh; overflow: auto;
     border: 1px solid var(--line); border-radius: 10px; background: white; box-shadow: 0 8px 24px #0002; }
   .acct-pop .in { width: 100%; }
