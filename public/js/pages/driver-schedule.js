@@ -64,7 +64,6 @@ export function mount(root, { user }) {
   let reqs = [];        // คำขอแก้ไขของช่วงวันในตาราง (ใหม่สุดก่อน)
   let trips = [];       // สถานะงานวันนี้: ตู้ + ประวัติ (ใหม่สุดก่อน)
   let tripDriver = '';
-  const photoUrls = new Map();
   let busy = false;     // กำลังบันทึก: ไม่โหลดทับ
   let alive = true;
   let seq = 0;          // การโหลดล่าสุด: ผลของการโหลดเก่าที่มาช้า (เปลี่ยนวัน / มุมมองระหว่างโหลด) ไม่วาดทับ
@@ -366,29 +365,6 @@ export function mount(root, { user }) {
     trips = mine.map((j) => ({ ...j, logs: lg.data.filter((l) => l.job_id === j.id) }))
       .sort((a, b) => a.drivers.code.localeCompare(b.drivers.code));
     renderToday();
-    const paths = [...new Set(trips.map((j) => j.logs[0]?.photo_path).filter((path) => path && !photoUrls.has(path)))];
-    if (!paths.length) return;
-    const { data } = await sb.storage.from('site-photos').createSignedUrls(paths, 300);
-    if (!alive || my !== seq) return;
-    for (const photo of data || []) {
-      if (photo.signedUrl) photoUrls.set(photo.path, { url: photo.signedUrl, expires: Date.now() + 240000 });
-    }
-    for (const img of root.querySelectorAll('img[data-thumb]')) {
-      const log = tripOf(img.closest('tr').dataset.job)?.logs[0];
-      const src = thumbnailUrl(log);
-      if (src) {
-        img.src = src;
-        img.hidden = false;
-        img.nextElementSibling.hidden = true;
-      }
-    }
-  }
-
-  function thumbnailUrl(log) {
-    const signed = photoUrls.get(log?.photo_path);
-    if (signed && signed.expires > Date.now()) return signed.url;
-    photoUrls.delete(log?.photo_path);
-    return '';
   }
 
   const whenLabel = (iso) => {
@@ -418,16 +394,13 @@ export function mount(root, { user }) {
           <th>BL · ลูกค้า</th><th>วันรับตู้</th><th>ทะเบียนรถ (หัว - หาง)</th></tr></thead>
         <tbody id="ds-jobs">${trips.map((j) => {
           const last = j.logs[0];
-          const src = thumbnailUrl(last);
           return `<tr data-job="${j.id}" data-trip-driver="${esc(j.driver_id)}"${tripDriver && j.driver_id !== tripDriver ? ' hidden' : ''}>
             <td class="nw"><span class="mono muted">${esc(j.drivers.code)}</span> · <b>${esc(j.drivers.name.trim())}</b></td>
             <td>${last ? `<span class="badge ${isFinal(last.status) ? 'ok' : 'info'}">${esc(last.status)}</span>
               <div class="muted nw" style="font-size: 12px">${logLine(last)}</div>` : '<span class="muted nw">ยังไม่มีสถานะ</span>'}</td>
             <td class="act"><div class="row" style="gap: 6px; justify-content: center; flex-wrap: nowrap">
               ${canEdit && nextJobStep(j.logs) < JOB_STEPS.length ? `<button class="btn sm orange" type="button" data-update="${j.id}">อัปเดตสถานะ</button>` : ''}
-              ${last ? `<button class="btn sm ds-thumb" type="button" data-photo="${last.id}" aria-label="รูป ${esc(j.container_no || j.job_no)}">
-                <img data-thumb ${src ? `src="${esc(src)}"` : 'hidden'} alt="" width="52" height="40"><span ${src ? 'hidden' : ''}>รูป</span></button>` : ''}
-              ${j.logs.length > 1 || (j.logs.length && (!canEdit || nextJobStep(j.logs) === JOB_STEPS.length)) ? `<button class="btn sm" type="button" data-hist="${j.id}">ประวัติ ${j.logs.length}</button>` : ''}</div></td>
+              ${last ? `<button class="btn sm" type="button" data-hist="${j.id}">ดูรูป</button>` : ''}</div></td>
             <td><div class="mono">${esc(j.job_no)}</div><div class="mono muted">${esc(j.container_no || '')}</div></td>
             <td>${esc(j.bl_no || '–')}<div class="muted">${esc(j.customer || '')}</div></td>
             <td class="nw">${whenLabel(j.effective_date)}</td>
@@ -450,108 +423,160 @@ export function mount(root, { user }) {
     return dlg;
   }
   const closeBtn = '<button class="btn sm x-close" type="button" data-close aria-label="ปิดหน้าต่าง">✕</button>';
-  const histList = (j) => (j.logs.length ? `<ul class="ds-hist">${j.logs.map((l) => `<li><span class="badge ${isFinal(l.status) ? 'ok' : 'info'}">${esc(l.status)}</span>
-    <span class="muted">${fmtDate(new Date(l.at).toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' }))} ${logLine(l)}</span>${l.note ? `<span>${esc(l.note)}</span>` : ''}
-    <button class="btn sm" type="button" data-photo="${l.id}" aria-label="รูป ${esc(l.status)} ${hhmm(l.at)}">รูป</button></li>`).join('')}</ul>`
-    : '<p class="muted" style="margin: 0">ยังไม่มีสถานะ</p>');
   const tripTitle = (j) => `${esc(j.drivers.code)} ${esc(j.drivers.name.trim())} · ${esc(j.job_no)} · ${esc(j.bl_no || '')}`;
+  const photosOf = (log) => log?.photo_paths || (log?.photo_path ? [log.photo_path] : []);
+
+  async function signedPhotos(paths) {
+    if (!paths.length) return new Map();
+    const { data, error } = await sb.storage.from('site-photos').createSignedUrls([...new Set(paths)], 300);
+    if (error) toastError(error);
+    return new Map((data || []).map((photo) => [photo.path, photo.signedUrl]));
+  }
 
   function openUpdate(j) {
     const index = nextJobStep(j.logs);
     const step = JOB_STEPS[index];
     if (!step) return openHistory(j);
     const receivedLoaded = j.logs.some((log) => log.status === JOB_STEPS[0].statuses[0] && log.photo_path);
-    const options = index > 0 && receivedLoaded ? step.statuses.slice(0, 1) : step.statuses;
-    let previewUrl;
-    let uploadedPath;
+    const statuses = index > 0 && receivedLoaded ? step.statuses.slice(0, 1) : step.statuses;
+    openPhotoEditor(j, { index, statuses });
+  }
+
+  function openPhotoEditor(j, { index, statuses, log, historyDialog }) {
+    const previous = photosOf(log);
+    let photos = previous.map((path) => ({ path }));
+    let pick = log?.status;
     let submitting = false;
-    let pick = null;
-    let file = null;
-    const dlg = openDialog(`<form novalidate>${closeBtn}
-        <h2 id="dlg-h">อัปเดตสถานะตู้ ${esc(j.container_no || j.job_no)}</h2>
-        <p class="muted" style="margin: 0">${tripTitle(j)}</p>
+    const dlg = openDialog(`<form>${closeBtn}
+      <h2 id="dlg-h">${log ? 'แก้รูปหน้างาน' : 'อัปเดตสถานะตู้'} ${esc(j.container_no || j.job_no)}</h2>
+      <p class="muted">${tripTitle(j)}</p>
+      ${log ? `<strong>${esc(log.status)}</strong>` : `
         <ol class="ds-steps" aria-label="ขั้นตอนสถานะตู้">${JOB_STEPS.map(({ label }, i) =>
           `<li${i === index ? ' aria-current="step"' : ''}>${i + 1}. ${label}</li>`).join('')}</ol>
-        <div class="ds-pick" role="group" aria-label="${step.label}">${options.map((status, i) =>
-          `<button type="button" data-pick="${status}" aria-pressed="false">${index + 1}.${i + 1} ${status}</button>`).join('')}</div>
-        <div class="field"><label for="dlg-file">รูปหน้างาน</label><input id="dlg-file" type="file" accept="image/*"></div>
-        <div class="ds-photo" id="dlg-prev"></div>
-        <div class="field"><label for="dlg-note">หมายเหตุ</label><input class="in" id="dlg-note" placeholder="ไม่บังคับ"></div>
-        <button class="btn orange" type="submit" id="dlg-save" disabled>บันทึก</button>
-        <p class="muted" style="margin: 0" id="dlg-hint">เลือกสถานะและแนบรูปหน้างานก่อนบันทึก</p>
-        <h3 style="margin: 4px 0 0; font-size: 14px">ประวัติ</h3>${histList(j)}</form>`, 'dlg-h');
-    const save = dlg.querySelector('#dlg-save');
-    const ready = () => { save.disabled = submitting || !(pick && file); dlg.querySelector('#dlg-hint').hidden = !save.disabled; };
-    dlg.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-pick]');
-      if (b && !submitting) {
-        pick = b.dataset.pick;
-        for (const x of dlg.querySelectorAll('[data-pick]')) x.setAttribute('aria-pressed', String(x === b));
-        return ready();
-      }
-      const ph = e.target.closest('[data-photo]');
-      if (ph) showPhoto(j, j.logs.find((l) => l.id === ph.dataset.photo));
-    });
-    const fileInput = dlg.querySelector('#dlg-file');
-    dlg.addEventListener('close', () => { if (previewUrl) URL.revokeObjectURL(previewUrl); });
-    fileInput.addEventListener('change', (e) => {
-      const prev = dlg.querySelector('#dlg-prev');
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-      uploadedPath = null;
-      file = e.target.files[0] || null;
-      previewUrl = file ? URL.createObjectURL(file) : null;
-      prev.innerHTML = file ? `<img src="${previewUrl}" alt="ตัวอย่างรูปหน้างาน"><span class="muted">${esc(file.name)}</span>` : '';
+        <div class="ds-pick" role="group" aria-label="${JOB_STEPS[index].label}">${statuses.map((status, i) =>
+          `<button type="button" data-pick="${status}" aria-pressed="false">${index + 1}.${i + 1} ${status}</button>`).join('')}</div>`}
+      <div class="field"><label for="dlg-file">รูปหน้างาน</label><input id="dlg-file" type="file" accept="image/*" multiple></div>
+      <div class="ds-photo" id="dlg-prev"></div>
+      ${log ? '' : '<div class="field"><label for="dlg-note">หมายเหตุ</label><input class="in" id="dlg-note" placeholder="ไม่บังคับ"></div>'}
+      <button class="btn orange" type="submit" disabled>บันทึก</button>
+      <p class="muted">แนบรูปหน้างานอย่างน้อย 1 รูป</p>
+      </form>`, 'dlg-h');
+    const form = dlg.querySelector('form');
+    const input = form.querySelector('#dlg-file');
+    const preview = form.querySelector('#dlg-prev');
+    const save = form.querySelector('[type=submit]');
+    const ready = () => { save.disabled = submitting || !pick || !photos.length; };
+    const renderPreviews = () => {
+      preview.innerHTML = photos.map((photo, i) => `<div>
+        ${photo.url ? `<img src="${esc(photo.url)}" alt="ตัวอย่างรูปหน้างาน ${i + 1}">` : `<span>รูปที่ ${i + 1}</span>`}
+        <button class="btn sm" type="button" data-remove-photo="${i}"${submitting ? ' disabled' : ''}>เอารูปที่ ${i + 1} ออก</button>
+        </div>`).join('');
       ready();
+    };
+    renderPreviews();
+    if (previous.length) signedPhotos(previous).then((urls) => {
+      if (!dlg.open) return;
+      for (const photo of photos) if (!photo.file) photo.url = urls.get(photo.path);
+      renderPreviews();
     });
-    dlg.querySelector('form').addEventListener('submit', async (e) => {
+    dlg.addEventListener('close', () => {
+      for (const photo of photos) if (photo.file) URL.revokeObjectURL(photo.url);
+    });
+    input.addEventListener('change', () => {
+      photos.push(...[...input.files].map((file) => ({ file, url: URL.createObjectURL(file) })));
+      input.value = '';
+      renderPreviews();
+    });
+    form.addEventListener('click', (e) => {
+      const button = e.target.closest('button');
+      if (!button || submitting) return;
+      if (button.dataset.pick) {
+        pick = button.dataset.pick;
+        for (const choice of form.querySelectorAll('[data-pick]')) choice.setAttribute('aria-pressed', String(choice === button));
+        ready();
+      }
+      if (button.hasAttribute('data-remove-photo')) {
+        const [removed] = photos.splice(Number(button.dataset.removePhoto), 1);
+        if (removed.file) URL.revokeObjectURL(removed.url);
+        renderPreviews();
+      }
+    });
+    form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      if (submitting || !pick || !file) return;
-      submitting = true;
-      fileInput.disabled = true;
-      save.disabled = true;
+      if (save.disabled || busy) return;
+      submitting = busy = true;
+      input.disabled = true;
       save.textContent = 'กำลังบันทึก…';
-      busy = true;
+      renderPreviews();
       try {
-        if (!uploadedPath) {
-          const blob = await shrinkPhoto(file);
+        for (const photo of photos) {
+          if (photo.path) continue;
+          const blob = await shrinkPhoto(photo.file);
           const path = `${j.id}/${crypto.randomUUID()}.jpg`;
           const up = await sb.storage.from('site-photos').upload(path, blob, { contentType: 'image/jpeg' });
           if (up.error) throw up.error;
-          uploadedPath = path;
+          photo.path = path;
         }
-        await rpc('job_status_add', { p_job: j.id, p_status: pick, p_photo: uploadedPath, p_note: dlg.querySelector('#dlg-note').value.trim() || null });
-        toast(`บันทึกสถานะแล้ว · ${pick} · ${j.container_no || j.job_no}`, 'ok');
+        const paths = photos.map((photo) => photo.path);
+        const updated = log
+          ? await rpc('job_status_edit_photos', { p_log: log.id, p_previous: previous, p_photos: paths })
+          : await rpc('job_status_add_photos', { p_job: j.id, p_status: pick, p_photos: paths, p_note: form.querySelector('#dlg-note').value.trim() || null });
+        toast(log ? 'บันทึกรูปหน้างานแล้ว' : `บันทึกสถานะแล้ว · ${pick}`, 'ok');
         dlg.close();
+        if (historyDialog?.open) {
+          historyDialog.close();
+          openHistory({ ...j, logs: j.logs.map((entry) => entry.id === updated.id ? updated : entry) });
+        }
       } catch (err) {
         toastError(err);
         save.textContent = 'บันทึก';
         submitting = false;
-        fileInput.disabled = false;
-        ready();
+        input.disabled = false;
+        renderPreviews();
+      } finally {
+        busy = false;
+        await load();
       }
-      busy = false;
-      await load();
     });
   }
 
-  function openHistory(j) {
-    const dlg = openDialog(`${closeBtn}<div style="padding: 18px 20px; display: flex; flex-direction: column; gap: 10px">
-      <h2 id="hist-h">ประวัติสถานะตู้ ${esc(j.container_no || j.job_no)}</h2><p class="muted" style="margin: 0">${tripTitle(j)}</p>${histList(j)}</div>`, 'hist-h');
+  async function openHistory(j) {
+    const dlg = openDialog(`${closeBtn}<div class="ds-history">
+      <h2 id="hist-h">ประวัติสถานะตู้ ${esc(j.container_no || j.job_no)}</h2>
+      <p class="muted">${tripTitle(j)}</p>
+      ${JOB_STEPS.map(({ label, statuses }, i) => {
+        const entries = j.logs.filter((log) => statuses.includes(log.status)).reverse();
+        return `<section class="ds-history-step"><h3>${i + 1}. ${label}</h3>
+          ${entries.map((log) => `<div class="ds-history-entry">
+            <div class="row"><strong>${esc(log.status)}</strong><span class="muted">${fmtDate(new Date(log.at).toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' }))} ${logLine(log)}</span>
+              ${canEdit ? `<button class="btn sm" type="button" data-edit-log="${esc(log.id)}">แก้รูป</button>` : ''}</div>
+            ${log.note ? `<p>${esc(log.note)}</p>` : ''}
+            <div class="ds-photo-gallery">${photosOf(log).map((path, index) =>
+              `<button class="ds-photo-link" type="button" data-history-photo="${esc(path)}" aria-label="ขยายรูป ${esc(log.status)} ${index + 1}" disabled>
+                <img alt="รูป ${esc(log.status)} ${index + 1}" hidden><span>กำลังโหลดรูป…</span>
+              </button>`).join('')}</div>
+          </div>`).join('') || '<p class="muted">ยังไม่มีสถานะ</p>'}</section>`;
+      }).join('')}</div>`, 'hist-h');
     dlg.addEventListener('click', (e) => {
-      const ph = e.target.closest('[data-photo]');
-      if (ph) showPhoto(j, j.logs.find((l) => l.id === ph.dataset.photo));
+      const edit = e.target.closest('[data-edit-log]');
+      if (edit) return openPhotoEditor(j, { log: j.logs.find((log) => log.id === edit.dataset.editLog), historyDialog: dlg });
+      const photo = e.target.closest('[data-history-photo]');
+      const img = photo?.querySelector('img');
+      if (img?.src) openDialog(`${closeBtn}<div class="ds-history">
+        <h2 id="pv-h">${esc(img.alt)}</h2><img class="ds-enlarged-photo" src="${esc(img.src)}" alt="${esc(img.alt)}">
+        </div>`, 'pv-h');
     });
-  }
-
-  async function showPhoto(j, l) {
-    if (!l) return;
-    const { data, error } = await sb.storage.from('site-photos').createSignedUrl(l.photo_path, 300);
-    if (error) return toastError(error);
-    openDialog(`${closeBtn}<div style="padding: 18px 20px; display: flex; flex-direction: column; gap: 10px">
-      <h2 id="pv-h">รูปหน้างาน ${esc(j.container_no || j.job_no)} · ${esc(l.status)}</h2>
-      <img src="${esc(data.signedUrl)}" alt="รูปหน้างาน ${esc(l.status)}" style="width: 100%; border-radius: 8px; border: 1px solid var(--line)">
-      <p class="muted" style="margin: 0">${fmtDate(new Date(l.at).toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' }))} ${logLine(l)}${l.note ? ` · ${esc(l.note)}` : ''}</p>
-      <a class="btn sm" href="${esc(data.signedUrl)}" target="_blank" rel="noopener">เปิดรูปขนาดเต็ม</a></div>`, 'pv-h');
+    const urls = await signedPhotos(j.logs.flatMap(photosOf));
+    if (!dlg.open) return;
+    for (const button of dlg.querySelectorAll('[data-history-photo]')) {
+      const src = urls.get(button.dataset.historyPhoto);
+      if (!src) { button.querySelector('span').textContent = 'เปิดรูปไม่ได้'; continue; }
+      const img = button.querySelector('img');
+      img.src = src;
+      img.hidden = false;
+      button.querySelector('span').hidden = true;
+      button.disabled = false;
+    }
   }
 
   // ---------- เหตุการณ์ ----------
@@ -567,10 +592,6 @@ export function mount(root, { user }) {
     }
     if (b.dataset.update) return tripOf(b.dataset.update) && openUpdate(tripOf(b.dataset.update));
     if (b.dataset.hist) return tripOf(b.dataset.hist) && openHistory(tripOf(b.dataset.hist));
-    if (b.dataset.photo) {
-      const j = trips.find((x) => x.logs.some((l) => l.id === b.dataset.photo));
-      return j && showPhoto(j, j.logs.find((l) => l.id === b.dataset.photo));
-    }
     const td = b.closest('td[data-day][data-drv]');
     if (td) return select(td.dataset.drv, td.dataset.day);
     if (b.dataset.shift != null) {

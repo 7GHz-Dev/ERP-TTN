@@ -92,15 +92,23 @@ dialog.ds-dlg::backdrop { background: rgba(11, 27, 51, .45); }
 .ds-steps li { background: var(--bg); color: var(--muted); border-radius: 8px; padding: 6px; text-align: center; font-size: 12px; }
 .ds-steps li[aria-current="step"] { background: var(--navy); color: white; font-weight: 600; }
 .ds-pick { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
-#ds-jobs .btn.ds-thumb { padding: 0; height: 42px; min-width: 54px; overflow: hidden; }
-.ds-thumb img { display: block; object-fit: cover; }
 .ds-pick button:only-child { grid-column: 1 / -1; }
 .ds-pick button { min-height: 38px; border: 1px solid var(--line-strong); border-radius: 8px; background: #fff; font: inherit; font-size: 13px; cursor: pointer; color: var(--text); }
 .ds-pick button[aria-pressed="true"] { background: var(--navy); border-color: var(--navy); color: #fff; font-weight: 600; }
 .ds-photo { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .ds-photo img { width: 96px; height: 72px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
-.ds-hist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; max-height: 220px; overflow: auto; }
-.ds-hist li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; border-top: 1px solid var(--line-soft); padding-top: 6px; }
+.ds-history { padding: 18px 20px; display: grid; gap: 12px; }
+.ds-history p { margin: 0; }
+.ds-history-step { border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: grid; gap: 8px; }
+.ds-history-step h3 { margin: 0; font-size: 14px; }
+.ds-history-entry .row { flex-wrap: wrap; gap: 6px; }
+.ds-history-entry .muted { font-size: 12px; }
+.ds-history-entry + .ds-history-entry { border-top: 1px solid var(--line); padding-top: 8px; }
+.ds-photo-gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin-top: 8px; }
+.ds-photo-link { padding: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--bg); cursor: zoom-in; }
+.ds-photo-link img { display: block; width: 100%; height: 130px; object-fit: cover; }
+.ds-enlarged-photo { display: block; width: 100%; max-height: 75vh; object-fit: contain; }
+#dlg-prev > div { display: grid; gap: 4px; }
 .ds-dlg .btn.orange { justify-content: center; height: 40px; }
 </style>
 </head>

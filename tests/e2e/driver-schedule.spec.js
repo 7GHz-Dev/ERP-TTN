@@ -356,16 +356,17 @@ test.describe('สถานะงานวันนี้', () => {
     await dlg.getByRole('button', { name: 'รับตู้สินค้าแล้ว' }).click();
     await expect(dlg.getByRole('button', { name: 'รับตู้สินค้าแล้ว' })).toHaveAttribute('aria-pressed', 'true');
     await expect(save).toBeDisabled(); // ต้องแนบรูปก่อน
-    await dlg.getByLabel('รูปหน้างาน').setInputFiles(photo);
-    await expect(dlg.locator('.ds-photo img')).toBeVisible();
+    await dlg.getByLabel('รูปหน้างาน').setInputFiles([photo, { ...photo, name: 'site-2.png' }]);
+    await expect(dlg.locator('.ds-photo img')).toHaveCount(2);
     await dlg.getByLabel('หมายเหตุ').fill('ถึงลานตู้');
     await expect(save).toBeEnabled();
     await save.click();
     await expect(page.locator('.toast.ok', { hasText: 'บันทึกสถานะ' })).toBeVisible();
     await expect(dlg).toBeHidden();
     await expect(jobRow(page, 'T')).toContainText('รับตู้สินค้าแล้ว');
-    const [log] = await sql('select status, note, photo_path from public.job_status_logs where job_id = $1', [tripJobs.T.id]);
+    const [log] = await sql('select status, note, photo_path, photo_paths from public.job_status_logs where job_id = $1', [tripJobs.T.id]);
     expect(log).toMatchObject({ status: 'รับตู้สินค้าแล้ว', note: 'ถึงลานตู้' });
+    expect(log.photo_paths).toHaveLength(2);
     expect(log.photo_path).toMatch(new RegExp(`^${tripJobs.T.id}/.+\\.jpg$`));
     const [obj] = await sql(`select metadata->>'mimetype' mime from storage.objects where bucket_id = 'site-photos' and name = $1`, [log.photo_path]);
     expect(obj.mime).toBe('image/jpeg');
@@ -376,13 +377,24 @@ test.describe('สถานะงานวันนี้', () => {
     await senior.goto(`/fleet-data?view=today&date=${T}`);
     await expect(jobRow(senior, 'T')).toContainText('รับตู้สินค้าแล้ว');
     await expect(senior.getByRole('button', { name: 'อัปเดตสถานะ' })).toHaveCount(0);
-    const thumb = jobRow(senior, 'T').getByRole('button', { name: /^รูป/ });
-    await expect(thumb.locator('img')).toBeVisible();
-    await thumb.click();
-    const view = senior.getByRole('dialog', { name: /^รูปหน้างาน/ });
-    await expect(view.locator('img')).toHaveAttribute('src', /^https:\/\/.+site-photos/);
-    await expect(view).toContainText('ถึงลานตู้');
+    await expect(jobRow(senior, 'T').locator('img')).toHaveCount(0);
+    await jobRow(senior, 'T').getByRole('button', { name: 'ดูรูป' }).click();
+    const history = senior.getByRole('dialog', { name: /^ประวัติสถานะตู้/ });
+    await expect(history.locator('img:visible')).toHaveCount(2);
+    await expect(history).toContainText('ถึงลานตู้');
+    await expect(history.getByRole('button', { name: 'แก้รูป' })).toHaveCount(0);
     await ctx.close();
+
+    await jobRow(page, 'T').getByRole('button', { name: 'ดูรูป' }).click();
+    const officerHistory = page.getByRole('dialog', { name: /^ประวัติสถานะตู้/ });
+    await officerHistory.getByRole('button', { name: 'แก้รูป' }).click();
+    const editor = page.getByRole('dialog', { name: /^แก้รูปหน้างาน/ });
+    await expect(editor.locator('.ds-photo img')).toHaveCount(2);
+    await editor.getByRole('button', { name: 'เอารูปที่ 1 ออก' }).click();
+    await editor.getByRole('button', { name: 'บันทึก' }).click();
+    await expect(officerHistory.locator('img:visible')).toHaveCount(1);
+    const [edited] = await sql('select status, photo_paths from public.job_status_logs where job_id = $1', [tripJobs.T.id]);
+    expect(edited).toEqual({ status: log.status, photo_paths: [log.photo_paths[1]] });
   });
 
   test('switching the pickup date shows only its containers and drivers', async ({ page }) => {
@@ -406,8 +418,10 @@ test.describe('สถานะงานวันนี้', () => {
       if (status !== 'คืนตู้เปล่าแล้ว') await expect(jobRow(page, 'Y')).toContainText(status);
     }
     await expect(jobRow(page, 'Y')).toContainText('คืนตู้เปล่าแล้ว');
-    await jobRow(page, 'Y').getByRole('button', { name: 'ประวัติ 3' }).click();
-    await expect(page.getByRole('dialog', { name: /^ประวัติสถานะตู้/ }).locator('.ds-hist li')).toHaveCount(3);
+    await jobRow(page, 'Y').getByRole('button', { name: 'ดูรูป' }).click();
+    await expect(page.getByRole('dialog', { name: /^ประวัติสถานะตู้/ }).locator('.ds-history-step h3')).toHaveText([
+      '1. รับตู้', '2. ลงหรือบรรจุสินค้า', '3. คืนตู้',
+    ]);
   });
 });
 
