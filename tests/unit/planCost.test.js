@@ -21,6 +21,12 @@ describe('netTransfer (partner truck: before WHT → after WHT 1%, no VAT)', () 
     expect(netTransfer(22500, null)).toBe(22275);
   });
 
+  it('uses the selected rate, including zero, and rounds withholding to satang', () => {
+    expect(netTransfer(1234.56, 0, 0)).toBe(1234.56);
+    expect(netTransfer(1234.56, 0, 1)).toBe(1222.21);
+    expect(netTransfer(1234.56, 0, 3)).toBe(1197.52);
+  });
+
   it('rounds WHT to satang', () => {
     expect(netTransfer(22333, 0)).toBe(22109.67);
   });

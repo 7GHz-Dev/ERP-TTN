@@ -13,9 +13,9 @@ export function parseBaht(text) {
 
 const n = (v) => (v == null || v === '' ? null : Number(v));
 
-export function netTransfer(freight, extra) {
+export function netTransfer(freight, extra, rate = 1) {
   if (n(freight) == null) return null;
-  return lineAmounts({ unit: 1, unit_price: n(freight) + (n(extra) ?? 0), vat_rate: 0, wht_rate: 1 }).net;
+  return lineAmounts({ unit: 1, unit_price: n(freight) + (n(extra) ?? 0), vat_rate: 0, wht_rate: rate }).net;
 }
 
 // Some older partner costs have a separate supplement. Show it in the editable total.

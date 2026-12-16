@@ -145,7 +145,7 @@ test('the BL row shows the Shipper KOLA sent before PIC; Service Type is shown, 
   await expect(heads.filter({ hasText: 'Shipper' })).toHaveCount(0);
   // ไม่มีคอลัมน์ ชิปปิ้ง (ผู้ใช้ขอเอาออก 14 ธ.ค. 69)
   await expect(heads).toHaveText(['ลำดับ', 'Job No. / Container No.', 'Service Type', 'Description', 'ETA', 'วันที่รับตู้', 'น้ำหนักตามเอกสาร (KG)', 'น้ำหนักจริง (KG)', 'สายเรือ', 'ต้นทาง', 'เลขท่าเรือ', 'ปลายทาง', 'คนขับ',
-    'ค่าขนส่ง (บาท)']);
+    'ค่าขนส่ง (บาท)', 'หัก ณ ที่จ่าย (%)', 'ยอดสุทธิ (บาท)', 'บัญชีรับเงิน']);
   await expect(page.locator(`[data-bl="TESTBL${tag}"] > td`).first()).toHaveText(`TESTBL${tag} · TEST ลูกค้า ${tag} · TEST SHIPPER ${tag} · PIC – · 2 ตู้`);
   await expect(page.locator(`tr[data-job="${jobs[0].id}"] > td`).nth(2)).toHaveText('Import Cons');
   // ลำดับงานนับต่อกันทั้งวัน · จำนวนตู้รวมบนตาราง (ผู้ใช้ขอ 14 ธ.ค. 69)
@@ -156,7 +156,7 @@ test('the BL row shows the Shipper KOLA sent before PIC; Service Type is shown, 
   await expect(page.locator('#sum')).toHaveText(`รวม ${n} ตู้ · ${bls} BL`);
   await expect(page.locator('[data-svc], tr[data-job] select')).toHaveCount(0);
   // แถว BL ยาวถึงช่องคนขับพอดี (หลังคนขับมีค่าขนส่ง)
-  await expect(page.locator(`[data-bl="TESTBL${tag}"] > td`).first()).toHaveAttribute('colspan', String(await heads.count() - 2));
+  await expect(page.locator(`[data-bl="TESTBL${tag}"] > td`).first()).toHaveAttribute('colspan', String(await heads.count() - 5));
 });
 
 // ----- 3 ตำแหน่ง: Senior Fleet จัดแพลน + แก้น้ำหนักจริง (14 ธ.ค. 69) · Fleet Officer กรอกน้ำหนักจริง · Fleet Manager ทำได้ทั้งสองอย่าง -----
@@ -340,7 +340,7 @@ test('Senior copies separate company and partner disbursements with one freight 
   await expect(page.getByRole('columnheader', { name: 'Description' })).toBeVisible();
   await expect(row(0)).toContainText('Used car');
 
-  const companyFare = row(0).getByLabel(`ค่าขนส่ง ${box0.job_no}`);
+  const companyFare = row(0).getByLabel(`เงินทดรองจ่าย ${box0.job_no}`);
   const [setting] = await sql('select amount::float8 from public.company_freight_settings');
   await expect(companyFare).toHaveValue(bahtText(setting.amount));
   await companyFare.fill('5600.50');
@@ -349,7 +349,7 @@ test('Senior copies separate company and partner disbursements with one freight 
   await page.getByRole('button', { name: 'คัดลอกตั้งเบิกรถบริษัท' }).click();
   const companyMessage = await clip();
   expect(companyMessage).toContain(box0.container_no);
-  expect(companyMessage).toContain('ค่าขนส่ง : 5,600.50 บาท');
+  expect(companyMessage).toContain('เงินทดรองจ่าย : 5,600.50 บาท');
   expect(companyMessage).not.toContain(box1.container_no);
 
   // รถร่วม
@@ -361,13 +361,19 @@ test('Senior copies separate company and partner disbursements with one freight 
   await freight.press('Enter');
   await expect(page.locator('.toast.ok', { hasText: `บันทึกค่าขนส่งแล้ว · ${box1.container_no}` })).toBeVisible();
   await expect(freight).toHaveValue('22,500');
+  const rate = row(1).locator('[data-rate]');
+  await expect(rate).toHaveValue('1');
+  await rate.selectOption('3');
+  await expect(row(1).locator('[data-net]')).toHaveText('21,825');
+  await page.reload();
+  await expect(rate).toHaveValue('3');
   expect((await sql('select freight::float8 f, extra from public.job_costs where job_id = $1', [jobs[1].id]))[0]).toEqual({ f: 22500, extra: null });
 
   await page.getByRole('button', { name: 'คัดลอกตั้งเบิกรถร่วม' }).click();
   await expect(page.locator('.toast.ok', { hasText: 'คัดลอกข้อความตั้งเบิกแล้ว · 1 ตู้' })).toBeVisible();
   expect(await clip()).toBe(lines('เบิกชำระค่าบริการลากตู้ วันที่ 10/06/2642', 'ดังนี้', '1.',
     `BL : TESTBL${tag}`, `เลขตู้ : ${box1.container_no}`, `ชื่อพขร : ${p.name.trim()}`, `ทะเบียน : ${p.plate_text.trim()}`,
-    `บัญชีธนาคาร : ${p.bank.trim()}`, `เลขบัญชี : ${p.account_no.trim()}`, `ชื่อบัญชี : ${(p.account_name || '').trim() || '-'}`, 'ยอดโอน : 22,275 บาท'));
+    `บัญชีธนาคาร : ${p.bank.trim()}`, `เลขบัญชี : ${p.account_no.trim()}`, `ชื่อบัญชี : ${(p.account_name || '').trim() || '-'}`, 'ยอดโอน : 21,825 บาท'));
 
   // แก้คนขับแล้วยังไม่บันทึก = คัดลอกไม่ได้จนกว่าจะบันทึก
   await row(0).getByRole('button', { name: /^ล้างคนขับ/ }).click();

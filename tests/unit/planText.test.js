@@ -121,9 +121,17 @@ it('copies the full company fare per container with the assigned driver', () => 
     { bl: 'BL001', container_no: 'TEST001', driver: company(), amount: 5000 },
     { bl: 'BL002', container_no: 'TEST002', driver: company(), amount: 6200.5 },
   ]);
-  expect(message).toContain('เบิกค่าขนส่งรถบริษัท วันที่ 16/12/2569');
-  expect(message).toContain('ค่าขนส่ง : 5,000 บาท\n\n2.\nBL : BL002');
+  expect(message).toContain('เบิกเงินทดรองจ่ายรถบริษัท วันที่ 16/12/2569');
+  expect(message).toContain('เงินทดรองจ่าย : 5,000 บาท\n\n2.\nBL : BL002');
   expect(message).toContain('เลขตู้ : TEST002');
-  expect(message).toContain('ค่าขนส่ง : 6,200.50 บาท');
+  expect(message).toContain('เงินทดรองจ่าย : 6,200.50 บาท');
   expect(message).not.toContain('เลขบัญชี');
+});
+
+it('includes the chosen company account and net disbursement without the tax name', () => {
+  const payee = { bank: 'Bank', account_no: '00123', account_name: 'Beneficiary', tax_name: 'Taxpayer' };
+  const text = companyDisburseText('2026-12-16', [{ amount: 5000, rate: 3, net: 4850, payee }]);
+  expect(text).toContain('บัญชีธนาคาร : Bank\nเลขบัญชี : 00123\nชื่อบัญชี : Beneficiary');
+  expect(text).toContain('ยอดโอน : 4,850 บาท');
+  expect(text).not.toContain('Taxpayer');
 });
