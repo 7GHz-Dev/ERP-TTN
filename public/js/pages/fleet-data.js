@@ -108,7 +108,7 @@ const tableCard = (t) => `
       <button class="btn primary" type="button" id="add"${canEdit ? '' : ' hidden'}>+ ${esc(t.add)}</button>
     </div>
     ${t.key === 'drivers' && companyDefault != null ? `<form id="company-freight" class="bd row">
-      <label for="default-freight">ค่าขนส่งเริ่มต้นรถบริษัท (บาท/ตู้)</label>
+      <label for="default-freight">เงินทดรองจ่ายรถบริษัท (บาท/ตู้)</label>
       <input class="in" id="default-freight" name="amount" inputmode="decimal" required value="${bahtText(companyDefault)}"${canEdit ? '' : ' readonly'}>
       ${canEdit ? '<button type="submit" class="btn sm">บันทึกค่าเริ่มต้น</button>' : ''}
     </form>` : ''}
@@ -282,11 +282,11 @@ panel.addEventListener('submit', async (e) => {
     if (e.target.id === 'company-freight') {
       const input = e.target.elements.amount;
       const parsed = parseBaht(input.value);
-      if (!parsed.ok || parsed.amount == null) throw new Error(parsed.error || 'กรุณากรอกค่าขนส่งเริ่มต้น');
+      if (!parsed.ok || parsed.amount == null) throw new Error(parsed.error || 'กรุณากรอกเงินทดรองจ่ายรถบริษัท');
       const result = check(await sb.from('company_freight_settings').update({ amount: parsed.amount }).eq('singleton', true).select('amount').single());
       companyDefault = result.data.amount;
       input.value = bahtText(companyDefault);
-      toast('บันทึกค่าขนส่งเริ่มต้นรถบริษัทแล้ว', 'ok');
+      toast('บันทึกเงินทดรองจ่ายรถบริษัทแล้ว', 'ok');
     } else await save(e.target);
   } catch (err) { toastError(err); }
   if (btn.isConnected) btn.disabled = false;
