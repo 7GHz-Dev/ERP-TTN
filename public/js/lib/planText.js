@@ -13,8 +13,15 @@ const plate = (x) => [clean(x?.plate), clean(x?.province)].filter(Boolean).join(
 export function platesOf(driver) {
   if (!driver) return '';
   if (!driver.heads) return clean(driver.plate_text);
+  return platePartsOf(driver).join(' - ');
+}
+
+// Keep the hyphen within a plate number. Fleet data separates tractor and trailer with a spaced dash.
+export function platePartsOf(driver) {
+  if (!driver) return [];
+  if (!driver.heads) return clean(driver.plate_text).split(/\s+[-–—]\s+/u).filter(Boolean);
   const t = driver.heads.trailers;
-  return [plate(driver.heads), plate(Array.isArray(t) ? t[0] : t)].filter(Boolean).join(' - ');
+  return [plate(driver.heads), plate(Array.isArray(t) ? t[0] : t)].filter(Boolean);
 }
 
 const heading = (g) => [`ชุด ${g.rows.length} ตู้`, `BL : ${orDash(g.bl)}`, `PORT : ${orDash(g.port)}`, `ปลายทาง : ${orDash(g.destination)}`];

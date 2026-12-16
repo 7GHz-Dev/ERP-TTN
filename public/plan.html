@@ -73,9 +73,11 @@
   .acct-error { color: var(--err); }
   .in.money { width: 104px; text-align: right; }
   .picked { display: flex; gap: 6px; align-items: center; margin-top: 4px; font-size: 12px; color: #4B5563; }
-  .picked .grow { flex: 1; min-width: 0; }
-  .picked .nw { white-space: nowrap; }
-  .grp td.drv { background: #DCE7F9; text-align: right; }
+  .picked-contact { flex: 1; min-width: 0; contain: inline-size; white-space: nowrap; overflow: hidden; }
+  .picked-contact.stacked { white-space: normal; overflow-wrap: anywhere; }
+  .picked-contact.stacked .contact-line { display: block; }
+  .picked-contact.stacked .contact-separator { display: none; }
+  .grp [data-copy-bl] { margin-inline-start: 8px; }
   /* หน้าต่างเช็ค พขร. รถบริษัท ทับหน้าแพลน */
   .modal-back { position: fixed; inset: 0; z-index: 60; background: rgba(17, 24, 39, .4); display: flex; align-items: flex-start; justify-content: center; padding: 32px 16px; overflow: auto; }
   .modal { position: relative; width: min(1100px, 100%); background: var(--bg); border-radius: 14px; box-shadow: 0 16px 48px rgba(17, 24, 39, .28); padding: 20px; }

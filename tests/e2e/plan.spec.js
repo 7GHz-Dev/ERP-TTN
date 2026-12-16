@@ -94,7 +94,7 @@ test('the driver list shows who is a company truck or a partner, with head - tra
   await partner.click();
   const picked = page.locator(`tr[data-job="${jobs[1].id}"] .picked`);
   await expect(picked.locator('.badge')).toHaveText('รถร่วม');
-  await expect(picked).toContainText(p.plate_text.trim());
+  await expect(picked.locator('.picked-contact')).toContainText(p.plate_text.trim(), { useInnerText: false });
   await expect(picked).toContainText(p.phone.trim());
 });
 
@@ -146,7 +146,7 @@ test('the BL row shows the Shipper KOLA sent before PIC; Service Type is shown, 
   // ไม่มีคอลัมน์ ชิปปิ้ง (ผู้ใช้ขอเอาออก 14 ธ.ค. 69)
   await expect(heads).toHaveText(['ลำดับ', 'Job No. / Container No.', 'Service Type', 'Description', 'ETA', 'วันที่รับตู้', 'น้ำหนักตามเอกสาร (KG)', 'น้ำหนักจริง (KG)', 'สายเรือ', 'ต้นทาง', 'เลขท่าเรือ', 'ปลายทาง', 'คนขับ',
     'ค่าขนส่ง (บาท)', 'หัก ณ ที่จ่าย (%)', 'ยอดสุทธิ (บาท)', 'บัญชีรับเงิน']);
-  await expect(page.locator(`[data-bl="TESTBL${tag}"] > td`).first()).toHaveText(`TESTBL${tag} · TEST ลูกค้า ${tag} · TEST SHIPPER ${tag} · PIC – · 2 ตู้`);
+  await expect(page.locator(`[data-bl="TESTBL${tag}"] .group-label`)).toHaveText(`TESTBL${tag} · TEST ลูกค้า ${tag} · TEST SHIPPER ${tag} · PIC – · 2 ตู้`);
   await expect(page.locator(`tr[data-job="${jobs[0].id}"] > td`).nth(2)).toHaveText('Import Cons');
   // ลำดับงานนับต่อกันทั้งวัน · จำนวนตู้รวมบนตาราง (ผู้ใช้ขอ 14 ธ.ค. 69)
   const all = page.locator('#rows tr[data-job]');
@@ -155,8 +155,7 @@ test('the BL row shows the Shipper KOLA sent before PIC; Service Type is shown, 
   const bls = await page.locator('#rows tr.grp').count();
   await expect(page.locator('#sum')).toHaveText(`รวม ${n} ตู้ · ${bls} BL`);
   await expect(page.locator('[data-svc], tr[data-job] select:not([data-rate])')).toHaveCount(0);
-  // แถว BL ยาวถึงช่องคนขับพอดี (หลังคนขับมีค่าขนส่ง)
-  await expect(page.locator(`[data-bl="TESTBL${tag}"] > td`).first()).toHaveAttribute('colspan', String(await heads.count() - 5));
+  await expect(page.locator(`[data-bl="TESTBL${tag}"] > td`).first()).toHaveAttribute('colspan', String(await heads.count()));
 });
 
 // ----- 3 ตำแหน่ง: Senior Fleet จัดแพลน + แก้น้ำหนักจริง (14 ธ.ค. 69) · Fleet Officer กรอกน้ำหนักจริง · Fleet Manager ทำได้ทั้งสองอย่าง -----

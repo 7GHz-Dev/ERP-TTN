@@ -8,7 +8,7 @@ import { sb, rpc } from '../sb.js';
 import { esc, el, toast, toastError, confirmDialog } from '../ui.js';
 import { todayBkk, addDays, fmtDate, nextWorkDay } from '../lib/dates.js';
 import { readyCompanyDrivers } from '../lib/freeTrucks.js';
-import { platesOf, shipmeText, driverText, disburseText, companyDisburseText } from '../lib/planText.js';
+import { platePartsOf, platesOf, shipmeText, driverText, disburseText, companyDisburseText } from '../lib/planText.js';
 import { parseBaht, partnerFreight, netTransfer, advanceOf, bahtText } from '../lib/planCost.js';
 import { shipperOf } from '../lib/jobs.js'; // Shipper ที่ ERP KOLA ส่งมา · งานที่เปิดเองที่ TTN ไม่มี
 import { hasRole } from '../lib/roles.js';
@@ -278,16 +278,7 @@ async function mountPlan() {
     const columnCount = visible.filter(Boolean).length;
     const emptyCell = $('[data-empty-plan]');
     if (emptyCell) emptyCell.colSpan = columnCount;
-    const driverIndex = headers.findIndex((th) => th.dataset.column === 'driver');
-    const beforeDriver = visible.slice(0, driverIndex).filter(Boolean).length;
-    const afterDriver = visible.slice(driverIndex + 1).filter(Boolean).length;
-    for (const row of root.querySelectorAll('#rows tr.grp')) {
-      const [label, action, tail] = row.cells;
-      label.colSpan = visible[driverIndex] ? beforeDriver : columnCount;
-      action.hidden = !visible[driverIndex];
-      tail.hidden = !visible[driverIndex] || !afterDriver;
-      if (!tail.hidden) tail.colSpan = afterDriver;
-    }
+    for (const cell of root.querySelectorAll('#rows tr.grp > td')) cell.colSpan = columnCount;
     $('.transport-table').classList.toggle('custom-columns', columnCount < headers.length);
     const shortcut = $('#freight-columns');
     if (shortcut) {
@@ -340,6 +331,21 @@ async function mountPlan() {
 
   const jobNumber = (x) => `<div class="jobno">${esc(x.job_no)}</div><div class="box">${esc(x.container_no || '')}</div>`;
   const costCells = (x, d) => `<td class="num" data-cost-cell>${costContent(x)}</td>${paymentCells(x, d)}`;
+  const contactObserver = new ResizeObserver((entries) => {
+    for (const { target } of entries) {
+      target.classList.remove('stacked');
+      if (target.scrollWidth > target.clientWidth) target.classList.add('stacked');
+    }
+  });
+  function driverContact(driver) {
+    const plates = platePartsOf(driver).map((plate) => `<span class="contact-line">${esc(plate)}</span>`);
+    const phone = driver.phone?.trim();
+    const plateText = plates.join('<span class="contact-separator"> - </span>');
+    const phoneText = phone ? `<span class="contact-line">${esc(phone)}</span>` : '';
+    const separator = plates.length && phone ? '<span class="contact-separator"> · </span>' : '';
+    return `<span class="picked-contact">${plateText}${separator}${phoneText}</span>`;
+  }
+
   function render() {
     $('#date').value = day;
     const t = todayBkk();
@@ -363,8 +369,8 @@ async function mountPlan() {
       const canCopy = g.list.every(saved) && g.list.some((x) => x.driver_id);
       // Shipper ที่ KOLA ส่งมา อยู่ในแถว BL หน้า PIC (งานที่เปิดเองไม่มี = ไม่แสดง)
       const shippers = [...new Set(g.list.map(shipperOf).filter(Boolean))].join(', ');
-      return `<tr class="grp" data-bl="${esc(g.k)}"><td colspan="12">${esc(g.k)} · ${esc(f.customer || '')}${shippers ? ` · ${esc(shippers)}` : ''} · PIC ${esc(f.pic || '–')} · ${g.list.length} ตู้</td>
-          <td class="drv"><button class="btn sm" type="button" data-copy-bl="${esc(g.k)}"${canCopy ? '' : ' disabled title="จับคู่คนขับและบันทึกแพลนก่อน แล้วจึงคัดลอก"'}>คัดลอกส่ง SHIPME</button></td><td colspan="4"></td></tr>` +
+      return `<tr class="grp" data-bl="${esc(g.k)}"><td><span class="group-label">${esc(g.k)} · ${esc(f.customer || '')}${shippers ? ` · ${esc(shippers)}` : ''} · PIC ${esc(f.pic || '–')} · ${g.list.length} ตู้</span>
+          <button class="btn sm" type="button" data-copy-bl="${esc(g.k)}"${canCopy ? '' : ' disabled title="จับคู่คนขับและบันทึกแพลนก่อน แล้วจึงคัดลอก"'}>คัดลอกส่ง SHIPME</button></td></tr>` +
         g.list.map((x, i) => {
           const dId = assign.get(x.id);
           const d = dId ? driverById(dId) : null;
@@ -383,13 +389,15 @@ async function mountPlan() {
               <input class="in" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="dd" aria-label="คนขับ ${esc(x.job_no)}"
                 placeholder="ค้นหาชื่อ / ทะเบียน / เบอร์" value="${esc(d ? labelOf(d) : '')}"${dis}>
               <button class="btn sm" type="button" data-clear aria-label="ล้างคนขับ ${esc(x.job_no)}"${dis || (d ? '' : ' disabled')}>×</button>
-            </div>${d ? `<div class="picked">${kindBadge(d)}<span class="grow">${esc(platesOf(d))}${d.phone ? ` · <span class="nw">${esc(d.phone.trim())}</span>` : ''}</span>
+            </div>${d ? `<div class="picked">${kindBadge(d)}${driverContact(d)}
               <button class="btn sm" type="button" data-copy-job="${x.id}" aria-label="คัดลอกข้อความให้ พขร. ${esc(x.job_no)}"${saved(x) ? '' : ' disabled title="บันทึกแพลนก่อน แล้วจึงคัดลอก"'}>คัดลอกให้ พขร.</button></div>` : ''}</td>${costCells(x, d)}</tr>`;
         }).join('');
     }).join('');
+    contactObserver.disconnect();
     $('#rows').innerHTML = rows || `<tr><td data-empty-plan class="muted">ไม่มีงานลากตู้ที่ Sale ตรวจแล้วสำหรับวันรับตู้ ${fmtDate(day)}</td></tr>`;
 
     applyColumns();
+    for (const contact of root.querySelectorAll('.picked-contact')) contactObserver.observe(contact);
 
     const st = planDay?.status;
     const pill = $('#plan-status');

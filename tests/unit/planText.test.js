@@ -1,6 +1,6 @@
 // ข้อความคัดลอกจากหน้า Transport plan: ส่ง SHIPME (ทั้ง BL) และส่งให้ พขร. รายคน · ทะเบียนหัวลาก - หาง
 import { describe, it, expect } from 'vitest';
-import { platesOf, shipmeText, driverText, disburseText, companyDisburseText } from '../../public/js/lib/planText.js';
+import { platePartsOf, platesOf, shipmeText, driverText, disburseText, companyDisburseText } from '../../public/js/lib/planText.js';
 
 const company = (over = {}) => ({
   kind: 'company', name: 'TEST พขร หนึ่ง', phone: '081-000-0001',
@@ -34,6 +34,12 @@ describe('platesOf', () => {
   it('no driver', () => {
     expect(platesOf(null)).toBe('');
   });
+});
+
+it('separates tractor and trailer without splitting plate numbers', () => {
+  expect(platePartsOf(partner())).toEqual(['71-0003 นนทบุรี', '71-0004 นนทบุรี']);
+  expect(platePartsOf(partner({ plate_text: '71-0003' }))).toEqual(['71-0003']);
+  expect(platePartsOf(company())).toEqual(['70-0001 ตาก', '70-0002 ตาก']);
 });
 
 describe('shipmeText', () => {
