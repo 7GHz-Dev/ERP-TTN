@@ -128,10 +128,10 @@ it('copies the full company fare per container with the assigned driver', () => 
   expect(message).not.toContain('เลขบัญชี');
 });
 
-it('includes the chosen company account and net disbursement without the tax name', () => {
+it('includes the company net disbursement without legacy account details', () => {
   const payee = { bank: 'Bank', account_no: '00123', account_name: 'Beneficiary', tax_name: 'Taxpayer' };
   const text = companyDisburseText('2026-12-16', [{ amount: 5000, rate: 3, net: 4850, payee }]);
-  expect(text).toContain('บัญชีธนาคาร : Bank\nเลขบัญชี : 00123\nชื่อบัญชี : Beneficiary');
+  expect(text).not.toMatch(/บัญชีธนาคาร|เลขบัญชี|ชื่อบัญชี/);
   expect(text).toContain('ยอดโอน : 4,850 บาท');
   expect(text).not.toContain('Taxpayer');
 });

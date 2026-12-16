@@ -40,10 +40,19 @@
   #dd .free { color: var(--ok, #13734B); font-weight: 500; }
   .badge.partner { background: var(--warn-bg, #FFF4DE); color: var(--warn, #8A5300); border: 1px solid #E7B55A; }
   .in.wt { width: 96px; text-align: right; } /* น้ำหนักจริง (Fleet Officer กรอก) */
+  .plan-columns { position: relative; }
+  .plan-columns summary { list-style: none; }
+  .plan-columns summary::-webkit-details-marker { display: none; }
+  .plan-columns-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 10; width: max-content;
+    max-height: min(60vh, 440px); overflow: auto; background: white; border: 1px solid var(--line);
+    border-radius: 8px; padding: 8px 12px; box-shadow: 0 8px 24px #0002; }
+  .plan-columns-menu label { display: flex; gap: 8px; align-items: center; padding: 4px 0; cursor: pointer; }
+  #freight-columns[aria-pressed="true"] { background: var(--navy); color: white; }
   .advance-label { display: block; }
   .in.rate { width: 86px; text-align: right; }
   .transport-table { min-width: 2110px; }
   .payments-view .transport-table { min-width: 930px; }
+  #root .transport-table.custom-columns { min-width: 0; }
   .payments-view #chips, .payments-view .foot, .payments-view #cancel-notice { display: none; }
   .driver-kind, .acct-summary small, .acct-current > div > small { display: block; color: var(--muted); font-size: 12px; }
   .acct-summary { display: block; min-width: 0; overflow-wrap: anywhere; }

@@ -60,7 +60,6 @@ export function companyDisburseText(day, rows) {
     `ชื่อพขร : ${orDash(r.driver?.name)}`,
     `ทะเบียน : ${platesOf(r.driver) || '-'}`,
     `เงินทดรองจ่าย : ${bahtText(r.amount)} บาท`,
-    ...(r.payee ? bankLines(r.payee) : []),
     ...(r.rate ? [`ยอดโอน : ${bahtText(r.net)} บาท`] : []),
   ])].join('\n');
 }

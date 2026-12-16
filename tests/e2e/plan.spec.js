@@ -340,10 +340,21 @@ test('Senior copies separate company and partner disbursements with one freight 
   await expect(page.getByRole('columnheader', { name: 'Description' })).toBeVisible();
   await expect(row(0)).toContainText('Used car');
 
+  const shortcut = page.getByRole('button', { name: 'กรอกค่าขนส่ง' });
+  await shortcut.click();
+  for (const heading of ['Service Type', 'Description', 'ETA', 'น้ำหนักตามเอกสาร (KG)', 'สายเรือ', 'เลขท่าเรือ']) {
+    await expect(page.getByRole('columnheader', { name: heading, exact: true })).toHaveCount(0);
+  }
+  await page.getByText('เลือกคอลัมน์', { exact: true }).click();
+  await page.getByRole('checkbox', { name: 'Description', exact: true }).check();
+  await expect(page.getByRole('columnheader', { name: 'Description' })).toBeVisible();
   await page.getByRole('tab', { name: 'ข้อมูลรับเงิน' }).click();
   await expect(page.getByRole('columnheader')).toHaveText(['Job No. / Container No.', 'วันที่รับตู้', 'คนขับ',
     'ค่าขนส่ง (บาท)', 'หัก ณ ที่จ่าย (%)', 'ยอดสุทธิ (บาท)', 'บัญชีรับเงิน']);
   await expect(row(0).locator('td')).toHaveCount(7);
+  await expect(row(0).locator('[data-rate] option:checked')).toHaveText('ไม่มี');
+  await expect(row(0).locator('[data-account]')).toHaveCount(0);
+  await expect(row(1).locator('[data-account]')).toBeVisible();
   const companyFare = row(0).getByLabel(`เงินทดรองจ่าย ${box0.job_no}`);
   const [setting] = await sql('select amount::float8 from public.company_freight_settings');
   await expect(companyFare).toHaveValue(bahtText(setting.amount));
