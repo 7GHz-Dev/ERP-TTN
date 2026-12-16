@@ -353,6 +353,14 @@ test('Senior copies separate company and partner disbursements with one freight 
   await expect(row(0).locator('[data-rate] option:checked')).toHaveText('ไม่มี');
   await expect(row(0).locator('[data-account]')).toHaveCount(0);
   await expect(row(1).locator('[data-account]')).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const tableWrap = page.locator('.tbl-wrap');
+  expect(await tableWrap.evaluate((el) => el.scrollWidth)).toBeGreaterThan(390);
+  expect(await tableWrap.evaluate((el) => el.clientWidth)).toBeLessThanOrEqual(390);
+  const payee = row(1).locator('[data-payee-cell]');
+  expect((await payee.boundingBox()).width).toBeGreaterThanOrEqual(240);
+  expect(await payee.locator('.acct-number').evaluate((el) => el.getClientRects().length)).toBe(1);
+  await page.setViewportSize({ width: 1280, height: 900 });
   const companyFare = row(0).getByLabel(`เงินทดรองจ่าย ${box0.job_no}`);
   const [setting] = await sql('select amount::float8 from public.company_freight_settings');
   await expect(companyFare).toHaveValue(bahtText(setting.amount));
