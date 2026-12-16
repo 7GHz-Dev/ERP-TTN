@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { dayState, DAY_STATUS, JOB_STATUS, isFinal, shownStatus, JOB_ASK, hasNote, noteMissing } from '../../public/js/lib/driverDay.js';
+import { dayState, DAY_STATUS, JOB_STATUS, nextJobStep, isFinal, shownStatus, JOB_ASK, hasNote, noteMissing } from '../../public/js/lib/driverDay.js';
 import { fitSize } from '../../public/js/lib/photo.js';
 
 // สถานะ พขร. บริษัทของวัน D ตามลำดับ: มีงาน → ไม่ว่าง (ต่อเที่ยว) → ลางาน / ซ่อมรถ → ว่างงาน (พร้อมรับงานเมื่อส่งยืนยันแล้ว)
@@ -93,4 +93,16 @@ describe('fitSize (site photo shrinks to 1600px on the long side)', () => {
   it('never enlarges small photos', () => {
     expect(fitSize(800, 600)).toEqual({ w: 800, h: 600 });
   });
+});
+
+it('requires a saved photo before advancing to the next trip step', () => {
+  const pickup = { status: 'รับตู้สินค้าแล้ว', photo_path: 'pickup.jpg' };
+  const work = { status: 'ลงสินค้าเรียบร้อย', photo_path: 'work.jpg' };
+  const returned = { status: 'คืนตู้เปล่าแล้ว', photo_path: 'returned.jpg' };
+  expect(nextJobStep([])).toBe(0);
+  expect(nextJobStep([{ ...pickup, photo_path: '' }])).toBe(0);
+  expect(nextJobStep([pickup])).toBe(1);
+  expect(nextJobStep([work, pickup])).toBe(2);
+  expect(nextJobStep([returned, work, pickup])).toBe(3);
+  expect(nextJobStep([work])).toBe(2);
 });

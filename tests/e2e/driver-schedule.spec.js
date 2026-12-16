@@ -347,6 +347,7 @@ test.describe('สถานะงานวันนี้', () => {
     const dlg = page.getByRole('dialog', { name: /^อัปเดตสถานะตู้/ });
     await expect(dlg).toBeVisible();
     const save = dlg.getByRole('button', { name: 'บันทึก' });
+    await expect(dlg.locator('[data-pick]')).toHaveText(['1.1 รับตู้สินค้าแล้ว', '1.2 รับตู้เปล่า']);
     await dlg.getByRole('button', { name: 'รับตู้สินค้าแล้ว' }).click();
     await expect(dlg.getByRole('button', { name: 'รับตู้สินค้าแล้ว' })).toHaveAttribute('aria-pressed', 'true');
     await expect(save).toBeDisabled(); // ต้องแนบรูปก่อน
@@ -370,7 +371,9 @@ test.describe('สถานะงานวันนี้', () => {
     await senior.goto(`/fleet-data?view=today&date=${T}`);
     await expect(jobRow(senior, 'T')).toContainText('รับตู้สินค้าแล้ว');
     await expect(senior.getByRole('button', { name: 'อัปเดตสถานะ' })).toHaveCount(0);
-    await jobRow(senior, 'T').getByRole('button', { name: /^รูป/ }).click();
+    const thumb = jobRow(senior, 'T').getByRole('button', { name: /^รูป/ });
+    await expect(thumb.locator('img')).toBeVisible();
+    await thumb.click();
     const view = senior.getByRole('dialog', { name: /^รูปหน้างาน/ });
     await expect(view.locator('img')).toHaveAttribute('src', /^https:\/\/.+site-photos/);
     await expect(view).toContainText('ถึงลานตู้');
@@ -380,12 +383,16 @@ test.describe('สถานะงานวันนี้', () => {
   test("yesterday's container stays on the list until it is returned", async ({ page }) => {
     await loginAs(page, 'readiness');
     await page.goto(`/fleet-data?view=today&date=${T}`);
-    await jobRow(page, 'Y').getByRole('button', { name: 'อัปเดตสถานะ' }).click();
     const dlg = page.getByRole('dialog', { name: /^อัปเดตสถานะตู้/ });
-    await dlg.getByRole('button', { name: 'คืนตู้เปล่าแล้ว' }).click();
-    await dlg.getByLabel('รูปหน้างาน').setInputFiles(photo);
-    await dlg.getByRole('button', { name: 'บันทึก' }).click();
-    await expect(page.locator('.toast.ok', { hasText: 'บันทึกสถานะ' })).toBeVisible();
+    for (const status of ['รับตู้สินค้าแล้ว', 'ลงสินค้าเรียบร้อย', 'คืนตู้เปล่าแล้ว']) {
+      await jobRow(page, 'Y').getByRole('button', { name: 'อัปเดตสถานะ' }).click();
+      await expect(dlg.locator('[data-pick]')).toHaveCount(2);
+      await dlg.getByRole('button', { name: status }).click();
+      await dlg.getByLabel('รูปหน้างาน').setInputFiles(photo);
+      await dlg.getByRole('button', { name: 'บันทึก' }).click();
+      await expect(dlg).toBeHidden();
+      if (status !== 'คืนตู้เปล่าแล้ว') await expect(jobRow(page, 'Y')).toContainText(status);
+    }
     await expect(jobRow(page, 'Y')).toHaveCount(0);
     await expect(jobRow(page, 'T')).toBeVisible();
     // ประวัติของตู้วันนี้อยู่ในหน้าต่างอัปเดต

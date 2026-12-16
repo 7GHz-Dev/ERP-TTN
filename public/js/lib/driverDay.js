@@ -13,7 +13,15 @@ export const hasNote = (status) => JOB_ASK.includes(status);
 export const noteMissing = (status, note) => status === 'อื่นๆ' && !String(note || '').trim();
 // สถานะที่คนเห็นในวันที่ยืนยันแล้ว (คำขอแก้ไข): ว่างงาน = พร้อมรับงาน
 export const shownStatus = (status) => (status === 'ว่างงาน' ? 'พร้อมรับงาน' : status);
-export const JOB_STATUS = ['รับตู้สินค้าแล้ว', 'รับตู้เปล่า', 'ลงสินค้าเรียบร้อย', 'บรรจุสินค้าแล้ว', 'คืนตู้เปล่าแล้ว', 'คืนตู้หนักแล้ว'];
+export const JOB_STEPS = [
+  { label: 'รับตู้', statuses: ['รับตู้สินค้าแล้ว', 'รับตู้เปล่า'] },
+  { label: 'ลงหรือบรรจุสินค้า', statuses: ['ลงสินค้าเรียบร้อย', 'บรรจุสินค้าแล้ว'] },
+  { label: 'คืนตู้', statuses: ['คืนตู้เปล่าแล้ว', 'คืนตู้หนักแล้ว'] },
+];
+export const JOB_STATUS = JOB_STEPS.flatMap((step) => step.statuses);
+export const nextJobStep = (logs) => logs.reduce((next, log) => log.photo_path
+  ? Math.max(next, JOB_STEPS.findIndex((step) => step.statuses.includes(log.status)) + 1)
+  : next, 0);
 export const isFinal = (status) => String(status || '').startsWith('คืนตู้');
 
 export function dayState(driverId, day, { jobs = [], pickups = [], off = [], rosters = new Set() }) {

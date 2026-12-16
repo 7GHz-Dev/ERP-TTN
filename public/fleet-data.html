@@ -88,7 +88,12 @@ dialog.ds-dlg::backdrop { background: rgba(11, 27, 51, .45); }
 .ds-dlg form { display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; }
 .ds-dlg h2 { margin: 0; font-size: 16px; }
 .ds-dlg .x-close { position: absolute; top: 10px; right: 10px; }
-.ds-pick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.ds-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; list-style: none; margin: 0; padding: 0; }
+.ds-steps li { background: var(--bg); color: var(--muted); border-radius: 8px; padding: 6px; text-align: center; font-size: 12px; }
+.ds-steps li[aria-current="step"] { background: var(--navy); color: white; font-weight: 600; }
+.ds-pick { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+#ds-jobs .btn.ds-thumb { padding: 0; height: 42px; min-width: 54px; overflow: hidden; }
+.ds-thumb img { display: block; object-fit: cover; }
 .ds-pick button { min-height: 38px; border: 1px solid var(--line-strong); border-radius: 8px; background: #fff; font: inherit; font-size: 13px; cursor: pointer; color: var(--text); }
 .ds-pick button[aria-pressed="true"] { background: var(--navy); border-color: var(--navy); color: #fff; font-weight: 600; }
 .ds-photo { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
@@ -96,7 +101,6 @@ dialog.ds-dlg::backdrop { background: rgba(11, 27, 51, .45); }
 .ds-hist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; max-height: 220px; overflow: auto; }
 .ds-hist li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; border-top: 1px solid var(--line-soft); padding-top: 6px; }
 .ds-dlg .btn.orange { justify-content: center; height: 40px; }
-@media (max-width: 640px) { .ds-pick { grid-template-columns: repeat(2, 1fr); } }
 </style>
 </head>
 <body>
