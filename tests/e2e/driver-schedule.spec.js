@@ -422,6 +422,17 @@ test.describe('สถานะงานวันนี้', () => {
     await expect(page.getByRole('dialog', { name: /^ประวัติสถานะตู้/ }).locator('.ds-history-step h3')).toHaveText([
       '1. รับตู้', '2. ลงหรือบรรจุสินค้า', '3. คืนตู้',
     ]);
+    const history = page.getByRole('dialog', { name: /^ประวัติสถานะตู้/ });
+    await expect(history.getByRole('button', { name: 'ย้อนสถานะ', exact: true })).toHaveCount(1);
+    page.once('dialog', (confirm) => confirm.accept());
+    await history.getByRole('button', { name: 'ย้อนสถานะ', exact: true }).click();
+    const returnStep = history.locator('.ds-history-step').nth(2);
+    await expect(returnStep.getByText('ย้อนสถานะแล้ว')).toBeVisible();
+    await expect(returnStep.locator('img:visible')).toHaveCount(1);
+    await history.getByRole('button', { name: 'ปิดหน้าต่าง' }).click();
+    await expect(jobRow(page, 'Y')).toContainText('ลงสินค้าเรียบร้อย');
+    await jobRow(page, 'Y').getByRole('button', { name: 'อัปเดตสถานะ' }).click();
+    await expect(dlg.locator('[data-pick]')).toHaveText(['3.1 คืนตู้เปล่าแล้ว']);
   });
 });
 

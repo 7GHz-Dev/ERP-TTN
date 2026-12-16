@@ -19,7 +19,7 @@ export const JOB_STEPS = [
   { label: 'คืนตู้', statuses: ['คืนตู้เปล่าแล้ว', 'คืนตู้หนักแล้ว'] },
 ];
 export const JOB_STATUS = JOB_STEPS.flatMap((step) => step.statuses);
-export const nextJobStep = (logs) => logs.reduce((next, log) => log.photo_path
+export const nextJobStep = (logs) => logs.reduce((next, log) => !log.reverted_at && log.photo_path
   ? Math.max(next, JOB_STEPS.findIndex((step) => step.statuses.includes(log.status)) + 1)
   : next, 0);
 export const isFinal = (status) => String(status || '').startsWith('คืนตู้');

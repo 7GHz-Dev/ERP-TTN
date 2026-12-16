@@ -105,4 +105,6 @@ it('requires a saved photo before advancing to the next trip step', () => {
   expect(nextJobStep([work, pickup])).toBe(2);
   expect(nextJobStep([returned, work, pickup])).toBe(3);
   expect(nextJobStep([work])).toBe(2);
+  expect(nextJobStep([{ ...returned, reverted_at: '2026-12-16' }, work, pickup])).toBe(2);
+  expect(nextJobStep([{ ...pickup, reverted_at: '2026-12-16' }])).toBe(0);
 });

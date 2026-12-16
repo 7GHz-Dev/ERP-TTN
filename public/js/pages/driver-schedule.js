@@ -9,7 +9,7 @@
 // มุมมอง "สถานะงานวันนี้": อัปเดตสถานะตู้ 6 แบบ + รูปหน้างาน (บังคับ) · ประวัติทุกครั้ง
 // Senior Fleet และบทบาทอื่นดูอย่างเดียว · ทุกจออัปเดตเองเมื่อมีการเปลี่ยนแปลง (Realtime)
 import { sb, rpc } from '../sb.js';
-import { esc, toast, toastError } from '../ui.js';
+import { esc, toast, toastError, confirmDialog } from '../ui.js';
 import { addDays, fmtDate, todayBkk } from '../lib/dates.js';
 import { dayState, DAY_STATUS, JOB_STEPS, nextJobStep, JOB_ASK, isFinal, hasNote, noteMissing, shownStatus as shown } from '../lib/driverDay.js';
 import { shrinkPhoto } from '../lib/photo.js';
@@ -359,7 +359,7 @@ export function mount(root, { user }) {
     if (my !== seq) return;
     if (jb.error) return toastError(jb.error);
     const mine = jb.data.filter((j) => j.drivers?.kind === 'company');
-    const lg = mine.length ? await sb.from('job_status_logs').select('*').in('job_id', mine.map((j) => j.id)).order('at', { ascending: false }) : { data: [] };
+    const lg = mine.length ? await sb.from('job_status_logs').select('*').in('job_id', mine.map((j) => j.id)).order('at', { ascending: false }).order('id', { ascending: false }) : { data: [] };
     if (!alive || my !== seq) return;
     if (lg.error) return toastError(lg.error);
     trips = mine.map((j) => ({ ...j, logs: lg.data.filter((l) => l.job_id === j.id) }))
@@ -393,14 +393,14 @@ export function mount(root, { user }) {
         <div class="tbl-wrap"><table class="tbl" style="min-width: 980px"><thead><tr><th>พขร.</th><th>สถานะล่าสุด</th><th></th><th>Job No. / ตู้</th>
           <th>BL · ลูกค้า</th><th>วันรับตู้</th><th>ทะเบียนรถ (หัว - หาง)</th></tr></thead>
         <tbody id="ds-jobs">${trips.map((j) => {
-          const last = j.logs[0];
+          const last = j.logs.find((log) => !log.reverted_at);
           return `<tr data-job="${j.id}" data-trip-driver="${esc(j.driver_id)}"${tripDriver && j.driver_id !== tripDriver ? ' hidden' : ''}>
             <td class="nw"><span class="mono muted">${esc(j.drivers.code)}</span> · <b>${esc(j.drivers.name.trim())}</b></td>
             <td>${last ? `<span class="badge ${isFinal(last.status) ? 'ok' : 'info'}">${esc(last.status)}</span>
               <div class="muted nw" style="font-size: 12px">${logLine(last)}</div>` : '<span class="muted nw">ยังไม่มีสถานะ</span>'}</td>
             <td class="act"><div class="row" style="gap: 6px; justify-content: center; flex-wrap: nowrap">
               ${canEdit && nextJobStep(j.logs) < JOB_STEPS.length ? `<button class="btn sm orange" type="button" data-update="${j.id}">อัปเดตสถานะ</button>` : ''}
-              ${last ? `<button class="btn sm" type="button" data-hist="${j.id}">ดูรูป</button>` : ''}</div></td>
+              ${j.logs.length ? `<button class="btn sm" type="button" data-hist="${j.id}">ดูรูป</button>` : ''}</div></td>
             <td><div class="mono">${esc(j.job_no)}</div><div class="mono muted">${esc(j.container_no || '')}</div></td>
             <td>${esc(j.bl_no || '–')}<div class="muted">${esc(j.customer || '')}</div></td>
             <td class="nw">${whenLabel(j.effective_date)}</td>
@@ -443,7 +443,7 @@ export function mount(root, { user }) {
     const index = nextJobStep(j.logs);
     const step = JOB_STEPS[index];
     if (!step) return openHistory(j);
-    const receivedLoaded = j.logs.some((log) => log.status === JOB_STEPS[0].statuses[0] && log.photo_path);
+    const receivedLoaded = j.logs.some((log) => !log.reverted_at && log.status === JOB_STEPS[0].statuses[0] && log.photo_path);
     const statuses = index > 0 && receivedLoaded ? step.statuses.slice(0, 1) : step.statuses;
     openPhotoEditor(j, { index, statuses });
   }
@@ -549,6 +549,7 @@ export function mount(root, { user }) {
   }
 
   async function openHistory(j) {
+    const latest = j.logs.find((log) => !log.reverted_at);
     const dlg = openDialog(`${closeBtn}<div class="ds-history">
       <h2 id="hist-h">ประวัติสถานะตู้ ${esc(j.container_no || j.job_no)}</h2>
       <p class="muted">${tripTitle(j)}</p>
@@ -557,7 +558,9 @@ export function mount(root, { user }) {
         return `<section class="ds-history-step"><h3>${i + 1}. ${label}</h3>
           ${entries.map((log) => `<div class="ds-history-entry">
             <div class="row"><strong>${esc(log.status)}</strong><span class="muted">${fmtDate(new Date(log.at).toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' }))} ${logLine(log)}</span>
-              ${canEdit ? `<button class="btn sm" type="button" data-edit-log="${esc(log.id)}">แก้รูป</button>` : ''}</div>
+              ${log.reverted_at ? `<span class="badge warn" title="${esc(log.reverted_by || '')}">ย้อนสถานะแล้ว</span>` : ''}
+              ${canEdit && !log.reverted_at ? `<button class="btn sm" type="button" data-edit-log="${esc(log.id)}">แก้รูป</button>` : ''}
+              ${canEdit && log.id === latest?.id ? '<button class="btn sm danger" type="button" data-undo-log>ย้อนสถานะ</button>' : ''}</div>
             ${log.note ? `<p>${esc(log.note)}</p>` : ''}
             <div class="ds-photo-gallery">${photosOf(log).map((path, index) =>
               `<button class="ds-photo-link" type="button" data-history-photo="${esc(path)}" aria-label="ขยายรูป ${esc(log.status)} ${index + 1}" disabled>
@@ -566,6 +569,8 @@ export function mount(root, { user }) {
           </div>`).join('') || '<p class="muted">ยังไม่มีสถานะ</p>'}</section>`;
       }).join('')}</div>`, 'hist-h');
     dlg.addEventListener('click', (e) => {
+      const undo = e.target.closest('[data-undo-log]');
+      if (undo) return undoStatus(j, latest, dlg, undo);
       const edit = e.target.closest('[data-edit-log]');
       if (edit) return openPhotoEditor(j, { log: j.logs.find((log) => log.id === edit.dataset.editLog), historyDialog: dlg });
       const photo = e.target.closest('[data-history-photo]');
@@ -582,6 +587,26 @@ export function mount(root, { user }) {
       img.hidden = false;
       button.querySelector('span').hidden = true;
       button.disabled = false;
+    }
+  }
+
+  async function undoStatus(j, latest, dlg, button) {
+    if (busy || !latest || !await confirmDialog(`ย้อนสถานะ “${latest.status}” ของตู้ ${j.container_no || j.job_no} หรือไม่?`)) return;
+    busy = true;
+    button.disabled = true;
+    try {
+      const reverted = await rpc('job_status_undo', { p_job: j.id, p_log: latest.id });
+      toast('ย้อนสถานะตู้แล้ว', 'ok');
+      if (dlg.open) {
+        dlg.close();
+        openHistory({ ...j, logs: j.logs.map((log) => log.id === reverted.id ? reverted : log) });
+      }
+    } catch (err) {
+      toastError(err);
+      button.disabled = false;
+    } finally {
+      busy = false;
+      await load();
     }
   }
 
