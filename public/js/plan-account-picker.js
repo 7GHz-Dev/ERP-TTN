@@ -8,9 +8,13 @@ const fields = [
 const compact = (s) => String(s || '').toLowerCase().replace(/[\s-]/g, '');
 export function accountSummary(account) {
   if (!account) return '';
-  const name = account.account_name || account.tax_name || '';
+  const taxName = account.tax_name?.trim();
   const separator = account.bank && account.account_no ? ' · ' : '';
-  return `<span class="acct-summary"><strong>${esc(name)}</strong><small>${esc(account.bank)}${separator}<span class="acct-number">${esc(account.account_no)}</span></small></span>`;
+  return `<span class="acct-summary">
+    ${account.account_name ? `<strong>${esc(account.account_name)}</strong>` : ''}
+    ${taxName ? `<small class="acct-tax-name">ผู้เสียภาษี ${esc(taxName)}</small>` : ''}
+    <small>${esc(account.bank)}${separator}<span class="acct-number">${esc(account.account_no)}</span></small>
+  </span>`;
 }
 
 async function savedAccounts() {

@@ -329,7 +329,7 @@ async function planWith(company, partner) {
 test('Senior copies separate company and partner disbursements with one freight amount per container', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const [c] = await sql(`${DRIVER_SQL} where d.code = 'C01'`);
-  const [p] = await sql(PAYEE_SQL.replace('select d.id,', 'select pp.bank, pp.account_no, pp.account_name, d.id,'));
+  const [p] = await sql(PAYEE_SQL.replace('select d.id,', 'select pp.bank, pp.account_no, pp.account_name, pp.tax_name, d.id,'));
   await planWith(c, p);
   const [box0, box1] = await sql('select job_no, container_no from public.jobs where id = any($1) order by job_no', [jobs.map((j) => j.id)]);
   const clip = async () => (await page.evaluate(() => navigator.clipboard.readText())).split(String.fromCharCode(13)).join('');
@@ -358,6 +358,9 @@ test('Senior copies separate company and partner disbursements with one freight 
   expect(await tableWrap.evaluate((el) => el.scrollWidth)).toBeGreaterThan(390);
   expect(await tableWrap.evaluate((el) => el.clientWidth)).toBeLessThanOrEqual(390);
   const payee = row(1).locator('[data-payee-cell]');
+  const taxName = payee.locator('.acct-tax-name');
+  if (p.tax_name?.trim()) await expect(taxName).toHaveText(`ผู้เสียภาษี ${p.tax_name.trim()}`);
+  else await expect(taxName).toHaveCount(0);
   expect((await payee.boundingBox()).width).toBeGreaterThanOrEqual(240);
   expect(await payee.locator('.acct-number').evaluate((el) => el.getClientRects().length)).toBe(1);
   await page.setViewportSize({ width: 1280, height: 900 });
