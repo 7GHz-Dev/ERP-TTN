@@ -64,6 +64,7 @@ export function mount(root, { user }) {
   let rosterRows = [];
   let reqs = [];        // คำขอแก้ไขของช่วงวันในตาราง (ใหม่สุดก่อน)
   let trips = [];       // สถานะงานวันนี้: ตู้ + ประวัติ (ใหม่สุดก่อน)
+  let tripDriver = '';
   const photoUrls = new Map();
   let busy = false;     // กำลังบันทึก: ไม่โหลดทับ
   let alive = true;
@@ -402,17 +403,26 @@ export function mount(root, { user }) {
 
   function renderToday() {
     const p = parts(day);
+    const tripDrivers = new Map(trips.map((j) => [j.driver_id, j.drivers]));
+    if (!tripDrivers.has(tripDriver)) tripDriver = '';
+    const driverOptions = [...tripDrivers].sort(([, a], [, b]) => a.code.localeCompare(b.code));
     frame(`
       <section class="card">
         <div class="hd"><div class="grow"><h2>สถานะงาน พขร. บริษัท · ${p.w} ${p.d} ${p.m} ${Number(day.slice(0, 4)) + 543}</h2>
           <p class="muted">ตู้ที่ Senior Fleet จัด พขร. รถบริษัทไว้ วันรับตู้วันนี้ และตู้ย้อนหลัง ${BACK} วันที่ยังไม่คืนตู้ ·
-            ${canEdit ? 'อัปเดตสถานะต้องแนบรูปหน้างานทุกครั้ง' : 'ดูอย่างเดียว'}</p></div></div>
+            ${canEdit ? 'อัปเดตสถานะต้องแนบรูปหน้างานทุกครั้ง' : 'ดูอย่างเดียว'}</p></div>
+          <div class="field"><label for="ds-trip-driver">กรองคนขับ</label>
+            <select class="in" id="ds-trip-driver"${driverOptions.length ? '' : ' disabled'}>
+              <option value="">ทุกคนที่มีงาน</option>
+              ${driverOptions.map(([id, driver]) => `<option value="${esc(id)}"${id === tripDriver ? ' selected' : ''}>${esc(driver.code)} · ${esc(driver.name.trim())}</option>`).join('')}
+            </select>
+          </div></div>
         <div class="tbl-wrap"><table class="tbl" style="min-width: 980px"><thead><tr><th>พขร.</th><th>สถานะล่าสุด</th><th></th><th>Job No. / ตู้</th>
           <th>BL · ลูกค้า</th><th>วันรับตู้</th><th>ทะเบียนรถ (หัว - หาง)</th></tr></thead>
         <tbody id="ds-jobs">${trips.map((j) => {
           const last = j.logs[0];
           const src = thumbnailUrl(last);
-          return `<tr data-job="${j.id}">
+          return `<tr data-job="${j.id}" data-trip-driver="${esc(j.driver_id)}"${tripDriver && j.driver_id !== tripDriver ? ' hidden' : ''}>
             <td class="nw"><span class="mono muted">${esc(j.drivers.code)}</span> · <b>${esc(j.drivers.name.trim())}</b></td>
             <td>${last ? `<span class="badge ${isFinal(last.status) ? 'ok' : 'info'}">${esc(last.status)}</span>
               <div class="muted nw" style="font-size: 12px">${logLine(last)}</div>` : '<span class="muted nw">ยังไม่มีสถานะ</span>'}</td>
@@ -586,6 +596,13 @@ export function mount(root, { user }) {
     if (e.target.id === 'ds-to') draft.to = e.target.value;
   }
   function onChange(e) {
+    if (e.target.id === 'ds-trip-driver') {
+      tripDriver = e.target.value;
+      for (const row of root.querySelectorAll('#ds-jobs [data-trip-driver]')) {
+        row.hidden = Boolean(tripDriver && row.dataset.tripDriver !== tripDriver);
+      }
+      return;
+    }
     if (e.target.id === 'ds-date' && isDate(e.target.value)) {
       day = e.target.value;
       syncUrl();

@@ -342,6 +342,13 @@ test.describe('สถานะงานวันนี้', () => {
     await expect(jobRow(page, 'T')).toContainText(tripJobs.T.container_no);
     await expect(jobRow(page, 'T')).toContainText('ยังไม่มีสถานะ');
     await expect(jobRow(page, 'Y')).toBeVisible(); // ตู้เมื่อวานที่ยังไม่คืนตู้
+    const driverFilter = page.getByLabel('กรองคนขับ');
+    const driverId = await jobRow(page, 'T').getAttribute('data-trip-driver');
+    await driverFilter.selectOption(driverId);
+    await expect(jobRow(page, 'T')).toBeVisible();
+    await expect(jobRow(page, 'Y')).toBeHidden();
+    await driverFilter.selectOption('');
+    await expect(jobRow(page, 'Y')).toBeVisible();
 
     await jobRow(page, 'T').getByRole('button', { name: 'อัปเดตสถานะ' }).click();
     const dlg = page.getByRole('dialog', { name: /^อัปเดตสถานะตู้/ });
