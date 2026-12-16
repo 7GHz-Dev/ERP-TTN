@@ -341,14 +341,12 @@ test.describe('สถานะงานวันนี้', () => {
     await expect(page.getByRole('button', { name: 'สถานะงานวันนี้' })).toHaveAttribute('aria-pressed', 'true');
     await expect(jobRow(page, 'T')).toContainText(tripJobs.T.container_no);
     await expect(jobRow(page, 'T')).toContainText('ยังไม่มีสถานะ');
-    await expect(jobRow(page, 'Y')).toBeVisible(); // ตู้เมื่อวานที่ยังไม่คืนตู้
+    await expect(jobRow(page, 'Y')).toHaveCount(0);
     const driverFilter = page.getByLabel('กรองคนขับ');
+    await expect(driverFilter.locator('option', { hasText: /^C06/ })).toHaveCount(0);
     const driverId = await jobRow(page, 'T').getAttribute('data-trip-driver');
     await driverFilter.selectOption(driverId);
     await expect(jobRow(page, 'T')).toBeVisible();
-    await expect(jobRow(page, 'Y')).toBeHidden();
-    await driverFilter.selectOption('');
-    await expect(jobRow(page, 'Y')).toBeVisible();
 
     await jobRow(page, 'T').getByRole('button', { name: 'อัปเดตสถานะ' }).click();
     const dlg = page.getByRole('dialog', { name: /^อัปเดตสถานะตู้/ });
@@ -387,9 +385,15 @@ test.describe('สถานะงานวันนี้', () => {
     await ctx.close();
   });
 
-  test("yesterday's container stays on the list until it is returned", async ({ page }) => {
+  test('switching the pickup date shows only its containers and drivers', async ({ page }) => {
     await loginAs(page, 'readiness');
     await page.goto(`/fleet-data?view=today&date=${T}`);
+    await expect(jobRow(page, 'T')).toBeVisible();
+    await expect(jobRow(page, 'Y')).toHaveCount(0);
+    await page.locator('#ds-date').fill(Y);
+    await expect(jobRow(page, 'Y')).toBeVisible();
+    await expect(jobRow(page, 'T')).toHaveCount(0);
+    await expect(page.getByLabel('กรองคนขับ').locator('option', { hasText: /^C05/ })).toHaveCount(0);
     const dlg = page.getByRole('dialog', { name: /^อัปเดตสถานะตู้/ });
     for (const status of ['รับตู้สินค้าแล้ว', 'ลงสินค้าเรียบร้อย', 'คืนตู้เปล่าแล้ว']) {
       await jobRow(page, 'Y').getByRole('button', { name: 'อัปเดตสถานะ' }).click();
@@ -400,11 +404,9 @@ test.describe('สถานะงานวันนี้', () => {
       await expect(dlg).toBeHidden();
       if (status !== 'คืนตู้เปล่าแล้ว') await expect(jobRow(page, 'Y')).toContainText(status);
     }
-    await expect(jobRow(page, 'Y')).toHaveCount(0);
-    await expect(jobRow(page, 'T')).toBeVisible();
-    // ประวัติของตู้วันนี้อยู่ในหน้าต่างอัปเดต
-    await jobRow(page, 'T').getByRole('button', { name: 'อัปเดตสถานะ' }).click();
-    await expect(page.getByRole('dialog', { name: /^อัปเดตสถานะตู้/ }).locator('.ds-hist li')).toHaveCount(1);
+    await expect(jobRow(page, 'Y')).toContainText('คืนตู้เปล่าแล้ว');
+    await jobRow(page, 'Y').getByRole('button', { name: 'ประวัติ 3' }).click();
+    await expect(page.getByRole('dialog', { name: /^ประวัติสถานะตู้/ }).locator('.ds-hist li')).toHaveCount(3);
   });
 });
 

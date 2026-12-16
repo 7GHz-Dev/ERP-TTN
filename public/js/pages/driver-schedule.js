@@ -30,7 +30,6 @@ const isSun = (iso) => parts(iso).sun;   // วันอาทิตย์ = ว
 const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
 const hhmm = (ts) => new Date(ts).toLocaleTimeString('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit' });
 const ddmm = (iso) => fmtDate(iso).slice(0, 5);
-const BACK = 3;   // สถานะงานวันนี้: ตู้ย้อนหลังที่ยังไม่คืนตู้ (1 เที่ยวใช้ 2 วัน · เผื่อเที่ยวที่ช้า)
 
 
 // ข้อความ + สีของช่องในตาราง / ป้ายใน pop-up
@@ -357,8 +356,7 @@ export function mount(root, { user }) {
   async function loadToday(my) {
     const jb = await sb.from('jobs')
       .select('id, job_no, container_no, bl_no, customer, effective_date, driver_id, drivers(code, name, kind, heads(plate, province, trailers(plate, province)))')
-      .eq('kind', 'TR').in('status', IN_PLAN).not('driver_id', 'is', null).gte('effective_date', addDays(day, -BACK)).lte('effective_date', day)
-      .order('effective_date', { ascending: false });
+      .eq('kind', 'TR').in('status', IN_PLAN).not('driver_id', 'is', null).eq('effective_date', day);
     if (my !== seq) return;
     if (jb.error) return toastError(jb.error);
     const mine = jb.data.filter((j) => j.drivers?.kind === 'company');
@@ -366,8 +364,7 @@ export function mount(root, { user }) {
     if (!alive || my !== seq) return;
     if (lg.error) return toastError(lg.error);
     trips = mine.map((j) => ({ ...j, logs: lg.data.filter((l) => l.job_id === j.id) }))
-      .filter((j) => j.effective_date === day || nextJobStep(j.logs) < JOB_STEPS.length)
-      .sort((a, b) => b.effective_date.localeCompare(a.effective_date) || a.drivers.code.localeCompare(b.drivers.code));
+      .sort((a, b) => a.drivers.code.localeCompare(b.drivers.code));
     renderToday();
     const paths = [...new Set(trips.map((j) => j.logs[0]?.photo_path).filter((path) => path && !photoUrls.has(path)))];
     if (!paths.length) return;
@@ -409,7 +406,7 @@ export function mount(root, { user }) {
     frame(`
       <section class="card">
         <div class="hd"><div class="grow"><h2>สถานะงาน พขร. บริษัท · ${p.w} ${p.d} ${p.m} ${Number(day.slice(0, 4)) + 543}</h2>
-          <p class="muted">ตู้ที่ Senior Fleet จัด พขร. รถบริษัทไว้ วันรับตู้วันนี้ และตู้ย้อนหลัง ${BACK} วันที่ยังไม่คืนตู้ ·
+          <p class="muted">ตู้ที่จัด พขร. รถบริษัทไว้ตามวันรับตู้ที่เลือก ·
             ${canEdit ? 'อัปเดตสถานะต้องแนบรูปหน้างานทุกครั้ง' : 'ดูอย่างเดียว'}</p></div>
           <div class="field"><label for="ds-trip-driver">กรองคนขับ</label>
             <select class="in" id="ds-trip-driver"${driverOptions.length ? '' : ' disabled'}>
