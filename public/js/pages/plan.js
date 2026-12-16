@@ -53,6 +53,8 @@ async function mountPlan() {
     // Column choices still work for the current page if browser storage is unavailable.
   }
   let jobs = [];
+  let waitReason;
+  let loadId = 0;
   let blJobs = new Map(); // bl_no → ตู้ทั้งหมดของ BL KOLA (หารน้ำหนักตามเอกสาร)
   let drivers = [];
   let planDay = null;
@@ -215,34 +217,60 @@ async function mountPlan() {
     rows: g.list.map((x) => ({ job_id: x.id, container_no: x.container_no, driver: x.driver_id ? driverById(x.driver_id) : null })),
   });
 
+  async function waitingFor(date) {
+    const pendingJobs = (status) => sb.from('jobs').select('id', { count: 'exact', head: true })
+      .eq('kind', 'TR').eq('status', status).eq('effective_date', date);
+    const [draft, incomplete, kola] = await Promise.all([
+      pendingJobs('draft'),
+      pendingJobs('wait_info'),
+      sb.from('kola_plan_rounds').select('id', { count: 'exact', head: true })
+        .eq('status', 'pending').contains('ops', JSON.stringify([{ rows: [{ plan_date: date }] }])),
+    ]);
+    if (draft.count) return ['รอ Sale ยืนยันงาน', `${draft.count} ตู้รอ Sale ตรวจและยืนยันในหน้า Draft ใบแจ้งหนี้`];
+    if (kola.count) return ['รอ Sale KOLA รับทราบงาน', 'ERP KOLA ส่งงานมาแล้ว รอ Sale KOLA รับทราบก่อนนำเข้าแพลน'];
+    if (incomplete.count) return ['รอข้อมูลให้ครบ', `${incomplete.count} ตู้รอข้อมูลเพิ่มเติมก่อนที่ Sale จะยืนยันงานได้`];
+    if (draft.error || incomplete.error || kola.error) {
+      return ['ยังตรวจสอบสถานะที่รอไม่ได้', 'ลองโหลดหน้าใหม่เพื่อดูสถานะล่าสุด'];
+    }
+    return ['รอลูกค้าแจ้งงาน', 'ยังไม่มีงานลากตู้เข้าระบบสำหรับวันรับตู้ที่เลือก'];
+  }
+
   async function load() {
-    const from = addDays(day, -1);
-    const to = addDays(day, 3);
+    const id = ++loadId;
+    const date = day;
+    const from = addDays(date, -1);
+    const to = addDays(date, 3);
     const [j, pd, near, pds, dv, un, rr, settings, pc] = await Promise.all([
-      sb.from('jobs').select(`*, job_weights(kg, by_name, at), ${PAYMENT_FIELDS}`).eq('kind', 'TR').in('status', IN_PLAN).eq('effective_date', day).order('bl_no').order('job_no'),
-      sb.from('plan_days').select('*').eq('plan_date', day).maybeSingle(),
+      sb.from('jobs').select(`*, job_weights(kg, by_name, at), ${PAYMENT_FIELDS}`).eq('kind', 'TR').in('status', IN_PLAN).eq('effective_date', date).order('bl_no').order('job_no'),
+      sb.from('plan_days').select('*').eq('plan_date', date).maybeSingle(),
       sb.from('jobs').select('driver_id, effective_date').eq('kind', 'TR').in('status', IN_PLAN).not('driver_id', 'is', null)
         .gte('effective_date', from).lte('effective_date', to),
       sb.from('plan_days').select('plan_date, status').gte('plan_date', from).lte('plan_date', to),
       sb.from('drivers').select(DRIVER_FIELDS).order('code'),
-      sb.from('driver_day_status').select('driver_id, day, status').gte('day', day).lte('day', addDays(day, 2)),
-      sb.from('driver_rosters').select('day').gte('day', day).lte('day', addDays(day, 2)),
+      sb.from('driver_day_status').select('driver_id, day, status').gte('day', date).lte('day', addDays(date, 2)),
+      sb.from('driver_rosters').select('day').gte('day', date).lte('day', addDays(date, 2)),
       canReadCost ? sb.from('company_freight_settings').select('amount').single() : { data: null },
       sb.from('jobs').select('effective_date').eq('kind', 'TR').eq('plan_cancel', 'requested'),
     ]);
+    if (id !== loadId) return;
     const err = [j, pd, near, pds, dv, un, rr, pc, settings].find((r) => r.error);
     if (err) return toastError(err.error);
-    companyDefault = settings.data?.amount;
-    jobs = j.data;
+    const reason = j.data.length ? null : await waitingFor(date);
+    if (id !== loadId) return;
     // น้ำหนักตามเอกสาร: ตู้ทั้งหมดของ BL KOLA (ทุกวัน · ไม่นับที่ยกเลิก) ใช้หารน้ำหนักรวม BL → lib/weight.js docWeight
-    const kolaBls = [...new Set(jobs.filter((x) => x.source === 'KOLA' && x.bl_no).map((x) => x.bl_no))];
-    blJobs = new Map();
+    const kolaBls = [...new Set(j.data.filter((x) => x.source === 'KOLA' && x.bl_no).map((x) => x.bl_no))];
+    const siblingsByBl = new Map();
     if (kolaBls.length) {
       const sib = await sb.from('jobs').select('bl_no, source, cargo_weight_kg').eq('kind', 'TR').eq('source', 'KOLA')
         .neq('status', 'cancelled').in('bl_no', kolaBls);
+      if (id !== loadId) return;
       if (sib.error) return toastError(sib.error);
-      for (const x of sib.data) blJobs.set(x.bl_no, [...(blJobs.get(x.bl_no) || []), x]);
+      for (const x of sib.data) siblingsByBl.set(x.bl_no, [...(siblingsByBl.get(x.bl_no) || []), x]);
     }
+    jobs = j.data;
+    blJobs = siblingsByBl;
+    waitReason = reason;
+    companyDefault = settings.data?.amount;
     planDay = pd.data;
     drivers = dv.data;
     const perDay = new Map();
@@ -394,7 +422,12 @@ async function mountPlan() {
         }).join('');
     }).join('');
     contactObserver.disconnect();
-    $('#rows').innerHTML = rows || `<tr><td data-empty-plan class="muted">ไม่มีงานลากตู้ที่ Sale ตรวจแล้วสำหรับวันรับตู้ ${fmtDate(day)}</td></tr>`;
+    $('#rows').innerHTML = rows || (waitReason ? `<tr><td data-empty-plan class="plan-empty">
+      <div class="plan-wait" role="status">
+        <strong>${esc(waitReason[0])}</strong>
+        <span class="muted">วันรับตู้ ${fmtDate(day)} · ${esc(waitReason[1])}</span>
+      </div></td></tr>` : '');
+
 
     applyColumns();
     for (const contact of root.querySelectorAll('.picked-contact')) contactObserver.observe(contact);
@@ -590,6 +623,7 @@ async function mountPlan() {
   async function changeDay(d) {
     if (dirty && !(await confirmDialog('มีการแก้ไขที่ยังไม่บันทึก เปลี่ยนวันโดยไม่บันทึก?'))) return render();
     day = d;
+    waitReason = null;
     url.searchParams.set('date', day);
     history.replaceState(null, '', url);
     await load();
