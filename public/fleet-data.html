@@ -83,10 +83,11 @@ table.dgrid .ds-send { height: 28px; padding: 0 4px; font-size: 12px; width: 100
   background: #FFFBEB; color: #92400E; border: 1px solid var(--orange); font-weight: 600; }
 table.dgrid .ds-send:hover { background: var(--orange); color: var(--orange-fg); }
 /* สถานะงานวันนี้: หน้าต่างอัปเดตสถานะตู้ */
-dialog.ds-dlg { width: min(560px, calc(100vw - 24px)); border: 0; border-radius: 14px; padding: 0; box-shadow: 0 16px 48px rgba(17, 24, 39, .28); }
+dialog.ds-dlg { width: min(1120px, calc(100% - 24px)); max-width: none; max-height: calc(100dvh - 24px); border: 0; border-radius: 14px; padding: 0; box-shadow: 0 16px 48px rgba(17, 24, 39, .28); }
 dialog.ds-dlg::backdrop { background: rgba(11, 27, 51, .45); }
-.ds-dlg form { display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; }
-.ds-dlg h2 { margin: 0; font-size: 16px; }
+.ds-dlg form { display: flex; flex-direction: column; gap: 12px; padding: 18px 20px 0; }
+.ds-dlg form > p, .ds-photo-actions p { margin: 0; }
+.ds-dlg h2 { margin: 0; padding-inline-end: 38px; font-size: 18px; }
 .ds-dlg .x-close { position: absolute; top: 10px; right: 10px; }
 .ds-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; list-style: none; margin: 0; padding: 0; }
 .ds-steps li { background: var(--bg); color: var(--muted); border-radius: 8px; padding: 6px; text-align: center; font-size: 12px; }
@@ -95,8 +96,6 @@ dialog.ds-dlg::backdrop { background: rgba(11, 27, 51, .45); }
 .ds-pick button:only-child { grid-column: 1 / -1; }
 .ds-pick button { min-height: 38px; border: 1px solid var(--line-strong); border-radius: 8px; background: #fff; font: inherit; font-size: 13px; cursor: pointer; color: var(--text); }
 .ds-pick button[aria-pressed="true"] { background: var(--navy); border-color: var(--navy); color: #fff; font-weight: 600; }
-.ds-photo { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.ds-photo img { width: 96px; height: 72px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
 .ds-history { padding: 18px 20px; display: grid; gap: 12px; }
 .ds-history p { margin: 0; }
 .ds-history-step { border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: grid; gap: 8px; }
@@ -104,11 +103,13 @@ dialog.ds-dlg::backdrop { background: rgba(11, 27, 51, .45); }
 .ds-history-entry .row { flex-wrap: wrap; gap: 6px; }
 .ds-history-entry .muted { font-size: 12px; }
 .ds-history-entry + .ds-history-entry { border-top: 1px solid var(--line); padding-top: 8px; }
-.ds-photo-gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin-top: 8px; }
-.ds-photo-link { padding: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--bg); cursor: zoom-in; }
-.ds-photo-link img { display: block; width: 100%; height: 130px; object-fit: cover; }
+.ds-photo, .ds-photo-gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 12px; align-items: start; }
+.ds-photo-gallery { margin-top: 8px; }
+.ds-photo-link { width: 100%; padding: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--bg); cursor: zoom-in; }
+.ds-photo-link img { display: block; width: 100%; height: auto; max-height: 65dvh; object-fit: contain; }
 .ds-enlarged-photo { display: block; width: 100%; max-height: 75vh; object-fit: contain; }
-#dlg-prev > div { display: grid; gap: 4px; }
+#dlg-prev > div { display: grid; gap: 6px; justify-items: start; }
+.ds-photo-actions { position: sticky; bottom: 0; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px 12px; margin: 0 -20px; padding: 10px 20px; border-top: 1px solid var(--line); background: var(--card); }
 .ds-dlg .btn.orange { justify-content: center; height: 40px; }
 </style>
 </head>

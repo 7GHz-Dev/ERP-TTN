@@ -433,6 +433,12 @@ export function mount(root, { user }) {
     return new Map((data || []).map((photo) => [photo.path, photo.signedUrl]));
   }
 
+  function showFullPhoto(img) {
+    openDialog(`${closeBtn}<div class="ds-history">
+      <h2 id="pv-h">${esc(img.alt)}</h2><img class="ds-enlarged-photo" src="${esc(img.src)}" alt="${esc(img.alt)}">
+      </div>`, 'pv-h');
+  }
+
   function openUpdate(j) {
     const index = nextJobStep(j.logs);
     const step = JOB_STEPS[index];
@@ -458,8 +464,8 @@ export function mount(root, { user }) {
       <div class="field"><label for="dlg-file">รูปหน้างาน</label><input id="dlg-file" type="file" accept="image/*" multiple></div>
       <div class="ds-photo" id="dlg-prev"></div>
       ${log ? '' : '<div class="field"><label for="dlg-note">หมายเหตุ</label><input class="in" id="dlg-note" placeholder="ไม่บังคับ"></div>'}
-      <button class="btn orange" type="submit" disabled>บันทึก</button>
-      <p class="muted">แนบรูปหน้างานอย่างน้อย 1 รูป</p>
+      <div class="ds-photo-actions"><p class="muted">แนบรูปหน้างานอย่างน้อย 1 รูป</p>
+        <button class="btn orange" type="submit" disabled>บันทึก</button></div>
       </form>`, 'dlg-h');
     const form = dlg.querySelector('form');
     const input = form.querySelector('#dlg-file');
@@ -468,7 +474,8 @@ export function mount(root, { user }) {
     const ready = () => { save.disabled = submitting || !pick || !photos.length; };
     const renderPreviews = () => {
       preview.innerHTML = photos.map((photo, i) => `<div>
-        ${photo.url ? `<img src="${esc(photo.url)}" alt="ตัวอย่างรูปหน้างาน ${i + 1}">` : `<span>รูปที่ ${i + 1}</span>`}
+        ${photo.url ? `<button class="ds-photo-link" type="button" data-preview-photo aria-label="ขยายรูปที่ ${i + 1}">
+          <img src="${esc(photo.url)}" alt="ตัวอย่างรูปหน้างาน ${i + 1}"></button>` : `<span>รูปที่ ${i + 1}</span>`}
         <button class="btn sm" type="button" data-remove-photo="${i}"${submitting ? ' disabled' : ''}>เอารูปที่ ${i + 1} ออก</button>
         </div>`).join('');
       ready();
@@ -490,6 +497,7 @@ export function mount(root, { user }) {
     form.addEventListener('click', (e) => {
       const button = e.target.closest('button');
       if (!button || submitting) return;
+      if (button.hasAttribute('data-preview-photo')) return showFullPhoto(button.querySelector('img'));
       if (button.dataset.pick) {
         pick = button.dataset.pick;
         for (const choice of form.querySelectorAll('[data-pick]')) choice.setAttribute('aria-pressed', String(choice === button));
@@ -562,9 +570,7 @@ export function mount(root, { user }) {
       if (edit) return openPhotoEditor(j, { log: j.logs.find((log) => log.id === edit.dataset.editLog), historyDialog: dlg });
       const photo = e.target.closest('[data-history-photo]');
       const img = photo?.querySelector('img');
-      if (img?.src) openDialog(`${closeBtn}<div class="ds-history">
-        <h2 id="pv-h">${esc(img.alt)}</h2><img class="ds-enlarged-photo" src="${esc(img.src)}" alt="${esc(img.alt)}">
-        </div>`, 'pv-h');
+      if (img?.src) showFullPhoto(img);
     });
     const urls = await signedPhotos(j.logs.flatMap(photosOf));
     if (!dlg.open) return;
