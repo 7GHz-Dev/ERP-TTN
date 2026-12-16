@@ -1,6 +1,3 @@
-// ค่าขนส่งในหน้า Transport plan (ผู้ใช้กำหนด 15 ธ.ค. 69) — ตาราง job_costs ผ่าน plan_set_cost
-//   รถร่วม: ค่าขนส่ง + ค่าขนส่งเพิ่มเติม = ยอดก่อนหัก ณ ที่จ่าย 1% (ไม่มี VAT) → ยอดโอน = หลังหัก (ใช้ในข้อความตั้งเบิก)
-//   รถบริษัท: เงินทดรองจ่าย ไม่มี WHT · ยังไม่กรอก = 5,000
 import { lineAmounts } from './money.js';
 
 export const ADVANCE_DEFAULT = 5000;
@@ -21,7 +18,13 @@ export function netTransfer(freight, extra) {
   return lineAmounts({ unit: 1, unit_price: n(freight) + (n(extra) ?? 0), vat_rate: 0, wht_rate: 1 }).net;
 }
 
-export const advanceOf = (cost) => n(cost?.advance) ?? ADVANCE_DEFAULT;
+// Some older partner costs have a separate supplement. Show it in the editable total.
+export function partnerFreight(cost) {
+  if (cost?.freight == null && cost?.extra == null) return null;
+  return (Math.round(Number(cost.freight ?? 0) * 100) + Math.round(Number(cost.extra ?? 0) * 100)) / 100;
+}
+
+export const advanceOf = (cost, defaultAmount = ADVANCE_DEFAULT) => n(cost?.advance) ?? Number(defaultAmount);
 
 export const bahtText = (v) => {
   const x = Number(v);

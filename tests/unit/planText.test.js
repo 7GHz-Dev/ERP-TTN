@@ -1,6 +1,6 @@
 // ข้อความคัดลอกจากหน้า Transport plan: ส่ง SHIPME (ทั้ง BL) และส่งให้ พขร. รายคน · ทะเบียนหัวลาก - หาง
 import { describe, it, expect } from 'vitest';
-import { platesOf, shipmeText, driverText, disburseText } from '../../public/js/lib/planText.js';
+import { platesOf, shipmeText, driverText, disburseText, companyDisburseText } from '../../public/js/lib/planText.js';
 
 const company = (over = {}) => ({
   kind: 'company', name: 'TEST พขร หนึ่ง', phone: '081-000-0001',
@@ -114,4 +114,16 @@ describe('disburseText', () => {
       'บัญชีธนาคาร : -', 'เลขบัญชี : -', 'ชื่อบัญชี : -', 'ยอดโอน : 22,109.67 บาท',
     ].join('\n'));
   });
+});
+
+it('copies the full company fare per container with the assigned driver', () => {
+  const message = companyDisburseText('2026-12-16', [
+    { bl: 'BL001', container_no: 'TEST001', driver: company(), amount: 5000 },
+    { bl: 'BL002', container_no: 'TEST002', driver: company(), amount: 6200.5 },
+  ]);
+  expect(message).toContain('เบิกค่าขนส่งรถบริษัท วันที่ 16/12/2569');
+  expect(message).toContain('ค่าขนส่ง : 5,000 บาท\n\n2.\nBL : BL002');
+  expect(message).toContain('เลขตู้ : TEST002');
+  expect(message).toContain('ค่าขนส่ง : 6,200.50 บาท');
+  expect(message).not.toContain('เลขบัญชี');
 });

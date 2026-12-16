@@ -47,3 +47,14 @@ export function disburseText(day, rows) {
     `ยอดโอน : ${bahtText(r.net)} บาท`,
   ])].join('\n');
 }
+
+export function companyDisburseText(day, rows) {
+  return [`เบิกค่าขนส่งรถบริษัท วันที่ ${thaiDate(day)}`, 'ดังนี้', ...rows.flatMap((r, i) => [
+    ...(i ? [''] : []), `${i + 1}.`,
+    `BL : ${orDash(r.bl)}`,
+    `เลขตู้ : ${orDash(r.container_no)}`,
+    `ชื่อพขร : ${orDash(r.driver?.name)}`,
+    `ทะเบียน : ${platesOf(r.driver) || '-'}`,
+    `ค่าขนส่ง : ${bahtText(r.amount)} บาท`,
+  ])].join('\n');
+}

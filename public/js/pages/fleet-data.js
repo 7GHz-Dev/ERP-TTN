@@ -5,6 +5,7 @@
 import { initPage, hasRole } from '../shell.js';
 import { sb, rpc } from '../sb.js';
 import { esc, toast, toastError, confirmDialog } from '../ui.js';
+import { bahtText, parseBaht } from '../lib/planCost.js';
 import { readFleetBook, exportUrl } from '../lib/fleetSheet.js';
 import { mount as mountSchedule } from './driver-schedule.js';
 
@@ -29,6 +30,7 @@ const panel = document.getElementById('panel');
 const wanted = new URL(location.href).searchParams.get('topic');
 let topic = topicOf(wanted) ? wanted : 'schedule';   // ลิงก์เก่า ?topic=unavail (วันไม่ว่าง) เปิดแท็บ 1
 let data = { drivers: [], heads: [], trailers: [], payees: {} };
+let companyDefault;
 let editing = null; // null = ปิดฟอร์ม · {} = เพิ่มใหม่ · แถว = แก้ไข
 let q = '';
 let schedule = null; // แท็บ 1 ที่เปิดอยู่ ({ destroy })
@@ -45,14 +47,16 @@ const status = (on, yes, no) => (on ? `<span class="badge ok">${yes}</span>` : `
 const free = '<span class="badge warn">ว่าง</span>';
 
 async function load() {
-  const [d, h, t, y] = await Promise.all([
+  const [d, h, t, settings, y] = await Promise.all([
     sb.from('drivers').select('*').order('code'),
     sb.from('heads').select('*').order('plate'),
     sb.from('trailers').select('*').order('plate'),
+    sb.from('company_freight_settings').select('amount').single(),
     canSeePay ? sb.from('partner_payees').select('*') : { data: [] },
   ]);
-  const err = d.error || h.error || t.error || y.error;
+  const err = d.error || h.error || t.error || y.error || settings.error;
   if (err) return toastError(err);
+  companyDefault = settings.data.amount;
   data = { drivers: d.data, heads: h.data, trailers: t.data, payees: Object.fromEntries(y.data.map((x) => [x.driver_id, x])) };
   renderSide();
   render();
@@ -103,6 +107,11 @@ const tableCard = (t) => `
       <input class="in" type="search" id="q" aria-label="ค้นหาในหัวข้อนี้" placeholder="ค้นหา">
       <button class="btn primary" type="button" id="add"${canEdit ? '' : ' hidden'}>+ ${esc(t.add)}</button>
     </div>
+    ${t.key === 'drivers' && companyDefault != null ? `<form id="company-freight" class="bd row">
+      <label for="default-freight">ค่าขนส่งเริ่มต้นรถบริษัท (บาท/ตู้)</label>
+      <input class="in" id="default-freight" name="amount" inputmode="decimal" required value="${bahtText(companyDefault)}"${canEdit ? '' : ' readonly'}>
+      ${canEdit ? '<button type="submit" class="btn sm">บันทึกค่าเริ่มต้น</button>' : ''}
+    </form>` : ''}
     <form id="editor" class="bd" autocomplete="off" hidden></form>
     <div class="tbl-wrap"><table class="tbl"><thead id="head"></thead><tbody id="rows"></tbody></table></div>
   </section>`;
@@ -267,8 +276,19 @@ panel.addEventListener('submit', async (e) => {
   if (topic === 'schedule') return;
   e.preventDefault();
   const btn = e.target.querySelector('[type="submit"]');
+  if (!canEdit || !btn) return;
   btn.disabled = true;
-  try { await save(e.target); } catch (err) { toastError(err); }
+  try {
+    if (e.target.id === 'company-freight') {
+      const input = e.target.elements.amount;
+      const parsed = parseBaht(input.value);
+      if (!parsed.ok || parsed.amount == null) throw new Error(parsed.error || 'กรุณากรอกค่าขนส่งเริ่มต้น');
+      const result = check(await sb.from('company_freight_settings').update({ amount: parsed.amount }).eq('singleton', true).select('amount').single());
+      companyDefault = result.data.amount;
+      input.value = bahtText(companyDefault);
+      toast('บันทึกค่าขนส่งเริ่มต้นรถบริษัทแล้ว', 'ok');
+    } else await save(e.target);
+  } catch (err) { toastError(err); }
   if (btn.isConnected) btn.disabled = false;
 });
 panel.addEventListener('click', (e) => {

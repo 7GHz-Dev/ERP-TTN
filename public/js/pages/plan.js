@@ -3,15 +3,13 @@
 // ชิป "รถว่าง N คัน" ของวันที่เลือกและอีก 2 วัน (สูตรใน lib/freeTrucks.js) · รถบริษัทเลือกได้เฉพาะคนพร้อมรับงาน: Fleet Officer ตั้งสถานะ
 // และส่งยืนยันรายชื่อของวันนั้นที่หน้า จัดการ พขร. ก่อน (ยังไม่ส่ง = ชิป "รอ Officer" ไม่มีรถบริษัทให้เลือก · รถร่วมเลือกได้ตามเดิม)
 // บันทึกแพลนแล้วคัดลอกข้อความส่ง SHIPME (ทั้ง BL) / ส่งให้ พขร. รายคน (สูตรใน lib/planText.js)
-// ค่าขนส่งต่อตู้ (job_costs · lib/planCost.js): รถร่วม ค่าขนส่ง + เพิ่มเติม → ยอดโอนหลังหัก ณ ที่จ่าย 1% · รถบริษัท เงินทดรองจ่าย (5,000)
-// → ปุ่ม "คัดลอกตั้งเบิก" ข้อความเบิกค่าลากตู้รถร่วมของวันนั้นพร้อมบัญชีผู้รับเงิน (ผู้ใช้กำหนด 15 ธ.ค. 69)
 import { initPage } from '../shell.js';
 import { sb, rpc } from '../sb.js';
 import { esc, el, toast, toastError, confirmDialog } from '../ui.js';
 import { todayBkk, addDays, fmtDate, nextWorkDay } from '../lib/dates.js';
 import { readyCompanyDrivers } from '../lib/freeTrucks.js';
-import { platesOf, shipmeText, driverText, disburseText } from '../lib/planText.js';
-import { parseBaht, netTransfer, advanceOf, bahtText } from '../lib/planCost.js';
+import { platesOf, shipmeText, driverText, disburseText, companyDisburseText } from '../lib/planText.js';
+import { parseBaht, partnerFreight, netTransfer, advanceOf, bahtText } from '../lib/planCost.js';
 import { shipperOf } from '../lib/jobs.js'; // Shipper ที่ ERP KOLA ส่งมา · งานที่เปิดเองที่ TTN ไม่มี
 import { hasRole } from '../lib/roles.js';
 import { parseKg, docWeight } from '../lib/weight.js';
@@ -21,6 +19,7 @@ const root = document.getElementById('root');
 const url = new URL(location.href);
 const canEdit = hasRole(user.role, 'planner', 'admin');    // Senior Fleet (+ Fleet Manager): จับคู่ / บันทึก / ยืนยันแพลน
 const canCost = hasRole(user.role, 'planner', 'admin');   // Senior Fleet (+ Fleet Manager): กรอกค่าขนส่ง / คัดลอกตั้งเบิก — ตรงกับ plan_set_cost (2026121503)
+const canReadCost = hasRole(user.role, 'planner', 'readiness', 'account', 'admin');
 const canWeigh = hasRole(user.role, 'planner', 'readiness', 'admin'); // Senior Fleet · Fleet Officer (+ Fleet Manager): กรอกน้ำหนักจริง — ตรงกับ plan_set_weight (2026121404)
 const DOW = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
 const dow = (iso) => DOW[new Date(`${iso}T00:00:00Z`).getUTCDay()];
@@ -41,6 +40,8 @@ async function mountPlan() {
   let cancelDays = [];   // วันที่มีคำขอยกเลิกแพลนจาก KOLA ค้างอยู่ [{ date, n }]
   const assign = new Map(); // job_id -> driver_id (ร่างในหน้าจอ)
   const svc = new Map(); // job_id -> plan_service_type
+  let companyDefault;
+  let pendingCosts = 0;
   let dirty = false;
   let openFor = null; // job_id ของช่องคนขับที่เปิดรายการอยู่
 
@@ -59,10 +60,10 @@ async function mountPlan() {
     <div id="notice"></div>
     <div id="cancel-notice"></div>
     <section class="card"><div class="hd"><b id="sum" aria-live="polite"></b><span class="grow"></span>
-      ${canCost ? '<button class="btn sm" type="button" id="copy-pay">คัดลอกตั้งเบิก</button>' : ''}</div><div class="tbl-wrap"><table class="tbl" style="min-width: 1980px">
+      ${canCost ? '<button class="btn sm" type="button" data-pay="company">คัดลอกตั้งเบิกรถบริษัท</button> <button class="btn sm" type="button" data-pay="partner">คัดลอกตั้งเบิกรถร่วม</button>' : ''}</div><div class="tbl-wrap"><table class="tbl" style="min-width: 1740px">
       <thead><tr><th class="seq">ลำดับ</th><th>Job No. / Container No.</th><th>Service Type</th><th>Description</th><th>ETA</th><th>วันที่รับตู้</th><th class="num">น้ำหนักตามเอกสาร (KG)</th>
         <th class="num">น้ำหนักจริง (KG)</th><th>สายเรือ</th><th>ต้นทาง</th><th>เลขท่าเรือ</th><th>ปลายทาง</th><th class="drv">คนขับ</th>
-        <th class="num">ค่าขนส่ง (บาท)</th><th class="num">เพิ่มเติม (บาท)</th><th class="num" title="รถร่วม: หลังหัก ณ ที่จ่าย 1% · รถบริษัท: เงินทดรองจ่าย">ยอดโอน (บาท)</th></tr></thead>
+        <th class="num">ค่าขนส่ง (บาท)</th></tr></thead>
       <tbody id="rows"></tbody></table></div></section>
     <div class="foot">
       <span id="plan-status" class="badge"></span><span class="muted" id="plan-meta" style="font-size: 12px"></span><span class="grow"></span>
@@ -96,37 +97,22 @@ async function mountPlan() {
     if (!cell || cell === document.activeElement) return; // กำลังพิมพ์ช่องนี้อยู่ ไม่ทับ
     cell.outerHTML = weightCell(x);
   }
-  // ค่าขนส่ง: ชนิดรถตามคนขับบนจอ · รถร่วม = ค่าขนส่ง + เพิ่มเติม (ก่อนหัก 1%) · รถบริษัท = เงินทดรองจ่าย · ยังไม่มีคนขับ = –
   const costTitle = (c) => (c?.by_name ? ` title="กรอกโดย ${esc(c.by_name)} · ${esc(whenText(c.at))}"` : '');
-  const moneyText = (v) => (v == null || v === '' ? '' : bahtText(v));
-  const costBox = (x, field, label, v) => (canCost
-    ? `<input class="in money" data-cost="${field}" data-job-cost="${x.id}" inputmode="decimal" aria-label="${label} ${esc(x.job_no)}" value="${esc(moneyText(v))}"${costTitle(x.job_costs)}>`
-    : `<span data-cost-text="${field}"${costTitle(x.job_costs)}>${v == null ? '–' : esc(bahtText(v))}</span>`);
-  function costCells(x) {
-    const dId = assign.get(x.id);
-    const d = dId ? driverById(dId) : null;
-    const c = x.job_costs;
-    if (!d) return '<td class="num muted" data-c="1">–</td><td class="num muted" data-c="2">–</td><td class="num muted" data-c="3"><span data-net>–</span></td>';
-    if (d.kind !== 'partner') {
-      return `<td class="num" data-c="1"><div class="cost-k">ทดรองจ่าย</div>${costBox(x, 'advance', 'เงินทดรองจ่าย', advanceOf(c))}</td>
-        <td class="num muted" data-c="2">–</td><td class="num" data-c="3"><b data-net>${bahtText(advanceOf(c))}</b></td>`;
-    }
-    const net = netTransfer(c?.freight, c?.extra);
-    return `<td class="num" data-c="1">${costBox(x, 'freight', 'ค่าขนส่ง', c?.freight)}</td>
-      <td class="num" data-c="2">${costBox(x, 'extra', 'ค่าขนส่งเพิ่มเติม', c?.extra)}</td>
-      <td class="num" data-c="3"><b data-net>${net == null ? '–' : bahtText(net)}</b></td>`;
+  const moneyText = (v) => (v == null ? '' : bahtText(v));
+  const costAmount = (x, field) => field === 'advance' ? advanceOf(x.job_costs, companyDefault) : partnerFreight(x.job_costs);
+  function costContent(x) {
+    const driver = driverById(assign.get(x.id));
+    if (!driver || !canReadCost) return '–';
+    const field = driver.kind === 'company' ? 'advance' : 'freight';
+    const value = costAmount(x, field);
+    return canCost
+      ? `<input class="in money" data-cost="${field}" data-job-cost="${x.id}" inputmode="decimal" aria-label="ค่าขนส่ง ${esc(x.job_no)}" value="${moneyText(value)}"${costTitle(x.job_costs)}>`
+      : `<span data-cost-text="${field}"${costTitle(x.job_costs)}>${value == null ? '–' : bahtText(value)}</span>`;
   }
-  // แก้เฉพาะช่องค่าขนส่งของแถวนั้น (ไม่ทับช่องที่กำลังพิมพ์)
   function patchCost(jobId) {
     const x = jobs.find((j) => j.id === jobId);
-    const tr = x && root.querySelector(`tr[data-job="${jobId}"]`);
-    if (!tr) return;
-    const fresh = document.createElement('tbody');
-    fresh.innerHTML = `<tr>${costCells(x)}</tr>`;
-    for (const td of fresh.querySelectorAll('td')) {
-      const old = tr.querySelector(`td[data-c="${td.dataset.c}"]`);
-      if (old && !old.contains(document.activeElement)) old.replaceWith(td);
-    }
+    const cell = root.querySelector(`tr[data-job="${jobId}"] [data-cost-cell]`);
+    if (x && cell && !cell.contains(document.activeElement)) cell.innerHTML = costContent(x);
   }
   const kindBadge = (d) => (d.kind === 'partner' ? '<span class="badge partner">รถร่วม</span>' : '<span class="badge navy">รถบริษัทฯ</span>');
   // คัดลอกได้เมื่อคนขับของแถวนั้นบันทึกแล้ว (ที่เลือกบนจอ = ที่บันทึกไว้)
@@ -150,7 +136,7 @@ async function mountPlan() {
   async function load() {
     const from = addDays(day, -1);
     const to = addDays(day, 3);
-    const [j, pd, near, pds, dv, un, rr, pc] = await Promise.all([
+    const [j, pd, near, pds, dv, un, rr, settings, pc] = await Promise.all([
       sb.from('jobs').select('*, job_weights(kg, by_name, at), job_costs(freight, extra, advance, by_name, at)').eq('kind', 'TR').in('status', IN_PLAN).eq('effective_date', day).order('bl_no').order('job_no'),
       sb.from('plan_days').select('*').eq('plan_date', day).maybeSingle(),
       sb.from('jobs').select('driver_id, effective_date').eq('kind', 'TR').in('status', IN_PLAN).not('driver_id', 'is', null)
@@ -159,10 +145,12 @@ async function mountPlan() {
       sb.from('drivers').select('*, heads(plate, province, trailers(plate, province))').order('code'),
       sb.from('driver_day_status').select('driver_id, day, status').gte('day', day).lte('day', addDays(day, 2)),
       sb.from('driver_rosters').select('day').gte('day', day).lte('day', addDays(day, 2)),
+      canReadCost ? sb.from('company_freight_settings').select('amount').single() : { data: null },
       sb.from('jobs').select('effective_date').eq('kind', 'TR').eq('plan_cancel', 'requested'),
     ]);
-    const err = [j, pd, near, pds, dv, un, rr, pc].find((r) => r.error);
+    const err = [j, pd, near, pds, dv, un, rr, pc, settings].find((r) => r.error);
     if (err) return toastError(err.error);
+    companyDefault = settings.data?.amount;
     jobs = j.data;
     // น้ำหนักตามเอกสาร: ตู้ทั้งหมดของ BL KOLA (ทุกวัน · ไม่นับที่ยกเลิก) ใช้หารน้ำหนักรวม BL → lib/weight.js docWeight
     const kolaBls = [...new Set(jobs.filter((x) => x.source === 'KOLA' && x.bl_no).map((x) => x.bl_no))];
@@ -222,7 +210,7 @@ async function mountPlan() {
       // Shipper ที่ KOLA ส่งมา อยู่ในแถว BL หน้า PIC (งานที่เปิดเองไม่มี = ไม่แสดง)
       const shippers = [...new Set(g.list.map(shipperOf).filter(Boolean))].join(', ');
       return `<tr class="grp" data-bl="${esc(g.k)}"><td colspan="12">${esc(g.k)} · ${esc(f.customer || '')}${shippers ? ` · ${esc(shippers)}` : ''} · PIC ${esc(f.pic || '–')} · ${g.list.length} ตู้</td>
-          <td class="drv"><button class="btn sm" type="button" data-copy-bl="${esc(g.k)}"${canCopy ? '' : ' disabled title="จับคู่คนขับและบันทึกแพลนก่อน แล้วจึงคัดลอก"'}>คัดลอกส่ง SHIPME</button></td><td colspan="3"></td></tr>` +
+          <td class="drv"><button class="btn sm" type="button" data-copy-bl="${esc(g.k)}"${canCopy ? '' : ' disabled title="จับคู่คนขับและบันทึกแพลนก่อน แล้วจึงคัดลอก"'}>คัดลอกส่ง SHIPME</button></td><td></td></tr>` +
         g.list.map((x, i) => {
           const dId = assign.get(x.id);
           const d = dId ? driverById(dId) : null;
@@ -242,9 +230,9 @@ async function mountPlan() {
                 placeholder="ค้นหาชื่อ / ทะเบียน / เบอร์" value="${esc(d ? labelOf(d) : '')}"${dis}>
               <button class="btn sm" type="button" data-clear aria-label="ล้างคนขับ ${esc(x.job_no)}"${dis || (d ? '' : ' disabled')}>×</button>
             </div>${d ? `<div class="picked">${kindBadge(d)}<span class="grow">${esc(platesOf(d))}${d.phone ? ` · <span class="nw">${esc(d.phone.trim())}</span>` : ''}</span>
-              <button class="btn sm" type="button" data-copy-job="${x.id}" aria-label="คัดลอกข้อความให้ พขร. ${esc(x.job_no)}"${saved(x) ? '' : ' disabled title="บันทึกแพลนก่อน แล้วจึงคัดลอก"'}>คัดลอกให้ พขร.</button></div>` : ''}</td>${costCells(x)}</tr>`;
+              <button class="btn sm" type="button" data-copy-job="${x.id}" aria-label="คัดลอกข้อความให้ พขร. ${esc(x.job_no)}"${saved(x) ? '' : ' disabled title="บันทึกแพลนก่อน แล้วจึงคัดลอก"'}>คัดลอกให้ พขร.</button></div>` : ''}</td><td class="num" data-cost-cell>${costContent(x)}</td></tr>`;
         }).join('');
-    }).join('') : `<tr><td colspan="16" class="muted">ไม่มีงานลากตู้ที่ Sale ตรวจแล้วสำหรับวันรับตู้ ${fmtDate(day)}</td></tr>`;
+    }).join('') : `<tr><td colspan="14" class="muted">ไม่มีงานลากตู้ที่ Sale ตรวจแล้วสำหรับวันรับตู้ ${fmtDate(day)}</td></tr>`;
 
     const st = planDay?.status;
     const pill = $('#plan-status');
@@ -260,10 +248,12 @@ async function mountPlan() {
       $('#reopen').hidden = st !== 'confirmed';
       $('#save').disabled = $('#confirm').disabled = !jobs.length;
     }
-    if (canCost) {
-      const b = $('#copy-pay');
-      b.disabled = !jobs.length || !jobs.every(saved);
-      b.title = b.disabled && jobs.length ? 'บันทึกแพลนก่อน แล้วจึงคัดลอก' : 'ข้อความเบิกค่าลากตู้รถร่วมของวันนี้ (ยอดโอนหลังหัก ณ ที่จ่าย 1%)';
+    updatePayButtons();
+  }
+
+  function updatePayButtons() {
+    for (const b of root.querySelectorAll('[data-pay]')) {
+      b.disabled = pendingCosts > 0 || !jobs.every(saved) || !jobs.some((x) => driverById(x.driver_id)?.kind === b.dataset.pay);
     }
   }
 
@@ -395,10 +385,16 @@ async function mountPlan() {
   }
 
   // ตั้งเบิก: ตู้รถร่วมของวันนี้ (คนขับที่บันทึกแล้ว) ที่ใส่ค่าขนส่งแล้ว เรียงตามตาราง · บัญชีจาก partner_payees
-  async function copyPay() {
-    const partnerRows = groupsOf().flatMap((g) => g.list).map((x) => ({ x, d: x.driver_id ? driverById(x.driver_id) : null }))
-      .filter((r) => r.d?.kind === 'partner');
-    const ready = partnerRows.filter((r) => netTransfer(r.x.job_costs?.freight, r.x.job_costs?.extra) != null);
+  async function copyPay(kind) {
+    const rows = groupsOf().flatMap((g) => g.list).map((x) => ({ x, d: x.driver_id ? driverById(x.driver_id) : null }))
+      .filter((r) => r.d?.kind === kind);
+    if (kind === 'company') {
+      await copyText(companyDisburseText(day, rows.map(({ x, d }) => ({
+        bl: x.bl_no, container_no: x.container_no, driver: d, amount: costAmount(x, 'advance'),
+      }))));
+      return toast(`คัดลอกตั้งเบิกรถบริษัทแล้ว · ${rows.length} ตู้`, 'ok');
+    }
+    const ready = rows.filter(({ x }) => partnerFreight(x.job_costs) != null);
     if (!ready.length) throw new Error('ยังไม่มีตู้รถร่วมที่ใส่ค่าขนส่ง');
     const { data: payees, error } = await sb.from('partner_payees').select('driver_id, bank, account_no, account_name')
       .in('driver_id', [...new Set(ready.map((r) => r.d.id))]);
@@ -406,9 +402,9 @@ async function mountPlan() {
     const payeeOf = (id) => payees.find((p) => p.driver_id === id) || null;
     await copyText(disburseText(day, ready.map((r) => ({
       bl: r.x.bl_no, container_no: r.x.container_no, driver: r.d, payee: payeeOf(r.d.id),
-      net: netTransfer(r.x.job_costs.freight, r.x.job_costs.extra),
+      net: netTransfer(partnerFreight(r.x.job_costs)),
     }))));
-    const noCost = partnerRows.length - ready.length;
+    const noCost = rows.length - ready.length;
     const noBank = ready.filter((r) => !payeeOf(r.d.id)?.account_no).length;
     toast(`คัดลอกข้อความตั้งเบิกแล้ว · ${ready.length} ตู้${noCost ? ` · ยังไม่ใส่ค่าขนส่ง ${noCost} ตู้` : ''}${noBank ? ` · ไม่มีเลขบัญชี ${noBank} ตู้` : ''}`, 'ok');
   }
@@ -444,7 +440,7 @@ async function mountPlan() {
     if (t.dataset.copyBl != null) return copyBl(t.dataset.copyBl).catch(toastError);
     if (t.dataset.copyJob) return copyJob(t.dataset.copyJob).catch(toastError);
     if (t.dataset.planCancel) return cancelPlan(t.dataset.planCancel);
-    if (t.id === 'copy-pay') return copyPay().catch(toastError);
+    if (t.dataset.pay) return copyPay(t.dataset.pay).catch(toastError);
     if (t.id === 'prev') return changeDay(addDays(day, -1));
     if (t.id === 'next') return changeDay(addDays(day, 1));
     if (t.id === 'today') return changeDay(todayBkk());
@@ -491,17 +487,26 @@ async function mountPlan() {
     const x = jobs.find((j) => j.id === input.dataset.jobCost);
     if (!x) return;
     const field = input.dataset.cost;
-    const cur = field === 'advance' ? advanceOf(x.job_costs) : x.job_costs?.[field] ?? null;
+    const cur = costAmount(x, field);
     const back = () => { input.value = moneyText(cur); };
     const p = parseBaht(input.value);
     if (!p.ok) { back(); return toastError(new Error(p.error)); }
     if (p.amount === (cur == null ? null : Number(cur))) return back();
-    let c;
-    try { c = await rpc('plan_set_cost', { p_job: x.id, p_field: field, p_amount: p.amount }); } catch (err) { back(); return toastError(err); }
-    x.job_costs = c.freight == null && c.extra == null && c.advance == null ? null : c;
-    patchCost(x.id);
-    if (document.activeElement === input) input.value = moneyText(field === 'advance' ? advanceOf(x.job_costs) : x.job_costs?.[field]);
-    toast(`บันทึก${field === 'advance' ? 'เงินทดรองจ่าย' : field === 'extra' ? 'ค่าขนส่งเพิ่มเติม' : 'ค่าขนส่ง'}แล้ว · ${x.container_no || x.job_no}`, 'ok');
+    pendingCosts++;
+    updatePayButtons();
+    try {
+      const c = await rpc('plan_set_cost', { p_job: x.id, p_field: field === 'freight' ? 'freight_total' : field, p_amount: field === 'advance' ? p.amount ?? companyDefault : p.amount });
+      x.job_costs = c;
+      patchCost(x.id);
+      input.value = moneyText(costAmount(x, field));
+      toast(`บันทึกค่าขนส่งแล้ว · ${x.container_no || x.job_no}`, 'ok');
+    } catch (err) {
+      back();
+      toastError(err);
+    } finally {
+      pendingCosts--;
+      updatePayButtons();
+    }
   }
 
   // ----- Realtime: คนอื่นแก้แพลน / Sale ส่งงานเพิ่ม / Fleet Officer ตั้งสถานะ พขร. หรือส่งรายชื่อพร้อมรับงาน -----
@@ -520,6 +525,10 @@ async function mountPlan() {
     }, 400);
   };
   sb.channel('plan-page')
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'company_freight_settings' }, (p) => {
+      companyDefault = p.new.amount;
+      for (const x of jobs) if (x.job_costs?.advance == null) patchCost(x.id);
+    })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'jobs' }, onChange)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'plan_days' }, onChange)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'driver_day_status' }, onChange)

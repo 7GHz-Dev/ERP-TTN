@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseBaht, netTransfer, advanceOf, bahtText, thaiDate, ADVANCE_DEFAULT, COST_ERROR } from '../../public/js/lib/planCost.js';
+import { parseBaht, partnerFreight, netTransfer, advanceOf, bahtText, thaiDate, ADVANCE_DEFAULT, COST_ERROR } from '../../public/js/lib/planCost.js';
 
 // ค่าขนส่งในหน้า Transport plan (ผู้ใช้กำหนด 15 ธ.ค. 69): รถร่วม = ยอดก่อนหัก ณ ที่จ่าย 1% (ไม่มี VAT) · รถบริษัท = เงินทดรองจ่าย 5,000 ไม่มี WHT
 describe('parseBaht', () => {
@@ -31,8 +31,21 @@ describe('netTransfer (partner truck: before WHT → after WHT 1%, no VAT)', () 
   });
 });
 
+describe('partner fare in the single cost column', () => {
+  it('preserves old supplements and distinguishes zero from an empty fare', () => {
+    expect(partnerFreight({ freight: '22000.10', extra: '500.05' })).toBe(22500.15);
+    expect(partnerFreight({ extra: 500 })).toBe(500);
+    expect(partnerFreight({ freight: 0 })).toBe(0);
+    expect(partnerFreight(null)).toBeNull();
+    expect(partnerFreight({ advance: 5000 })).toBeNull();
+  });
+});
+
 describe('advance for a company truck', () => {
   it('defaults to 5,000 until someone changes it', () => {
+    expect(advanceOf(null, '6200.50')).toBe(6200.5);
+    expect(advanceOf({ advance: 0 }, 6200)).toBe(0);
+    expect(advanceOf(null, 0)).toBe(0);
     expect(ADVANCE_DEFAULT).toBe(5000);
     expect(advanceOf(null)).toBe(5000);
     expect(advanceOf({ advance: null })).toBe(5000);
