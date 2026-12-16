@@ -39,18 +39,19 @@ await mountPlan();
 
 async function mountPlan() {
   let day = /^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get('date') || '') ? url.searchParams.get('date') : nextWorkDay(todayBkk()); // เปิดมาที่วันทำงานถัดไป (ข้ามวันอาทิตย์)
-  let paymentView = url.searchParams.get('tab') === 'payments';
+  if (url.searchParams.get('tab') === 'payments') {
+    url.searchParams.delete('tab');
+    history.replaceState(null, '', url);
+  }
   const columnPrefsKey = 'ttn.transport-plan.hidden-columns';
-  let hiddenColumns = { plan: [], payments: [] };
+  let hiddenColumns = [];
   try {
     const prefs = JSON.parse(localStorage.getItem(columnPrefsKey));
-    for (const view of Object.keys(hiddenColumns)) {
-      if (Array.isArray(prefs?.[view])) hiddenColumns[view] = prefs[view].filter((id) => id !== 'job');
-    }
+    const columns = Array.isArray(prefs) ? prefs : prefs?.plan;
+    if (Array.isArray(columns)) hiddenColumns = columns.filter((id) => id !== 'job');
   } catch {
     // Column choices still work for the current page if browser storage is unavailable.
   }
-  const hiddenForView = () => hiddenColumns[paymentView ? 'payments' : 'plan'];
   let jobs = [];
   let blJobs = new Map(); // bl_no → ตู้ทั้งหมดของ BL KOLA (หารน้ำหนักตามเอกสาร)
   let drivers = [];
@@ -78,11 +79,7 @@ async function mountPlan() {
     </div>
     <div id="notice"></div>
     <div id="cancel-notice"></div>
-    <div class="tabs compact" role="tablist" aria-label="มุมมอง Transport plan">
-      <button type="button" id="tab-plan" role="tab" aria-controls="plan-table-panel">จัดแผนขนส่ง</button>
-      <button type="button" id="tab-payments" role="tab" aria-controls="plan-table-panel">ข้อมูลรับเงิน</button>
-    </div>
-    <section class="card" id="plan-table-panel" role="tabpanel"><div class="hd">
+    <section class="card"><div class="hd">
       <b id="sum" aria-live="polite"></b><span class="grow"></span>
       ${canCost ? '<button class="btn sm" type="button" id="freight-columns" aria-pressed="false">กรอกค่าขนส่ง</button>' : ''}
       <details class="plan-columns">
@@ -90,9 +87,9 @@ async function mountPlan() {
         <div class="plan-columns-menu" id="column-options"></div>
       </details>
       ${canCost ? '<button class="btn sm" type="button" data-pay="company">คัดลอกตั้งเบิกรถบริษัท</button> <button class="btn sm" type="button" data-pay="partner">คัดลอกตั้งเบิกรถร่วม</button>' : ''}</div><div class="tbl-wrap"><table class="tbl transport-table">
-      <thead><tr><th class="seq" data-column="seq">ลำดับ</th><th data-payment-col data-column="job">Job No. / Container No.</th><th data-column="service">Service Type</th><th data-column="description">Description</th><th data-column="eta">ETA</th><th data-payment-col data-column="pickup">วันที่รับตู้</th><th class="num" data-column="document-weight">น้ำหนักตามเอกสาร (KG)</th>
-        <th class="num" data-column="actual-weight">น้ำหนักจริง (KG)</th><th data-column="shipping-line">สายเรือ</th><th data-column="origin">ต้นทาง</th><th data-column="port">เลขท่าเรือ</th><th data-column="destination">ปลายทาง</th><th class="drv" data-payment-col data-column="driver">คนขับ</th>
-        <th class="num" data-payment-col data-column="freight">ค่าขนส่ง (บาท)</th><th class="num" data-payment-col data-column="rate">หัก ณ ที่จ่าย (%)</th><th class="num" data-payment-col data-column="net">ยอดสุทธิ (บาท)</th><th data-payment-col data-column="payee">บัญชีรับเงิน</th></tr></thead>
+      <thead><tr><th class="seq" data-column="seq">ลำดับ</th><th data-column="job">Job No. / Container No.</th><th data-column="service">Service Type</th><th data-column="description">Description</th><th data-column="eta">ETA</th><th data-column="pickup">วันที่รับตู้</th><th class="num" data-column="document-weight">น้ำหนักตามเอกสาร (KG)</th>
+        <th class="num" data-column="actual-weight">น้ำหนักจริง (KG)</th><th data-column="shipping-line">สายเรือ</th><th data-column="origin">ต้นทาง</th><th data-column="port">เลขท่าเรือ</th><th data-column="destination">ปลายทาง</th><th class="drv" data-column="driver">คนขับ</th>
+        <th class="num" data-column="freight">ค่าขนส่ง (บาท)</th><th class="num" data-column="rate">หัก ณ ที่จ่าย (%)</th><th class="num" data-column="net">ยอดสุทธิ (บาท)</th><th data-column="payee">บัญชีรับเงิน</th></tr></thead>
       <tbody id="rows"></tbody></table></div></section>
     <div class="foot">
       <span id="plan-status" class="badge"></span><span class="muted" id="plan-meta" style="font-size: 12px"></span><span class="grow"></span>
@@ -103,8 +100,6 @@ async function mountPlan() {
     </div>
     <ul id="dd" role="listbox" aria-label="เลือกคนขับ" hidden></ul>`;
   const $ = (s) => root.querySelector(s);
-  const fullHeader = $('thead tr').innerHTML;
-  const paymentHeader = [...root.querySelectorAll('th[data-payment-col]')].map((th) => th.outerHTML).join('');
   const dd = $('#dd');
 
   const locked = () => planDay?.status === 'confirmed' || !canEdit;
@@ -274,9 +269,8 @@ async function mountPlan() {
   const sentOn = (d) => fleetCtx.rosters.has(d);
 
   function applyColumns() {
-    const hidden = hiddenForView();
     const headers = [...$('thead tr').cells];
-    const visible = headers.map((th) => !hidden.includes(th.dataset.column));
+    const visible = headers.map((th) => !hiddenColumns.includes(th.dataset.column));
     headers.forEach((th, i) => { th.hidden = !visible[i]; });
     for (const row of root.querySelectorAll('#rows tr[data-job]')) {
       visible.forEach((show, i) => { row.cells[i].hidden = !show; });
@@ -297,17 +291,16 @@ async function mountPlan() {
     $('.transport-table').classList.toggle('custom-columns', columnCount < headers.length);
     const shortcut = $('#freight-columns');
     if (shortcut) {
-      shortcut.hidden = paymentView;
       shortcut.setAttribute('aria-pressed', String(
-        FREIGHT_HIDDEN.every((id) => hidden.includes(id)) && FREIGHT_COLUMNS.every((id) => !hidden.includes(id))));
+        FREIGHT_HIDDEN.every((id) => hiddenColumns.includes(id)) && FREIGHT_COLUMNS.every((id) => !hiddenColumns.includes(id))));
     }
     for (const checkbox of root.querySelectorAll('#column-options input')) {
-      checkbox.checked = !hidden.includes(checkbox.value);
+      checkbox.checked = !hiddenColumns.includes(checkbox.value);
     }
   }
 
   function setHiddenColumns(columns) {
-    hiddenColumns[paymentView ? 'payments' : 'plan'] = [...columns];
+    hiddenColumns = [...columns];
     try { localStorage.setItem(columnPrefsKey, JSON.stringify(hiddenColumns)); } catch {}
     closeList();
     applyColumns();
@@ -315,13 +308,13 @@ async function mountPlan() {
 
   $('#column-options').addEventListener('change', (e) => {
     const checkbox = e.target;
-    const columns = new Set(hiddenForView());
+    const columns = new Set(hiddenColumns);
     if (checkbox.checked) columns.delete(checkbox.value);
     else columns.add(checkbox.value);
     setHiddenColumns(columns);
   });
   $('#freight-columns')?.addEventListener('click', (e) => {
-    const columns = new Set(hiddenForView());
+    const columns = new Set(hiddenColumns);
     if (e.currentTarget.getAttribute('aria-pressed') === 'true') {
       FREIGHT_HIDDEN.forEach((id) => columns.delete(id));
     } else {
@@ -341,53 +334,12 @@ async function mountPlan() {
     }
   });
 
-  function selectTab(payments) {
-    if (paymentView === payments) return;
-    closeList();
-    paymentView = payments;
-    if (payments) url.searchParams.set('tab', 'payments');
-    else url.searchParams.delete('tab');
-    history.replaceState(null, '', url);
-    syncTab();
-    if (fleetCtx.rosters) render();
-    $('.tbl-wrap').scrollLeft = 0;
-  }
-  function syncTab() {
-    for (const tab of root.querySelectorAll('[role=tab]')) {
-      const active = (tab.id === 'tab-payments') === paymentView;
-      tab.setAttribute('aria-selected', String(active));
-      tab.tabIndex = active ? 0 : -1;
-      if (active) $('#plan-table-panel').setAttribute('aria-labelledby', tab.id);
-    }
-    root.classList.toggle('payments-view', paymentView);
-    $('#rows').replaceChildren();
-    $('thead tr').innerHTML = paymentView ? paymentHeader : fullHeader;
-    $('#column-options').innerHTML = [...$('thead tr').cells].map((th) =>
-      `<label><input type="checkbox" value="${th.dataset.column}"${th.dataset.column === 'job' ? ' disabled' : ''}> ${esc(th.textContent)}</label>`).join('');
-    columnMenu.open = false;
-    applyColumns();
-  }
-  $('[role=tablist]').addEventListener('click', (e) => {
-    const tab = e.target.closest('[role=tab]');
-    if (tab) selectTab(tab.id === 'tab-payments');
-  });
-  $('[role=tablist]').addEventListener('keydown', (e) => {
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
-    e.preventDefault();
-    selectTab(e.key === 'Home' ? false : e.key === 'End' ? true : !paymentView);
-    $('[role=tab][aria-selected=true]').focus();
-  });
-  syncTab();
+  $('#column-options').innerHTML = [...$('thead tr').cells].map((th) =>
+    `<label><input type="checkbox" value="${th.dataset.column}"${th.dataset.column === 'job' ? ' disabled' : ''}> ${esc(th.textContent)}</label>`).join('');
+  applyColumns();
 
   const jobNumber = (x) => `<div class="jobno">${esc(x.job_no)}</div><div class="box">${esc(x.container_no || '')}</div>`;
   const costCells = (x, d) => `<td class="num" data-cost-cell>${costContent(x)}</td>${paymentCells(x, d)}`;
-  function paymentRow(x) {
-    const driver = driverById(assign.get(x.id));
-    return `<tr data-job="${x.id}"><td>${jobNumber(x)}</td><td>${fmtDate(x.effective_date)}</td>
-      <td>${driver ? `${esc(driver.name.trim())}<small class="driver-kind">${driver.kind === 'company' ? 'รถบริษัท' : 'รถร่วม'}</small>` : '–'}
-      ${!saved(x) ? '<small class="muted">รอบันทึกคนขับในแถบจัดแผนขนส่ง</small>' : ''}</td>${costCells(x, driver)}</tr>`;
-  }
-
   function render() {
     $('#date').value = day;
     const t = todayBkk();
@@ -406,9 +358,7 @@ async function mountPlan() {
     $('#sum').textContent = `รวม ${boxes} ตู้ · ${groups.length} BL`;
     let seq = 0;
     const dis = locked() ? ' disabled' : '';
-    let rows;
-    if (paymentView) rows = jobs.map(paymentRow).join('');
-    else rows = groups.map((g) => {
+    const rows = groups.map((g) => {
       const f = g.list[0];
       const canCopy = g.list.every(saved) && g.list.some((x) => x.driver_id);
       // Shipper ที่ KOLA ส่งมา อยู่ในแถว BL หน้า PIC (งานที่เปิดเองไม่มี = ไม่แสดง)

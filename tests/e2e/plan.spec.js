@@ -335,7 +335,9 @@ test('Senior copies separate company and partner disbursements with one freight 
   const clip = async () => (await page.evaluate(() => navigator.clipboard.readText())).split(String.fromCharCode(13)).join('');
 
   await loginAs(page, 'planner');
-  await page.goto(`/plan?date=${DAY}`);
+  await page.goto(`/plan?date=${DAY}&tab=payments`);
+  await expect(page).toHaveURL(new RegExp(`/plan\\?date=${DAY}$`));
+  await expect(page.getByRole('tablist', { name: 'มุมมอง Transport plan' })).toHaveCount(0);
   const row = (i) => page.locator(`tr[data-job="${jobs[i].id}"]`);
   await expect(page.getByRole('columnheader', { name: 'Description' })).toBeVisible();
   await expect(row(0)).toContainText('Used car');
@@ -348,10 +350,6 @@ test('Senior copies separate company and partner disbursements with one freight 
   await page.getByText('เลือกคอลัมน์', { exact: true }).click();
   await page.getByRole('checkbox', { name: 'Description', exact: true }).check();
   await expect(page.getByRole('columnheader', { name: 'Description' })).toBeVisible();
-  await page.getByRole('tab', { name: 'ข้อมูลรับเงิน' }).click();
-  await expect(page.getByRole('columnheader')).toHaveText(['Job No. / Container No.', 'วันที่รับตู้', 'คนขับ',
-    'ค่าขนส่ง (บาท)', 'หัก ณ ที่จ่าย (%)', 'ยอดสุทธิ (บาท)', 'บัญชีรับเงิน']);
-  await expect(row(0).locator('td')).toHaveCount(7);
   await expect(row(0).locator('[data-rate] option:checked')).toHaveText('ไม่มี');
   await expect(row(0).locator('[data-account]')).toHaveCount(0);
   await expect(row(1).locator('[data-account]')).toBeVisible();
@@ -391,7 +389,6 @@ test('Senior copies separate company and partner disbursements with one freight 
     `บัญชีธนาคาร : ${p.bank.trim()}`, `เลขบัญชี : ${p.account_no.trim()}`, `ชื่อบัญชี : ${(p.account_name || '').trim() || '-'}`, 'ยอดโอน : 21,825 บาท'));
 
   // แก้คนขับแล้วยังไม่บันทึก = คัดลอกไม่ได้จนกว่าจะบันทึก
-  await page.getByRole('tab', { name: 'จัดแผนขนส่ง' }).click();
   await row(0).getByRole('button', { name: /^ล้างคนขับ/ }).click();
   await expect(page.getByRole('button', { name: 'คัดลอกตั้งเบิกรถร่วม' })).toBeDisabled();
 });
