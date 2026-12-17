@@ -42,7 +42,7 @@ const permBox = (role) => `
   <p>² บัญชีเห็นข้อมูลผู้รับเงินและบัญชีธนาคารของรถร่วม (แก้ไม่ได้)</p>
   <p>³ Fleet Officer กรอกน้ำหนักจริงในหน้าแพลน (Senior Fleet แก้น้ำหนักจริงได้ด้วย) · เมนูจัดการ พขร. แก้ได้ทั้งหมด (ตั้งสถานะ พขร. ส่งยืนยันให้ Senior อัปเดตสถานะตู้ ข้อมูล พขร. / รถร่วม)</p>
   <p>⁴ Fleet Manager ทำได้ทุกอย่างของ Senior Fleet และ Fleet Officer</p>
-  <p>⁵ Senior Fleet แก้ข้อมูล พขร. บริษัท ข้อมูลรถร่วม และบัญชีรับเงินของรถร่วมได้</p>`;
+  <p>⁵ Senior Fleet แก้ข้อมูล พขร. บริษัท และเพิ่มหรือแก้รถร่วมพร้อมบัญชีรับเงินได้</p>`;
 const roleOpts = (sel) => Object.entries(ROLE_LABEL).map(([v, l]) => `<option value="${v}"${v === sel ? ' selected' : ''}>${esc(l)}</option>`).join('');
 
 const side = document.getElementById('side');

@@ -15,6 +15,7 @@ const XLSX_URL = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs';
 const { user } = await initPage({ page: 'fleet-data' });
 const canManage = hasRole(user.role, 'admin', 'readiness');
 const canEdit = canManage || hasRole(user.role, 'planner');
+const canAdd = (key) => key === 'partners' ? canEdit : canManage;
 // ข้อมูลผู้รับเงิน / บัญชีธนาคารของรถร่วม: เห็นเฉพาะ admin, Fleet (Senior / Officer / Manager), บัญชี (ฐานข้อมูลบังคับสิทธิ์ซ้ำ)
 const canSeePay = hasRole(user.role, 'admin', 'planner', 'readiness', 'account');
 
@@ -115,7 +116,7 @@ const tableCard = (t) => `
     <div class="hd">
       <div class="grow"><h2>${esc(t.title)}</h2><p class="muted">${esc(t.desc)}</p></div>
       <input class="in" type="search" id="q" aria-label="ค้นหาในหัวข้อนี้" placeholder="ค้นหา">
-      <button class="btn primary" type="button" id="add"${canManage ? '' : ' hidden'}>+ ${esc(t.add)}</button>
+      <button class="btn primary" type="button" id="add"${canAdd(t.key) ? '' : ' hidden'}>+ ${esc(t.add)}</button>
     </div>
     ${t.key === 'drivers' && companyDefault != null ? `<form id="company-freight" class="bd row">
       <label for="default-freight">เงินทดรองจ่ายรถบริษัท (บาท/ตู้)</label>
@@ -258,6 +259,7 @@ async function save(f) {
   if (!f.reportValidity()) return;
   const row = editing;
   const isNew = !row.id;
+  if (isNew && !canAdd(topic)) return;
   if (topic === 'drivers') await saveDriver(f, row);
   else {
     const head = { plate: val(f, 'head_plate'), province: val(f, 'head_province') };
@@ -271,15 +273,11 @@ async function save(f) {
       plate_text: [head, trailer].filter((vehicle) => vehicle.plate).map(plate).join(' - ') || null,
     };
     const pay = Object.fromEntries(PAY.map(([k]) => [k, val(f, k)]));
-    if (isNew) {
-      const id = check(await sb.from('drivers').insert({ ...rec, code: nextCode('P'), kind: 'partner' }).select('id').single()).data.id;
-      if (Object.values(pay).some(Boolean)) check(await sb.from('partner_payees').insert({ driver_id: id, ...pay }));
-    } else {
-      await rpc('fleet_edit_partner_driver', {
-        p_id: row.id, p_name: rec.name, p_phone: rec.phone, p_note: rec.note,
-        p_active: f.active.checked, p_plates: rec.plate_text, p_payee: pay,
-      });
-    }
+    const details = {
+      p_name: rec.name, p_phone: rec.phone, p_note: rec.note, p_plates: rec.plate_text, p_payee: pay,
+    };
+    if (isNew) await rpc('fleet_add_partner_driver', details);
+    else await rpc('fleet_edit_partner_driver', { p_id: row.id, p_active: f.active.checked, ...details });
   }
   toast(isNew ? 'เพิ่มแล้ว' : 'บันทึกแล้ว', 'ok');
   closeEditor();
@@ -324,7 +322,7 @@ panel.addEventListener('submit', async (e) => {
 });
 panel.addEventListener('click', (e) => {
   if (topic === 'schedule') return; // แท็บ 1 จัดการเหตุการณ์ของตัวเอง (driver-schedule.js)
-  if (e.target.id === 'add' && canManage) return showEditor({});
+  if (e.target.id === 'add' && canAdd(topic)) return showEditor({});
   if (e.target.id === 'cancel') return closeEditor();
   const b = e.target.closest('button[data-act="edit"]');
   if (b) showEditor(data.drivers.find((x) => x.id === b.closest('tr').dataset.id));

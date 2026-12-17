@@ -179,19 +179,27 @@ test('payee and bank columns of partner trucks: account and Senior read them, Sa
   await expect(page).toHaveURL(/\/sale$/);
 });
 
-test('Senior Fleet can edit existing company and partner drivers', async ({ page }) => {
+test('Senior Fleet can edit existing drivers and add a partner truck', async ({ page }) => {
   await loginAs(page, 'planner');
   await page.goto('/fleet-data?topic=drivers');
   await row(page, C01).getByRole('button', { name: 'แก้ไข' }).click();
   const form = page.locator('#editor');
   await expect(form.getByLabel('ทะเบียนหัวลาก')).toBeVisible();
   await expect(form.getByLabel('ทะเบียนหาง', { exact: true })).toBeVisible();
+  await expect(page.locator('#add')).toBeHidden();
   await form.getByRole('button', { name: 'ยกเลิก' }).click();
   await page.getByRole('tab', { name: /^ข้อมูลรถร่วม/ }).click();
   await page.locator('#rows').getByRole('button', { name: 'แก้ไข' }).first().click();
   await expect(form.getByLabel('จังหวัดหัวลาก')).toBeEditable();
   await expect(form.getByLabel('จังหวัดหาง')).toBeEditable();
   await expect(form.getByLabel('เลขที่บัญชี')).toBeEditable();
-  await expect(page.locator('#add')).toBeHidden();
+  await form.getByRole('button', { name: 'ยกเลิก' }).click();
+  await page.getByRole('button', { name: '+ เพิ่มรถร่วม' }).click();
+  await form.getByLabel('ชื่อคนขับรถ').fill('TEST Senior รถร่วม');
+  await form.getByLabel('ทะเบียนหัวลาก').fill('99-9901');
+  await form.getByLabel('จังหวัดหัวลาก').fill('ตาก');
+  await form.getByLabel('เลขที่บัญชี').fill('000-0-00001-0');
+  await form.getByRole('button', { name: 'บันทึก' }).click();
+  await expect(row(page, 'TEST Senior รถร่วม')).toContainText('000-0-00001-0');
   await expect(page.getByRole('button', { name: 'ดึงข้อมูลจากชีต' })).toHaveCount(0);
 });
