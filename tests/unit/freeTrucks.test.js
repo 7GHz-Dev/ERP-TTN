@@ -57,8 +57,9 @@ describe('freeCompanyDrivers', () => {
       { id: 'C11', kind: 'company', employment: 'resigned', active: true },
       { id: 'C12', kind: 'company', employment: 'employed', active: false },
       { id: 'C13', kind: 'company', employment: 'suspended', active: true },
+      { id: 'C14', kind: 'company', employment: 'temporary', active: true },
     ];
-    expect(ids(freeCompanyDrivers('2026-12-01', ctx({ drivers })))).toEqual(['C01', 'C02']);
+    expect(ids(freeCompanyDrivers('2026-12-01', ctx({ drivers })))).toEqual(['C01', 'C02', 'C14']);
   });
 });
 

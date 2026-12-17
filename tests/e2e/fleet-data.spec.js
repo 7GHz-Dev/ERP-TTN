@@ -188,11 +188,13 @@ test('Senior Fleet can add an unassigned company driver, update employment, and 
   await expect(form.getByLabel('ทะเบียนหาง', { exact: true })).toBeVisible();
   await form.getByRole('button', { name: 'ยกเลิก' }).click();
   await page.getByRole('button', { name: '+ เพิ่ม พขร.' }).click();
-  await expect(form.locator('select')).toHaveCount(0);
+  await expect(form.getByLabel('ทะเบียนหัวลาก')).toHaveCount(0);
+  await expect(form.getByLabel('ทะเบียนหาง', { exact: true })).toHaveCount(0);
   await form.getByLabel('ชื่อคนขับรถ').fill('TEST Senior พขร. บริษัท');
+  await form.getByLabel('สถานะ').selectOption('temporary');
   await form.getByRole('button', { name: 'บันทึก' }).click();
   const companyDriver = row(page, 'TEST Senior พขร. บริษัท');
-  await expect(companyDriver).toContainText('เป็นพนักงาน');
+  await expect(companyDriver).toContainText('พนักงานชั่วคราว');
   await companyDriver.getByRole('button', { name: 'แก้ไข' }).click();
   await expect(form.getByLabel('ทะเบียนหัวลาก')).toBeEnabled();
   await form.getByLabel('สถานะ').selectOption('suspended');

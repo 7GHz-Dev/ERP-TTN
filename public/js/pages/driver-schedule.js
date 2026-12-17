@@ -11,6 +11,7 @@
 import { sb, rpc } from '../sb.js';
 import { esc, toast, toastError, confirmDialog } from '../ui.js';
 import { addDays, fmtDate, todayBkk } from '../lib/dates.js';
+import { WORKING_EMPLOYMENT } from '../lib/freeTrucks.js';
 import { dayState, DAY_STATUS, JOB_STEPS, nextJobStep, JOB_ASK, isFinal, hasNote, noteMissing, shownStatus as shown } from '../lib/driverDay.js';
 import { shrinkPhoto } from '../lib/photo.js';
 import { platesOf } from '../lib/planText.js';
@@ -81,7 +82,7 @@ export function mount(root, { user }) {
     const from = addDays(start, -1);
     const to = addDays(start, DAYS);
     const [dv, jb, st, ro, rq] = await Promise.all([
-      sb.from('drivers').select('*, heads(plate, province, trailers(plate, province))').eq('kind', 'company').eq('employment', 'employed')
+      sb.from('drivers').select('*, heads(plate, province, trailers(plate, province))').eq('kind', 'company').in('employment', WORKING_EMPLOYMENT)
         .eq('active', true).order('code'),
       sb.from('jobs').select('driver_id, effective_date, bl_no, job_no').eq('kind', 'TR').in('status', IN_PLAN).not('driver_id', 'is', null)
         .gte('effective_date', from).lte('effective_date', to),

@@ -4,6 +4,8 @@
 // แพลนวัน D เลือกรถบริษัทได้เมื่อ Fleet Officer ส่งยืนยันรายชื่อพร้อมรับงานของวันนั้นแล้ว (rosters = วันที่ส่งแล้ว)
 import { addDays } from './dates.js';
 
+export const WORKING_EMPLOYMENT = ['employed', 'temporary'];
+
 export function busyReason(driverId, day, { pickups = [], off = [] }) {
   const near = new Set([addDays(day, -1), day, addDays(day, 1)]);
   if (pickups.some((p) => p.driver_id === driverId && near.has(p.date))) return 'pickup';
@@ -13,7 +15,7 @@ export function busyReason(driverId, day, { pickups = [], off = [] }) {
 
 export function freeCompanyDrivers(day, ctx) {
   return (ctx.drivers || []).filter((d) =>
-    d.kind === 'company' && d.employment === 'employed' && d.active !== false && busyReason(d.id, day, ctx) === null);
+    d.kind === 'company' && WORKING_EMPLOYMENT.includes(d.employment) && d.active !== false && busyReason(d.id, day, ctx) === null);
 }
 
 export function readyCompanyDrivers(day, ctx) {

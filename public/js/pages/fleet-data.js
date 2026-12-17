@@ -8,6 +8,7 @@ import { esc, toast, toastError, confirmDialog } from '../ui.js';
 import { bahtText, parseBaht } from '../lib/planCost.js';
 import { platePartsOf } from '../lib/planText.js';
 import { readFleetBook, exportUrl, splitPlate } from '../lib/fleetSheet.js';
+import { WORKING_EMPLOYMENT } from '../lib/freeTrucks.js';
 import { mount as mountSchedule } from './driver-schedule.js';
 
 const XLSX_URL = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs';
@@ -54,6 +55,7 @@ const plateCell = (vehicle) => vehicle?.plate ? `<span class="mono nw">${esc(veh
 const status = (on, yes, no) => (on ? `<span class="badge ok">${yes}</span>` : `<span class="badge">${no}</span>`);
 const EMPLOYMENT = {
   employed: { label: 'เป็นพนักงาน', badge: 'ok' },
+  temporary: { label: 'พนักงานชั่วคราว', badge: 'ok' },
   resigned: { label: 'ลาออกแล้ว', badge: '' },
   suspended: { label: 'พักงาน', badge: 'warn' },
 };
@@ -75,7 +77,7 @@ async function load() {
 }
 
 function renderSide() {
-  const employed = company().filter((d) => d.employment === 'employed');
+  const employed = company().filter((d) => WORKING_EMPLOYMENT.includes(d.employment));
   const counts = { drivers: employed.length, partners: partners().filter((p) => p.active).length };
   side.innerHTML = TOPICS.map((t) => `<button type="button" role="tab" data-topic="${t.key}" aria-selected="${t.key === topic}">${esc(t.label)}${t.key in counts ? `<span class="count">${counts[t.key]}</span>` : ''}</button>`).join('');
   const ready = employed.filter((d) => d.head_id && trailerOfHead(d.head_id)).length;
@@ -208,10 +210,12 @@ function partnerPlateFields(driver) {
 
 function companyFields(r) {
   const identity = text('f-name', 'name', 'ชื่อคนขับรถ', r.name, ' required') + text('f-phone', 'phone', 'โทรศัพท์', r.phone);
-  if (!r.id) return identity;
-  const options = Object.entries(EMPLOYMENT).map(([value, { label }]) => option(value, label, r.employment)).join('');
-  return identity + field('f-emp', 'สถานะ', `<select id="f-emp" name="employment">${options}</select>`)
-    + field('f-head', 'ทะเบียนหัวลาก', `<select id="f-head" name="head_id"${r.employment === 'employed' ? '' : ' disabled'}>${headOptions(r.head_id, r.id)}</select>`)
+  const states = r.id ? Object.keys(EMPLOYMENT) : WORKING_EMPLOYMENT;
+  const options = states.map((value) => option(value, EMPLOYMENT[value].label, r.employment || 'employed')).join('');
+  const employee = identity + field('f-emp', 'สถานะ', `<select id="f-emp" name="employment">${options}</select>`);
+  if (!r.id) return employee;
+  return employee
+    + field('f-head', 'ทะเบียนหัวลาก', `<select id="f-head" name="head_id"${WORKING_EMPLOYMENT.includes(r.employment) ? '' : ' disabled'}>${headOptions(r.head_id, r.id)}</select>`)
     + field('f-trail', 'ทะเบียนหาง', `<select id="f-trail" name="trailer_id"${r.head_id ? '' : ' disabled'}>${trailerOptions(trailerOfHead(r.head_id)?.id, r.head_id)}</select>`)
     + '<p class="hint muted">พักงานจะปลดหัวลากและหางให้คนอื่นใช้ ส่วนลาออกจะปลดหัวลากจากคนขับ หากเลือกหัวลากที่ผูกกับคนอื่น ระบบจะสลับหัวลากพร้อมหาง</p>';
 }
@@ -247,9 +251,9 @@ const check = (r) => {
 
 async function saveDriver(f, row) {
   const identity = { p_name: val(f, 'name'), p_phone: val(f, 'phone') };
-  if (!row.id) return rpc('fleet_add_company_driver', identity);
   const employment = f.employment.value;
-  const headId = employment === 'employed' ? val(f, 'head_id') : null;
+  if (!row.id) return rpc('fleet_add_company_driver', { ...identity, p_employment: employment });
+  const headId = WORKING_EMPLOYMENT.includes(employment) ? val(f, 'head_id') : null;
   return rpc('fleet_edit_company_driver', {
     p_id: row.id, ...identity, p_employment: employment,
     p_head: headId, p_trailer: headId ? val(f, 'trailer_id') : null,
@@ -293,10 +297,10 @@ panel.addEventListener('input', (e) => { if (e.target.id === 'q') { q = e.target
 panel.addEventListener('change', (e) => {
   if (topic === 'schedule') return;
   const f = e.target.form;
-  if (!f || f.id !== 'editor') return;
+  if (!f || f.id !== 'editor' || !f.head_id) return;
   if (e.target.name === 'head_id' || e.target.name === 'employment') {
     // หางเลือกได้เมื่อผูกหัวลากแล้ว · รายการหางตั้งต้นตามหัวที่เลือก
-    f.head_id.disabled = f.employment.value !== 'employed';
+    f.head_id.disabled = !WORKING_EMPLOYMENT.includes(f.employment.value);
     const headId = f.head_id.disabled ? '' : f.head_id.value;
     f.trailer_id.disabled = !headId;
     f.trailer_id.innerHTML = trailerOptions(trailerOfHead(headId)?.id, headId);
@@ -354,7 +358,7 @@ function showPreview(s) {
   const comp = inSheet(s.company);
   const part = inSheet(s.partners);
   const newCompany = s.company.filter((x) => !company().some((d) => key(d.name) === key(x.name)));
-  const resign = company().filter((d) => d.employment === 'employed' && !comp.has(key(d.name)));
+  const resign = company().filter((d) => WORKING_EMPLOYMENT.includes(d.employment) && !comp.has(key(d.name)));
   const newPartners = s.partners.filter((x) => !partners().some((d) => key(d.name) === key(x.name)));
   const off = partners().filter((d) => d.active && !part.has(key(d.name)));
   const plates = (k) => new Set(s.company.map((x) => x[k]?.plate).filter(Boolean));
