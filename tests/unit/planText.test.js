@@ -88,20 +88,20 @@ describe('driverText', () => {
     const job = {
       effective_date: '2026-12-17', bl_no: 'AMP0572425', container_no: 'FFAU1136416', destination: 'MSFZ', description: 'Used car',
       job_weights: { kg: 9490 }, pod: 'SIAM COMMERCIAL', origin: 'LCH', shipping_agent: 'KOLA SHIPPING',
-      plan_shipping_contacts: { name: 'ชิปปิ้งทดสอบ', phone: '000-111-2222' },
+      plan_shipping_contacts: { name: 'BEST, aun, FOLK, ทีมท่าเรือ', phone: '000-111-2222' },
     };
     const backup = { backup_name: 'ผู้ติดต่อทดสอบ', backup_phone: '000-333-4444' };
-    expect(driverText(job, partner(), { freight: 22500, backup })).toBe([
+    expect(driverText(job, partner(), { net: 22275, backup, shippingNames: { BEST: 'เบส', AUN: 'อั๋น', FOLK: 'โฟล๊ค' } })).toBe([
       'วันที่รับงาน 17/12/2026',
       'BL : AMP0572425',
       'เลขตู้ : FFAU1136416',
       'ประเภทงาน : MSFZ - รถยนต์เก่า',
-      'น้ำหนักรวมตู้คอนเทนเนอร์ : 9490',
+      'น้ำหนักรวมตู้คอนเทนเนอร์ : 9,490',
       'ต้นทางปล่อยตู้ : SIAM COMMERCIAL',
-      'ชิปปิ้งต้นทาง : ชิปปิ้งทดสอบ',
+      'ชิปปิ้งต้นทาง : เบส, อั๋น, โฟล๊ค, ทีมท่าเรือ',
       'เบอร์ติดต่อชิปปิ้ง : 000-111-2222',
       'ปลายทาง : MSFZ',
-      'ค่าบริการ : 22500',
+      'ค่าบริการ : 22,275',
       'ชื่อพขร. : TEST รถร่วม สอง',
       'ทะเบียน : 71-0003 นนทบุรี - 71-0004 นนทบุรี',
       'โทรศัพท์ : 082-000-0002',
@@ -111,7 +111,7 @@ describe('driverText', () => {
   });
 
   it('leaves actual weight blank until entered and falls back to the recorded shipping agent', () => {
-    const text = driverText({ cargo_weight_kg: 9000, shipping_agent: 'KOLA SHIPPING' }, partner(), { freight: 0 });
+    const text = driverText({ cargo_weight_kg: 9000, shipping_agent: 'KOLA SHIPPING' }, partner(), { net: 0 });
     expect(text).toContain('น้ำหนักรวมตู้คอนเทนเนอร์ : -');
     expect(text).toContain('ชิปปิ้งต้นทาง : KOLA SHIPPING');
     expect(text).toContain('ค่าบริการ : 0');

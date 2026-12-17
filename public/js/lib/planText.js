@@ -44,7 +44,17 @@ const THAI_DESCRIPTION = new Map([
   ['empty container', 'ตู้เปล่า'],
 ]);
 
-export function driverText(job, driver, { freight, backup } = {}) {
+const formatNumber = (value) => value == null || value === '' ? '-' : bahtText(value);
+
+function shippingDisplayName(value, names) {
+  return clean(value).split(',').map((part) => {
+    const name = part.trim();
+    const alias = names?.[name.toUpperCase()];
+    return typeof alias === 'string' && alias.trim() ? alias.trim() : name;
+  }).filter(Boolean).join(', ');
+}
+
+export function driverText(job, driver, { net, backup, shippingNames } = {}) {
   const description = clean(job.description);
   const category = [clean(job.destination), THAI_DESCRIPTION.get(description.toLowerCase()) || description].filter(Boolean).join(' - ');
   const shipping = job.plan_shipping_contacts;
@@ -55,12 +65,12 @@ export function driverText(job, driver, { freight, backup } = {}) {
     `BL : ${orDash(job.bl_no)}`,
     `เลขตู้ : ${orDash(job.container_no)}`,
     `ประเภทงาน : ${orDash(category)}`,
-    `น้ำหนักรวมตู้คอนเทนเนอร์ : ${orDash(job.job_weights?.kg)}`,
+    `น้ำหนักรวมตู้คอนเทนเนอร์ : ${formatNumber(job.job_weights?.kg)}`,
     `ต้นทางปล่อยตู้ : ${orDash(job.pod || job.origin)}`,
-    `ชิปปิ้งต้นทาง : ${orDash(shipping?.name || job.shipping_agent)}`,
+    `ชิปปิ้งต้นทาง : ${orDash(shippingDisplayName(shipping?.name || job.shipping_agent, shippingNames))}`,
     `เบอร์ติดต่อชิปปิ้ง : ${orDash(shipping?.phone)}`,
     `ปลายทาง : ${orDash(job.destination)}`,
-    `ค่าบริการ : ${orDash(freight)}`,
+    `ค่าบริการ : ${formatNumber(net)}`,
     `ชื่อพขร. : ${orDash(driver?.name)}`,
     `ทะเบียน : ${platesOf(driver) || '-'}`,
     `โทรศัพท์ : ${orDash(driver?.phone)}`,
