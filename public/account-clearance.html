@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>เงินทดรองจ่ายรถบริษัท · บัญชี</title>
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="stylesheet" href="/css/app.css">
+<link rel="stylesheet" href="/css/account-advances.css">
+</head>
+<body>
+<main class="page advances">
+  <div class="desk-bar">
+    <h1 class="desk-name">เคลียร์เงินทดรองจ่าย</h1>
+    <a class="btn" href="/account-advances">ใบเบิกเงินทดรองจ่าย</a>
+  </div>
+  <nav class="tabs advance-tabs" aria-label="คิวเงินทดรองจ่าย">
+
+    <button type="button" data-stage="follow">ติดตามเคลียร์ยอด</button>
+    <button type="button" data-stage="office">รอสำนักงานบัญชี</button>
+    <button type="button" data-stage="posted">บันทึกบัญชีแล้ว</button>
+    <button type="button" data-stage="originals">ติดตามเอกสารจริง</button>
+  </nav>
+  <section class="card" aria-label="รายการเงินทดรองจ่าย">
+    <div class="hd advance-toolbar">
+      <form id="advance-search" role="search" class="row">
+        <input class="in" name="query" type="search" maxlength="100" placeholder="ค้น Job No. / ตู้ / BL / พขร." aria-label="ค้นเงินทดรองจ่าย">
+        <button class="btn" type="submit">ค้นหา</button>
+      </form>
+      <button class="btn" type="button" id="advance-choices">ตั้งค่ารายการประจำ</button>
+      <button class="btn" type="button" id="advance-refresh">รีเฟรช</button>
+      <button class="btn primary" type="button" id="advance-export" hidden>Export Excel</button>
+      <button class="btn" type="button" id="advance-send" hidden>ยืนยันส่งแล้ว</button>
+    </div>
+    <div class="tbl-wrap">
+      <table class="tbl advance-queue">
+        <thead><tr><th id="advance-select-column" hidden><input type="checkbox" id="advance-select-all" aria-label="เลือกทั้งหมดในหน้านี้"></th><th>Job No. / เลขตู้</th><th>วันรับตู้</th><th>คนขับ</th><th class="num">เงินทดรอง</th><th>สถานะ</th><th class="num">ผลต่าง</th><th>จัดการ</th></tr></thead>
+        <tbody id="advance-rows"></tbody>
+      </table>
+    </div>
+    <div class="bd advance-pager" id="advance-pager" hidden>
+      <button class="btn" type="button" id="advance-prev">ก่อนหน้า</button>
+      <span id="advance-page"></span>
+      <button class="btn" type="button" id="advance-next">ถัดไป</button>
+    </div>
+  </section>
+</main>
+<dialog id="advance-detail" class="advance-dialog" aria-labelledby="advance-detail-title"></dialog>
+<dialog id="advance-editor" class="advance-dialog advance-editor" aria-labelledby="advance-editor-title"></dialog>
+<dialog id="advance-tools" class="advance-dialog advance-editor"></dialog>
+<script src="/vendor/pdf-lib/pdf-lib.min.js"></script>
+<script type="module" src="/js/pages/account-advances.js"></script>
+</body>
+</html>

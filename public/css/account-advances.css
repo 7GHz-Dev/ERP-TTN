@@ -32,3 +32,14 @@ table.tbl .advance-money, table.advance-queue.tbl th.num { text-align: right; fo
   .advance-fields { grid-template-columns: 1fr; }
   .advance-dialog-body, .advance-dialog-heading { padding-inline: 12px; }
 }
+
+.voucher-layout {display:grid;grid-template-columns:minmax(260px,1fr) minmax(0,1.75fr);gap:18px;align-items:start}
+.vouchers h2,.vouchers h3 {margin:0 0 12px}
+.voucher-job {display:grid;width:100%;gap:3px;text-align:left;padding:12px 18px;border:0;border-top:1px solid var(--line);background:white;color:var(--text);font:inherit;cursor:pointer}
+.voucher-job[aria-current=true] {background:var(--info-bg);box-shadow:inset 3px 0 var(--primary)}
+.voucher-kv {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:18px 0}
+.voucher-kv dt {color:var(--muted);font-size:12px}.voucher-kv dd {margin:0;font-weight:600}
+.voucher-total {padding:16px;background:var(--head-bg);border-radius:10px;display:flex;justify-content:space-between;align-items:center}.voucher-total strong {font-size:24px}
+.voucher-slip {display:block;border:1px dashed var(--line-strong);padding:12px;border-radius:9px;margin:14px 0}.voucher-slip input {display:block;margin-top:8px;max-width:100%}
+.vouchers details {margin:12px 0}.vouchers summary {cursor:pointer;color:var(--text-2)}
+@media(max-width:760px){.voucher-layout{grid-template-columns:1fr}.vouchers #jobs{max-height:220px;overflow:auto}}

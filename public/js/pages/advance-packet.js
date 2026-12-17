@@ -20,7 +20,7 @@ function download(blob,name) {
   setTimeout(() => URL.revokeObjectURL(a.href),60000);
 }
 const defaults = (job,line) => ({
-  no:line?.ref || '', date:line?.doc_date || todayBkk(), author:'', payee:job.driver_name, plates:'',
+  no:line?.voucher?.number || line?.ref || '', date:line?.voucher?.issue_date || line?.doc_date || todayBkk(), author:line?.voucher?.author || '', payee:job.driver_name, plates:line?.voucher?.plates || '',
   company:'', address:'', tax:'', identity:'', position:'พนักงานขับรถ', start:job.pickup_date || todayBkk(),
   end:line?.doc_date || todayBkk(), words:'', item:line?.item || 'ค่าเที่ยว', value:line?.gross ?? '',
 });
@@ -151,4 +151,11 @@ export function openPacket(job,lines,bucket) {
       download(new Blob([await pdf.save()],{type:'application/pdf'}),(targets.length===1?targets[0].label:'ชุดเงินทดรองจ่าย')+'-'+job.job_no+'.pdf');
     }catch(err){toastError(err);}finally{b.disabled=false;}
   };
+}
+
+export async function downloadAdvanceVoucher(row) {
+  const pdf = await PDFLib.PDFDocument.create();
+  const line = {kind:'advance',gross:row.gross};
+  await voucher(pdf,0,{no:row.number,date:row.issue_date,author:row.author,payee:row.driver_name,plates:row.plates},row,[line]);
+  download(new Blob([await pdf.save()],{type:'application/pdf'}),'ใบเบิกเงินทดรอง-'+row.number+'.pdf');
 }

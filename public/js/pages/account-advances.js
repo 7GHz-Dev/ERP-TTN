@@ -113,7 +113,7 @@ const officeStatus = (l) => l.office_status === 'pending' ? docStatus(l) : stage
 const metric = (label, value) => `<div><small>${esc(label)}</small><strong>${money(value)}</strong></div>`;
 
 async function readLines(ids) {
-  return sortLines(get(await sb.from('company_advance_lines').select('*').in('job_id', ids)));
+  return sortLines(get(await sb.from('company_advance_lines').select('*, voucher:advance_vouchers(number,author,issue_date,plates)').in('job_id', ids)));
 }
 
 function renderDetail() {
