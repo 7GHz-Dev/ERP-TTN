@@ -1,7 +1,7 @@
 // จัดการ พขร. (แบบ B-10): แท็บหัวข้อแนวนอน 1 ตารางงาน พขร. บริษัท · 2 ข้อมูล พขร. บริษัท · 3 ข้อมูลรถร่วม
 // แท็บ 1 = pages/driver-schedule.js (ตารางสถานะ 10 วัน + แถบตั้งค่าด้านขวา + ยืนยันสถานะรายวันให้ Senior · สถานะงานวันนี้ + รูปหน้างาน)
 // Data - รถบริษัท = พขร. (หัวลาก + หาง ผูก/สลับในฟอร์ม พขร.) · Data - รถร่วม
-// Senior Fleet แก้ข้อมูลคนขับและรถในแท็บ 2–3 ได้ ส่วนตารางงานใช้สิทธิ์ของ driver-schedule.js
+// Senior Fleet เพิ่มและแก้ข้อมูลในแท็บ 2–3 ได้ ส่วนตารางงานใช้สิทธิ์ของ driver-schedule.js
 import { initPage, hasRole } from '../shell.js';
 import { sb, rpc } from '../sb.js';
 import { esc, toast, toastError, confirmDialog } from '../ui.js';
@@ -15,14 +15,13 @@ const XLSX_URL = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs';
 const { user } = await initPage({ page: 'fleet-data' });
 const canManage = hasRole(user.role, 'admin', 'readiness');
 const canEdit = canManage || hasRole(user.role, 'planner');
-const canAdd = (key) => key === 'partners' ? canEdit : canManage;
 // ข้อมูลผู้รับเงิน / บัญชีธนาคารของรถร่วม: เห็นเฉพาะ admin, Fleet (Senior / Officer / Manager), บัญชี (ฐานข้อมูลบังคับสิทธิ์ซ้ำ)
 const canSeePay = hasRole(user.role, 'admin', 'planner', 'readiness', 'account');
 
 const TOPICS = [
   { key: 'schedule', label: 'ตารางงาน พขร. บริษัท' },
   { key: 'drivers', label: 'ข้อมูล พขร. บริษัท', title: 'ข้อมูล พขร. บริษัท', add: 'เพิ่ม พขร.',
-    desc: 'Data - รถบริษัท · สถานะ เป็นพนักงาน / ลาออกแล้ว และหัวลาก + หางที่ผูกอยู่ · เลือกคันที่ผูกกับคนอื่นอยู่ = สลับกันให้อัตโนมัติ' },
+    desc: 'เพิ่มคนขับก่อน จากนั้นกดแก้ไขเพื่อผูกทะเบียนหัวลากและหาง หรือเปลี่ยนสถานะ' },
   { key: 'partners', label: 'ข้อมูลรถร่วม', title: 'ข้อมูลรถร่วม', add: 'เพิ่มรถร่วม',
     desc: canSeePay ? 'Data - รถร่วม · คนขับ ทะเบียนรถร่วม (หัว - หาง) และผู้รับเงิน · ข้อมูลบัญชีเห็นเฉพาะ Fleet บัญชี และผู้ดูแลระบบ' : 'Data - รถร่วม · คนขับและทะเบียนรถร่วม (หัว - หาง) ให้แพลนเลือกใช้' },
 ];
@@ -53,6 +52,11 @@ function partnerPlates(d) {
 const plateCell = (vehicle) => vehicle?.plate ? `<span class="mono nw">${esc(vehicle.plate)}</span>
   <small class="fd-province">จังหวัด ${esc(vehicle.province || '–')}</small>` : '–';
 const status = (on, yes, no) => (on ? `<span class="badge ok">${yes}</span>` : `<span class="badge">${no}</span>`);
+const EMPLOYMENT = {
+  employed: { label: 'เป็นพนักงาน', badge: 'ok' },
+  resigned: { label: 'ลาออกแล้ว', badge: '' },
+  suspended: { label: 'พักงาน', badge: 'warn' },
+};
 
 async function load() {
   const [d, h, t, settings, y] = await Promise.all([
@@ -87,11 +91,12 @@ const TABLES = {
     head: ['No.', 'ชื่อคนขับรถ', 'ทะเบียนหัวลาก', 'ทะเบียนหาง', 'โทรศัพท์', 'สถานะ'],
     rows: company().map((d, i) => {
       const vehicles = companyPlates(d);
+      const employment = EMPLOYMENT[d.employment];
       return {
         id: d.id, off: d.employment === 'resigned',
         cells: [`<span class="mono muted">${i + 1}</span>`, `<b>${esc(d.name)}</b>`, ...vehicles.map(plateCell),
-          `<span class="mono nw">${esc(d.phone || '–')}</span>`, status(d.employment === 'employed', 'เป็นพนักงาน', 'ลาออกแล้ว')],
-        text: [d.code, d.name, ...vehicles.map(plate), d.phone],
+          `<span class="mono nw">${esc(d.phone || '–')}</span>`, `<span class="badge ${employment.badge}">${employment.label}</span>`],
+        text: [d.code, d.name, ...vehicles.map(plate), d.phone, employment.label],
       };
     }),
   }),
@@ -116,7 +121,7 @@ const tableCard = (t) => `
     <div class="hd">
       <div class="grow"><h2>${esc(t.title)}</h2><p class="muted">${esc(t.desc)}</p></div>
       <input class="in" type="search" id="q" aria-label="ค้นหาในหัวข้อนี้" placeholder="ค้นหา">
-      <button class="btn primary" type="button" id="add"${canAdd(t.key) ? '' : ' hidden'}>+ ${esc(t.add)}</button>
+      <button class="btn primary" type="button" id="add"${canEdit ? '' : ' hidden'}>+ ${esc(t.add)}</button>
     </div>
     ${t.key === 'drivers' && companyDefault != null ? `<form id="company-freight" class="bd row">
       <label for="default-freight">เงินทดรองจ่ายรถบริษัท (บาท/ตู้)</label>
@@ -201,13 +206,18 @@ function partnerPlateFields(driver) {
     + text('f-trailer-province', 'trailer_province', 'จังหวัดหาง', trailer.province);
 }
 
-const FORMS = {
-  drivers: (r) => text('f-name', 'name', 'ชื่อคนขับรถ', r.name, ' required')
-    + text('f-phone', 'phone', 'โทรศัพท์', r.phone)
-    + field('f-emp', 'สถานะ', `<select id="f-emp" name="employment">${option('employed', 'เป็นพนักงาน', r.employment || 'employed')}${option('resigned', 'ลาออกแล้ว', r.employment)}</select>`)
-    + field('f-head', 'ทะเบียนหัวลาก', `<select id="f-head" name="head_id">${headOptions(r.head_id, r.id)}</select>`)
+function companyFields(r) {
+  const identity = text('f-name', 'name', 'ชื่อคนขับรถ', r.name, ' required') + text('f-phone', 'phone', 'โทรศัพท์', r.phone);
+  if (!r.id) return identity;
+  const options = Object.entries(EMPLOYMENT).map(([value, { label }]) => option(value, label, r.employment)).join('');
+  return identity + field('f-emp', 'สถานะ', `<select id="f-emp" name="employment">${options}</select>`)
+    + field('f-head', 'ทะเบียนหัวลาก', `<select id="f-head" name="head_id"${r.employment === 'employed' ? '' : ' disabled'}>${headOptions(r.head_id, r.id)}</select>`)
     + field('f-trail', 'ทะเบียนหาง', `<select id="f-trail" name="trailer_id"${r.head_id ? '' : ' disabled'}>${trailerOptions(trailerOfHead(r.head_id)?.id, r.head_id)}</select>`)
-    + '<p class="hint muted">ลาออกแล้ว = ปลดหัวลากให้คนอื่นใช้ต่อ · หางผูกกับหัวลาก ถ้าสลับหัว หางจะตามหัวไปด้วย</p>',
+    + '<p class="hint muted">พักงานจะปลดหัวลากและหางให้คนอื่นใช้ ส่วนลาออกจะปลดหัวลากจากคนขับ หากเลือกหัวลากที่ผูกกับคนอื่น ระบบจะสลับหัวลากพร้อมหาง</p>';
+}
+
+const FORMS = {
+  drivers: companyFields,
   partners: (r) => text('f-name', 'name', 'ชื่อคนขับรถ', r.name, ' required')
     + partnerPlateFields(r)
     + text('f-phone', 'phone', 'โทรศัพท์', r.phone) + payFields(data.payees[r.id] || {}) + text('f-note', 'note', 'หมายเหตุ', r.note) + activeBox(r),
@@ -230,36 +240,26 @@ function closeEditor() {
 }
 
 const val = (f, n) => f[n].value.trim() || null;
-const nextCode = (prefix) => {
-  const nums = data.drivers.filter((d) => new RegExp(`^${prefix}\\d+$`).test(d.code)).map((d) => Number(d.code.slice(1)));
-  return `${prefix}${String((nums.length ? Math.max(...nums) : 0) + 1).padStart(2, '0')}`;
-};
 const check = (r) => {
   if (r.error) throw r.error;
   return r;
 };
 
 async function saveDriver(f, row) {
-  const resign = f.employment.value === 'resigned';
-  const headId = resign ? null : f.head_id.value || null;
-  const rec = { name: val(f, 'name'), phone: val(f, 'phone'), employment: f.employment.value };
-  if (row.id) return rpc('fleet_edit_company_driver', {
-    p_id: row.id, p_name: rec.name, p_phone: rec.phone, p_employment: rec.employment,
+  const identity = { p_name: val(f, 'name'), p_phone: val(f, 'phone') };
+  if (!row.id) return rpc('fleet_add_company_driver', identity);
+  const employment = f.employment.value;
+  const headId = employment === 'employed' ? val(f, 'head_id') : null;
+  return rpc('fleet_edit_company_driver', {
+    p_id: row.id, ...identity, p_employment: employment,
     p_head: headId, p_trailer: headId ? val(f, 'trailer_id') : null,
   });
-  const id = check(await sb.from('drivers').insert({ ...rec, code: nextCode('C'), kind: 'company' }).select('id').single()).data.id;
-  if (headId !== (row.head_id || null)) await rpc('fleet_set_head', { p_driver: id, p_head: headId });
-  if (headId && !f.trailer_id.disabled) {
-    const want = f.trailer_id.value || null;
-    if (want !== (trailerOfHead(headId)?.id || null)) await rpc('fleet_set_trailer', { p_head: headId, p_trailer: want });
-  }
 }
 
 async function save(f) {
   if (!f.reportValidity()) return;
   const row = editing;
   const isNew = !row.id;
-  if (isNew && !canAdd(topic)) return;
   if (topic === 'drivers') await saveDriver(f, row);
   else {
     const head = { plate: val(f, 'head_plate'), province: val(f, 'head_province') };
@@ -296,7 +296,8 @@ panel.addEventListener('change', (e) => {
   if (!f || f.id !== 'editor') return;
   if (e.target.name === 'head_id' || e.target.name === 'employment') {
     // หางเลือกได้เมื่อผูกหัวลากแล้ว · รายการหางตั้งต้นตามหัวที่เลือก
-    const headId = f.employment.value === 'resigned' ? '' : f.head_id.value;
+    f.head_id.disabled = f.employment.value !== 'employed';
+    const headId = f.head_id.disabled ? '' : f.head_id.value;
     f.trailer_id.disabled = !headId;
     f.trailer_id.innerHTML = trailerOptions(trailerOfHead(headId)?.id, headId);
   }
@@ -322,7 +323,7 @@ panel.addEventListener('submit', async (e) => {
 });
 panel.addEventListener('click', (e) => {
   if (topic === 'schedule') return; // แท็บ 1 จัดการเหตุการณ์ของตัวเอง (driver-schedule.js)
-  if (e.target.id === 'add' && canAdd(topic)) return showEditor({});
+  if (e.target.id === 'add' && canEdit) return showEditor({});
   if (e.target.id === 'cancel') return closeEditor();
   const b = e.target.closest('button[data-act="edit"]');
   if (b) showEditor(data.drivers.find((x) => x.id === b.closest('tr').dataset.id));
@@ -370,7 +371,7 @@ function showPreview(s) {
       ${line(newPlates, 'เพิ่มทะเบียนหัว/หางใหม่', 'คัน')}
       ${line(newPartners.length, 'เพิ่มรถร่วม', 'คัน', newPartners)}
       ${line(off.length, 'ปิดใช้งานรถร่วม (ไม่อยู่ในชีต)', 'คัน', off)}
-      <li class="muted">ข้อมูลคนขับที่ตรงกันจะอัปเดตเป็นค่าในชีต และผูก พขร. + หัว + หาง ตามชีต</li>
+      <li class="muted">อัปเดตข้อมูลและผูกทะเบียนตามชีตสำหรับคนขับที่ตรงกัน ยกเว้นคนขับที่พักงาน</li>
     </ul>
     ${s.problems.length ? `<ul style="margin: 8px 0 0; padding-left: 20px">${s.problems.map((p) => `<li><span class="badge ${BLOCKING.test(p) ? 'err' : 'warn'}">${esc(p)}</span></li>`).join('')}</ul>` : ''}
     ${blocking.length ? '<p class="muted">แก้ในชีตให้หัว / หางหนึ่งคันอยู่กับ พขร. คนเดียว แล้วอ่านใหม่</p>' : ''}`;

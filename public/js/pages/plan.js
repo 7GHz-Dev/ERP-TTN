@@ -881,6 +881,7 @@ async function mountPlan() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'plan_payment_terms' }, onChange)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'partner_payees' }, onChange)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'plan_days' }, onChange)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'drivers' }, onChange)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'driver_day_status' }, onChange)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'driver_rosters' }, onChange)
     // น้ำหนักจริงที่คนอื่นกรอก: แก้เฉพาะช่องนั้น ไม่รีเฟรชทั้งหน้า ไม่ขึ้นแถบเตือน (คนขับที่เลือกค้างไว้ไม่หาย)

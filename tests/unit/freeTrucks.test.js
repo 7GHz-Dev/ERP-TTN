@@ -50,12 +50,13 @@ describe('freeCompanyDrivers', () => {
     expect(ids(freeCompanyDrivers('2026-12-02', c))).toContain('C03');
   });
 
-  it('partners, resigned and inactive drivers are never counted', () => {
+  it('partners, resigned, suspended and inactive drivers are never counted', () => {
     const drivers = [
       ...company.slice(0, 2),
       { id: 'P01', kind: 'partner', employment: 'employed', active: true },
       { id: 'C11', kind: 'company', employment: 'resigned', active: true },
       { id: 'C12', kind: 'company', employment: 'employed', active: false },
+      { id: 'C13', kind: 'company', employment: 'suspended', active: true },
     ];
     expect(ids(freeCompanyDrivers('2026-12-01', ctx({ drivers })))).toEqual(['C01', 'C02']);
   });

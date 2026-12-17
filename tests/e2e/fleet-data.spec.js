@@ -19,7 +19,7 @@ test.afterAll(async () => {
   await sql(`update public.trailers set head_id = null`);
   for (const t of before.trailers) await sql(`update public.trailers set head_id = $2 where id = $1`, [t.id, t.head_id]);
   for (const d of before.drivers) await sql(`update public.drivers set employment = $2, head_id = $3 where id = $1`, [d.id, d.employment, d.head_id]);
-  await sql(`delete from public.drivers where kind = 'partner' and name like 'TEST%'`);
+  await sql(`delete from public.drivers where (kind = 'partner' and name like 'TEST%') or (kind = 'company' and name = 'TEST Senior พขร. บริษัท')`);
   await cleanup();
 });
 
@@ -179,15 +179,26 @@ test('payee and bank columns of partner trucks: account and Senior read them, Sa
   await expect(page).toHaveURL(/\/sale$/);
 });
 
-test('Senior Fleet can edit existing drivers and add a partner truck', async ({ page }) => {
+test('Senior Fleet can add an unassigned company driver, update employment, and add a partner truck', async ({ page }) => {
   await loginAs(page, 'planner');
   await page.goto('/fleet-data?topic=drivers');
   await row(page, C01).getByRole('button', { name: 'แก้ไข' }).click();
   const form = page.locator('#editor');
   await expect(form.getByLabel('ทะเบียนหัวลาก')).toBeVisible();
   await expect(form.getByLabel('ทะเบียนหาง', { exact: true })).toBeVisible();
-  await expect(page.locator('#add')).toBeHidden();
   await form.getByRole('button', { name: 'ยกเลิก' }).click();
+  await page.getByRole('button', { name: '+ เพิ่ม พขร.' }).click();
+  await expect(form.locator('select')).toHaveCount(0);
+  await form.getByLabel('ชื่อคนขับรถ').fill('TEST Senior พขร. บริษัท');
+  await form.getByRole('button', { name: 'บันทึก' }).click();
+  const companyDriver = row(page, 'TEST Senior พขร. บริษัท');
+  await expect(companyDriver).toContainText('เป็นพนักงาน');
+  await companyDriver.getByRole('button', { name: 'แก้ไข' }).click();
+  await expect(form.getByLabel('ทะเบียนหัวลาก')).toBeEnabled();
+  await form.getByLabel('สถานะ').selectOption('suspended');
+  await expect(form.getByLabel('ทะเบียนหัวลาก')).toBeDisabled();
+  await form.getByRole('button', { name: 'บันทึก' }).click();
+  await expect(companyDriver).toContainText('พักงาน');
   await page.getByRole('tab', { name: /^ข้อมูลรถร่วม/ }).click();
   await page.locator('#rows').getByRole('button', { name: 'แก้ไข' }).first().click();
   await expect(form.getByLabel('จังหวัดหัวลาก')).toBeEditable();
