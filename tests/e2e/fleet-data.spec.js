@@ -69,10 +69,11 @@ test('Fleet Officer swaps the trailers of two heads', async ({ page }) => {
   const [c02] = await sql(`select name from public.drivers where code = 'C02'`);   // ชื่อจริงเปลี่ยนได้ (แก้ในระบบ / ดึงจากชีต)
   await row(page, C01).getByRole('button', { name: 'แก้ไข' }).click();
   const form = page.locator('#editor');
-  await form.getByLabel('หางกึ่งพ่วง').selectOption(t2.id);
+  await form.getByLabel('ทะเบียนหาง',{ exact: true }).selectOption(t2.id);
   await form.getByRole('button', { name: 'บันทึก' }).click();
   await expect(row(page, C01)).toContainText('70-6591');
-  await expect(row(page, c02.name.trim())).toContainText('70-6590 ตาก - 70-6589 ตาก');
+  await expect(row(page, c02.name.trim())).toContainText('70-6590');
+  await expect(row(page, c02.name.trim())).toContainText('70-6589');
   const rows = await sql(`select t.plate, h.plate head from public.trailers t join public.heads h on h.id = t.head_id
                            where t.plate in ('70-6589', '70-6591') order by t.plate`);
   expect(rows).toEqual([{ plate: '70-6589', head: '70-6590' }, { plate: '70-6591', head: '70-6588' }]);
@@ -84,7 +85,10 @@ test('Fleet Officer adds a partner truck, edits it, and turns it off', async ({ 
   await page.getByRole('button', { name: '+ เพิ่มรถร่วม' }).click();
   const form = page.locator('#editor');
   await form.getByLabel('ชื่อคนขับรถ').fill('TEST รถร่วม');
-  await form.getByLabel('ทะเบียนรถ (หัว - หาง)').fill('99-9999 กรุงเทพฯ - 99-9998');
+  await form.getByLabel('ทะเบียนหัวลาก').fill('99-9999');
+  await form.getByLabel('จังหวัดหัวลาก').fill('กรุงเทพฯ');
+  await form.getByLabel('ทะเบียนหาง', { exact: true }).fill('99-9998');
+  await form.getByLabel('จังหวัดหาง').fill('ตาก');
   await form.getByLabel('โทรศัพท์').fill('090-000-0000');
   await form.getByLabel('ประเภทผู้รับเงิน').selectOption('นิติบุคคล');
   await form.getByLabel('ชื่อผู้เสียภาษี').fill('TEST หจก.ทดสอบ');
@@ -92,7 +96,10 @@ test('Fleet Officer adds a partner truck, edits it, and turns it off', async ({ 
   await form.getByLabel('บัญชีธนาคาร').fill('TEST ธนาคาร');
   await form.getByLabel('เลขที่บัญชี').fill('000-0-00000-0');
   await form.getByRole('button', { name: 'บันทึก' }).click();
-  await expect(row(page, 'TEST รถร่วม')).toContainText('99-9999 กรุงเทพฯ - 99-9998');
+  await expect(row(page, 'TEST รถร่วม')).toContainText('99-9999');
+  await expect(row(page, 'TEST รถร่วม')).toContainText('จังหวัด กรุงเทพฯ');
+  await expect(row(page, 'TEST รถร่วม')).toContainText('99-9998');
+  await expect(row(page, 'TEST รถร่วม')).toContainText('จังหวัด ตาก');
   await expect(row(page, 'TEST รถร่วม')).toContainText('นิติบุคคล');
   await expect(row(page, 'TEST รถร่วม')).toContainText('000-0-00000-0');
   const [y] = await sql(`select y.payee_type, y.tax_name, y.account_name, y.bank, y.account_no from public.partner_payees y
@@ -172,12 +179,19 @@ test('payee and bank columns of partner trucks: account and Senior read them, Sa
   await expect(page).toHaveURL(/\/sale$/);
 });
 
-test('Senior Fleet sees vehicle data read-only: no edit, add or sheet import', async ({ page }) => {
+test('Senior Fleet can edit existing company and partner drivers', async ({ page }) => {
   await loginAs(page, 'planner');
   await page.goto('/fleet-data?topic=drivers');
-  await expect(row(page, C01)).toBeVisible();
-  await expect(page.locator('#rows').getByRole('button', { name: 'แก้ไข' })).toHaveCount(0);
+  await row(page, C01).getByRole('button', { name: 'แก้ไข' }).click();
+  const form = page.locator('#editor');
+  await expect(form.getByLabel('ทะเบียนหัวลาก')).toBeVisible();
+  await expect(form.getByLabel('ทะเบียนหาง', { exact: true })).toBeVisible();
+  await form.getByRole('button', { name: 'ยกเลิก' }).click();
+  await page.getByRole('tab', { name: /^ข้อมูลรถร่วม/ }).click();
+  await page.locator('#rows').getByRole('button', { name: 'แก้ไข' }).first().click();
+  await expect(form.getByLabel('จังหวัดหัวลาก')).toBeEditable();
+  await expect(form.getByLabel('จังหวัดหาง')).toBeEditable();
+  await expect(form.getByLabel('เลขที่บัญชี')).toBeEditable();
   await expect(page.locator('#add')).toBeHidden();
-  await expect(page.locator('#rows tr').first()).toBeVisible();
   await expect(page.getByRole('button', { name: 'ดึงข้อมูลจากชีต' })).toHaveCount(0);
 });

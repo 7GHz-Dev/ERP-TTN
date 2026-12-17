@@ -105,7 +105,7 @@ describe('fleet_sync (the sheet is the master copy)', () => {
     });
   });
 
-  it('only Fleet Officer (+ Fleet Manager) and admin may sync; Senior Fleet views only', async () => {
+  it('only Fleet Officer (+ Fleet Manager) and admin may sync', async () => {
     for (const u of ['t_sale', 't_planner']) {
       await expect(asUserRolledBack(u, (q) => q('select public.fleet_sync($1::jsonb)', [JSON.stringify(SHEET)])), u)
         .rejects.toThrow('ไม่มีสิทธิ์แก้ข้อมูลรถ');

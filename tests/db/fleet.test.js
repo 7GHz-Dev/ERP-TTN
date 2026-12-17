@@ -41,7 +41,7 @@ describe('fleet master data and seed', () => {
     expect(r).toBe(6);
   });
 
-  it('sale cannot update drivers; Fleet Officer can (Senior Fleet views only since 14 ธ.ค. 69)', async () => {
+  it('sale cannot update drivers directly; Fleet Officer can', async () => {
     const sale = await asRole('sale');
     const s = await sale.from('drivers').update({ note: 'x' }).eq('code', 'C01').select();
     expect(s.data ?? []).toHaveLength(0);

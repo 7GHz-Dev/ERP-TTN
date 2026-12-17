@@ -127,7 +127,7 @@ describe('driver schedule: day status, roster, container status with photo', () 
       .toBe('ตู้นี้ไม่อยู่ในงานของ พขร. บริษัท');
   });
 
-  it('fleet data edits moved from Senior Fleet to Fleet Officer', async () => {
+  it('Senior Fleet can bind vehicles through the RPC while direct edits stay restricted', async () => {
     const rd = await asRole('readiness');
     const a = await rd.from('drivers').update({ note: null }).eq('code', 'C01').select('id');
     expect(a.error).toBeNull();
@@ -135,7 +135,8 @@ describe('driver schedule: day status, roster, container status with photo', () 
     const pl = await asRole('planner');
     const b = await pl.from('drivers').update({ note: 'x' }).eq('code', 'C01').select('id');
     expect(b.data ?? []).toHaveLength(0);
-    expect((await pl.rpc('fleet_set_head', { p_driver: C.C01.id, p_head: null })).error?.code).toBe('42501');
+    const [current] = await sql('select head_id from public.drivers where id = $1', [C.C01.id]);
+    expect((await pl.rpc('fleet_set_head', { p_driver: C.C01.id, p_head: current.head_id })).error).toBeNull();
     // บัญชีธนาคารรถร่วม: Officer เห็นแล้ว (เพราะแก้ได้) · Senior ยังเห็นเหมือนเดิม
     const [{ n }] = await sql('select count(*)::int n from public.partner_payees');
     expect(n).toBeGreaterThan(0);

@@ -1,18 +1,20 @@
 // จัดการ พขร. (แบบ B-10): แท็บหัวข้อแนวนอน 1 ตารางงาน พขร. บริษัท · 2 ข้อมูล พขร. บริษัท · 3 ข้อมูลรถร่วม
 // แท็บ 1 = pages/driver-schedule.js (ตารางสถานะ 10 วัน + แถบตั้งค่าด้านขวา + ยืนยันสถานะรายวันให้ Senior · สถานะงานวันนี้ + รูปหน้างาน)
 // Data - รถบริษัท = พขร. (หัวลาก + หาง ผูก/สลับในฟอร์ม พขร.) · Data - รถร่วม
-// Fleet Officer (+ Fleet Manager) / ผู้ดูแลระบบ แก้ได้ทุกแท็บ · Senior Fleet และบทบาทอื่นดูอย่างเดียว (ฐานข้อมูลบังคับซ้ำ)
+// Senior Fleet แก้ข้อมูลคนขับและรถในแท็บ 2–3 ได้ ส่วนตารางงานใช้สิทธิ์ของ driver-schedule.js
 import { initPage, hasRole } from '../shell.js';
 import { sb, rpc } from '../sb.js';
 import { esc, toast, toastError, confirmDialog } from '../ui.js';
 import { bahtText, parseBaht } from '../lib/planCost.js';
-import { readFleetBook, exportUrl } from '../lib/fleetSheet.js';
+import { platePartsOf } from '../lib/planText.js';
+import { readFleetBook, exportUrl, splitPlate } from '../lib/fleetSheet.js';
 import { mount as mountSchedule } from './driver-schedule.js';
 
 const XLSX_URL = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs';
 
 const { user } = await initPage({ page: 'fleet-data' });
-const canEdit = hasRole(user.role, 'admin', 'readiness');
+const canManage = hasRole(user.role, 'admin', 'readiness');
+const canEdit = canManage || hasRole(user.role, 'planner');
 // ข้อมูลผู้รับเงิน / บัญชีธนาคารของรถร่วม: เห็นเฉพาะ admin, Fleet (Senior / Officer / Manager), บัญชี (ฐานข้อมูลบังคับสิทธิ์ซ้ำ)
 const canSeePay = hasRole(user.role, 'admin', 'planner', 'readiness', 'account');
 
@@ -42,9 +44,14 @@ const driverOfHead = (hid) => hid && company().find((d) => d.head_id === hid);
 const trailerOfHead = (hid) => hid && data.trailers.find((t) => t.head_id === hid);
 const headById = (id) => data.heads.find((h) => h.id === id);
 const plate = (x) => (x ? `${x.plate} ${x.province || ''}`.trim() : '');
-const pair = (d) => [plate(headById(d.head_id)), plate(trailerOfHead(d.head_id))].filter(Boolean).join(' - ');
+const companyPlates = (d) => [headById(d.head_id), trailerOfHead(d.head_id)];
+function partnerPlates(d) {
+  const [head, ...trailer] = platePartsOf(d);
+  return [splitPlate(head), splitPlate(trailer.join(' - '))];
+}
+const plateCell = (vehicle) => vehicle?.plate ? `<span class="mono nw">${esc(vehicle.plate)}</span>
+  <small class="fd-province">จังหวัด ${esc(vehicle.province || '–')}</small>` : '–';
 const status = (on, yes, no) => (on ? `<span class="badge ok">${yes}</span>` : `<span class="badge">${no}</span>`);
-const free = '<span class="badge warn">ว่าง</span>';
 
 async function load() {
   const [d, h, t, settings, y] = await Promise.all([
@@ -76,22 +83,25 @@ const PAY = [['payee_type', 'ประเภทผู้รับเงิน'],
 // ---------- ตารางของแต่ละหัวข้อ: หัวตาราง + แถว {id, off, cells, text} ----------
 const TABLES = {
   drivers: () => ({
-    head: ['No.', 'ชื่อคนขับรถ', 'ทะเบียนรถ (หัว - หาง)', 'โทรศัพท์', 'สถานะ'],
-    rows: company().map((d, i) => ({
-      id: d.id, off: d.employment === 'resigned',
-      cells: [`<span class="mono muted">${i + 1}</span>`, `<b>${esc(d.name)}</b>`, pair(d) ? `<span class="mono">${esc(pair(d))}</span>` : free,
-        `<span class="mono nw">${esc(d.phone || '–')}</span>`, status(d.employment === 'employed', 'เป็นพนักงาน', 'ลาออกแล้ว')],
-      text: [d.code, d.name, pair(d), d.phone],
-    })),
+    head: ['No.', 'ชื่อคนขับรถ', 'ทะเบียนหัวลาก', 'ทะเบียนหาง', 'โทรศัพท์', 'สถานะ'],
+    rows: company().map((d, i) => {
+      const vehicles = companyPlates(d);
+      return {
+        id: d.id, off: d.employment === 'resigned',
+        cells: [`<span class="mono muted">${i + 1}</span>`, `<b>${esc(d.name)}</b>`, ...vehicles.map(plateCell),
+          `<span class="mono nw">${esc(d.phone || '–')}</span>`, status(d.employment === 'employed', 'เป็นพนักงาน', 'ลาออกแล้ว')],
+        text: [d.code, d.name, ...vehicles.map(plate), d.phone],
+      };
+    }),
   }),
   partners: () => ({
-    head: ['รหัส', 'ชื่อคนขับรถ', 'ทะเบียนรถ (หัว - หาง)', 'โทรศัพท์', ...(canSeePay ? PAY.map(([, label]) => label) : []), 'หมายเหตุ', 'สถานะ'],
+    head: ['รหัส', 'ชื่อคนขับรถ', 'ทะเบียนหัวลาก', 'ทะเบียนหาง', 'โทรศัพท์', ...(canSeePay ? PAY.map(([, label]) => label) : []), 'หมายเหตุ', 'สถานะ'],
     rows: partners().map((p) => {
       const y = data.payees[p.id] || {};
       const pay = canSeePay ? PAY.map(([k]) => y[k]) : [];
       return {
         id: p.id, off: !p.active,
-        cells: [`<span class="mono">${esc(p.code)}</span>`, `<b>${esc(p.name)}</b>`, `<span class="mono">${esc(p.plate_text || '–')}</span>`,
+        cells: [`<span class="mono">${esc(p.code)}</span>`, `<b>${esc(p.name)}</b>`, ...partnerPlates(p).map(plateCell),
           `<span class="mono nw">${esc(p.phone || '–')}</span>`, ...pay.map((v, i) => (PAY[i][0] === 'account_no' ? `<span class="mono nw">${esc(v || '–')}</span>` : esc(v || '–'))),
           `<span class="muted">${esc(p.note || '')}</span>`, status(p.active, 'ใช้งาน', 'ปิดใช้งาน')],
         text: [p.code, p.name, p.plate_text, p.phone, p.note, ...pay],
@@ -105,12 +115,12 @@ const tableCard = (t) => `
     <div class="hd">
       <div class="grow"><h2>${esc(t.title)}</h2><p class="muted">${esc(t.desc)}</p></div>
       <input class="in" type="search" id="q" aria-label="ค้นหาในหัวข้อนี้" placeholder="ค้นหา">
-      <button class="btn primary" type="button" id="add"${canEdit ? '' : ' hidden'}>+ ${esc(t.add)}</button>
+      <button class="btn primary" type="button" id="add"${canManage ? '' : ' hidden'}>+ ${esc(t.add)}</button>
     </div>
     ${t.key === 'drivers' && companyDefault != null ? `<form id="company-freight" class="bd row">
       <label for="default-freight">เงินทดรองจ่ายรถบริษัท (บาท/ตู้)</label>
-      <input class="in" id="default-freight" name="amount" inputmode="decimal" required value="${bahtText(companyDefault)}"${canEdit ? '' : ' readonly'}>
-      ${canEdit ? '<button type="submit" class="btn sm">บันทึกค่าเริ่มต้น</button>' : ''}
+      <input class="in" id="default-freight" name="amount" inputmode="decimal" required value="${bahtText(companyDefault)}"${canManage ? '' : ' readonly'}>
+      ${canManage ? '<button type="submit" class="btn sm">บันทึกค่าเริ่มต้น</button>' : ''}
     </form>` : ''}
     <form id="editor" class="bd" autocomplete="off" hidden></form>
     <div class="tbl-wrap"><table class="tbl"><thead id="head"></thead><tbody id="rows"></tbody></table></div>
@@ -182,15 +192,23 @@ function payFields(y) {
     + PAY.slice(1).map(([k, label]) => text(`f-${k}`, k, label, y[k])).join('');
 }
 
+function partnerPlateFields(driver) {
+  const [head, trailer] = partnerPlates(driver);
+  return text('f-head-plate', 'head_plate', 'ทะเบียนหัวลาก', head.plate)
+    + text('f-head-province', 'head_province', 'จังหวัดหัวลาก', head.province)
+    + text('f-trailer-plate', 'trailer_plate', 'ทะเบียนหาง', trailer.plate)
+    + text('f-trailer-province', 'trailer_province', 'จังหวัดหาง', trailer.province);
+}
+
 const FORMS = {
   drivers: (r) => text('f-name', 'name', 'ชื่อคนขับรถ', r.name, ' required')
     + text('f-phone', 'phone', 'โทรศัพท์', r.phone)
     + field('f-emp', 'สถานะ', `<select id="f-emp" name="employment">${option('employed', 'เป็นพนักงาน', r.employment || 'employed')}${option('resigned', 'ลาออกแล้ว', r.employment)}</select>`)
-    + field('f-head', 'หัวลาก', `<select id="f-head" name="head_id">${headOptions(r.head_id, r.id)}</select>`)
-    + field('f-trail', 'หางกึ่งพ่วง', `<select id="f-trail" name="trailer_id"${r.head_id ? '' : ' disabled'}>${trailerOptions(trailerOfHead(r.head_id)?.id, r.head_id)}</select>`)
+    + field('f-head', 'ทะเบียนหัวลาก', `<select id="f-head" name="head_id">${headOptions(r.head_id, r.id)}</select>`)
+    + field('f-trail', 'ทะเบียนหาง', `<select id="f-trail" name="trailer_id"${r.head_id ? '' : ' disabled'}>${trailerOptions(trailerOfHead(r.head_id)?.id, r.head_id)}</select>`)
     + '<p class="hint muted">ลาออกแล้ว = ปลดหัวลากให้คนอื่นใช้ต่อ · หางผูกกับหัวลาก ถ้าสลับหัว หางจะตามหัวไปด้วย</p>',
   partners: (r) => text('f-name', 'name', 'ชื่อคนขับรถ', r.name, ' required')
-    + text('f-plate', 'plate_text', 'ทะเบียนรถ (หัว - หาง)', r.plate_text, ' placeholder="70-0000 กรุงเทพฯ - 70-0001"')
+    + partnerPlateFields(r)
     + text('f-phone', 'phone', 'โทรศัพท์', r.phone) + payFields(data.payees[r.id] || {}) + text('f-note', 'note', 'หมายเหตุ', r.note) + activeBox(r),
 };
 
@@ -224,9 +242,11 @@ async function saveDriver(f, row) {
   const resign = f.employment.value === 'resigned';
   const headId = resign ? null : f.head_id.value || null;
   const rec = { name: val(f, 'name'), phone: val(f, 'phone'), employment: f.employment.value };
-  let id = row.id;
-  if (id) check(await sb.from('drivers').update(rec).eq('id', id));
-  else id = check(await sb.from('drivers').insert({ ...rec, code: nextCode('C'), kind: 'company' }).select('id').single()).data.id;
+  if (row.id) return rpc('fleet_edit_company_driver', {
+    p_id: row.id, p_name: rec.name, p_phone: rec.phone, p_employment: rec.employment,
+    p_head: headId, p_trailer: headId ? val(f, 'trailer_id') : null,
+  });
+  const id = check(await sb.from('drivers').insert({ ...rec, code: nextCode('C'), kind: 'company' }).select('id').single()).data.id;
   if (headId !== (row.head_id || null)) await rpc('fleet_set_head', { p_driver: id, p_head: headId });
   if (headId && !f.trailer_id.disabled) {
     const want = f.trailer_id.value || null;
@@ -240,14 +260,25 @@ async function save(f) {
   const isNew = !row.id;
   if (topic === 'drivers') await saveDriver(f, row);
   else {
-    const rec = { name: val(f, 'name'), plate_text: val(f, 'plate_text'), phone: val(f, 'phone'), note: val(f, 'note') };
-    let id = row.id;
-    if (isNew) id = check(await sb.from('drivers').insert({ ...rec, code: nextCode('P'), kind: 'partner' }).select('id').single()).data.id;
-    else check(await sb.from('drivers').update({ ...rec, active: f.active.checked }).eq('id', id));
-    if (canEdit && canSeePay) {
-      const pay = Object.fromEntries(PAY.map(([k]) => [k, val(f, k)]));
-      check(Object.values(pay).some(Boolean) ? await sb.from('partner_payees').upsert({ driver_id: id, ...pay, updated_at: new Date().toISOString() })
-        : await sb.from('partner_payees').delete().eq('driver_id', id));
+    const head = { plate: val(f, 'head_plate'), province: val(f, 'head_province') };
+    const trailer = { plate: val(f, 'trailer_plate'), province: val(f, 'trailer_province') };
+    if ((!head.plate && head.province) || (!trailer.plate && trailer.province)) {
+      throw new Error('กรุณากรอกทะเบียนรถในช่องที่ระบุจังหวัด');
+    }
+    if (!head.plate && trailer.plate) throw new Error('กรุณากรอกทะเบียนหัวลาก');
+    const rec = {
+      name: val(f, 'name'), phone: val(f, 'phone'), note: val(f, 'note'),
+      plate_text: [head, trailer].filter((vehicle) => vehicle.plate).map(plate).join(' - ') || null,
+    };
+    const pay = Object.fromEntries(PAY.map(([k]) => [k, val(f, k)]));
+    if (isNew) {
+      const id = check(await sb.from('drivers').insert({ ...rec, code: nextCode('P'), kind: 'partner' }).select('id').single()).data.id;
+      if (Object.values(pay).some(Boolean)) check(await sb.from('partner_payees').insert({ driver_id: id, ...pay }));
+    } else {
+      await rpc('fleet_edit_partner_driver', {
+        p_id: row.id, p_name: rec.name, p_phone: rec.phone, p_note: rec.note,
+        p_active: f.active.checked, p_plates: rec.plate_text, p_payee: pay,
+      });
     }
   }
   toast(isNew ? 'เพิ่มแล้ว' : 'บันทึกแล้ว', 'ok');
@@ -276,7 +307,7 @@ panel.addEventListener('submit', async (e) => {
   if (topic === 'schedule') return;
   e.preventDefault();
   const btn = e.target.querySelector('[type="submit"]');
-  if (!canEdit || !btn) return;
+  if (!btn || (e.target.id === 'company-freight' ? !canManage : !canEdit)) return;
   btn.disabled = true;
   try {
     if (e.target.id === 'company-freight') {
@@ -293,7 +324,7 @@ panel.addEventListener('submit', async (e) => {
 });
 panel.addEventListener('click', (e) => {
   if (topic === 'schedule') return; // แท็บ 1 จัดการเหตุการณ์ของตัวเอง (driver-schedule.js)
-  if (e.target.id === 'add') return showEditor({});
+  if (e.target.id === 'add' && canManage) return showEditor({});
   if (e.target.id === 'cancel') return closeEditor();
   const b = e.target.closest('button[data-act="edit"]');
   if (b) showEditor(data.drivers.find((x) => x.id === b.closest('tr').dataset.id));
