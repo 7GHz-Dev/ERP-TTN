@@ -54,7 +54,7 @@ function shippingDisplayName(value, names) {
   }).filter(Boolean).join(', ');
 }
 
-export function driverText(job, driver, { net, backup, shippingNames } = {}) {
+export function driverText(job, driver, { freight, backup, shippingNames } = {}) {
   const description = clean(job.description);
   const category = [clean(job.destination), THAI_DESCRIPTION.get(description.toLowerCase()) || description].filter(Boolean).join(' - ');
   const shipping = job.plan_shipping_contacts;
@@ -70,7 +70,7 @@ export function driverText(job, driver, { net, backup, shippingNames } = {}) {
     `ชิปปิ้งต้นทาง : ${orDash(shippingDisplayName(shipping?.name || job.shipping_agent, shippingNames))}`,
     `เบอร์ติดต่อชิปปิ้ง : ${orDash(shipping?.phone)}`,
     `ปลายทาง : ${orDash(job.destination)}`,
-    `ค่าบริการ : ${formatNumber(net)}`,
+    `ค่าบริการ : ${formatNumber(freight)}`,
     `ชื่อพขร. : ${orDash(driver?.name)}`,
     `ทะเบียน : ${platesOf(driver) || '-'}`,
     `โทรศัพท์ : ${orDash(driver?.phone)}`,

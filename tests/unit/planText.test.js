@@ -91,7 +91,7 @@ describe('driverText', () => {
       plan_shipping_contacts: { name: 'BEST, aun, FOLK, ทีมท่าเรือ', phone: '000-111-2222' },
     };
     const backup = { backup_name: 'ผู้ติดต่อทดสอบ', backup_phone: '000-333-4444' };
-    expect(driverText(job, partner(), { net: 22275, backup, shippingNames: { BEST: 'เบส', AUN: 'อั๋น', FOLK: 'โฟล๊ค' } })).toBe([
+    expect(driverText(job, partner(), { freight: 22500, backup, shippingNames: { BEST: 'เบส', AUN: 'อั๋น', FOLK: 'โฟล๊ค' } })).toBe([
       'วันที่รับงาน 17/12/2026',
       'BL : AMP0572425',
       'เลขตู้ : FFAU1136416',
@@ -101,7 +101,7 @@ describe('driverText', () => {
       'ชิปปิ้งต้นทาง : เบส, อั๋น, โฟล๊ค, ทีมท่าเรือ',
       'เบอร์ติดต่อชิปปิ้ง : 000-111-2222',
       'ปลายทาง : MSFZ',
-      'ค่าบริการ : 22,275',
+      'ค่าบริการ : 22,500',
       'ชื่อพขร. : TEST รถร่วม สอง',
       'ทะเบียน : 71-0003 นนทบุรี - 71-0004 นนทบุรี',
       'โทรศัพท์ : 082-000-0002',
@@ -111,7 +111,7 @@ describe('driverText', () => {
   });
 
   it('leaves actual weight blank until entered and falls back to the recorded shipping agent', () => {
-    const text = driverText({ cargo_weight_kg: 9000, shipping_agent: 'KOLA SHIPPING' }, partner(), { net: 0 });
+    const text = driverText({ cargo_weight_kg: 9000, shipping_agent: 'KOLA SHIPPING' }, partner(), { freight: 0 });
     expect(text).toContain('น้ำหนักรวมตู้คอนเทนเนอร์ : -');
     expect(text).toContain('ชิปปิ้งต้นทาง : KOLA SHIPPING');
     expect(text).toContain('ค่าบริการ : 0');

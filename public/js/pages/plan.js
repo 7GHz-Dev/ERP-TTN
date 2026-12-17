@@ -565,9 +565,9 @@ async function mountPlan() {
       const d = driverById(x.driver_id);
       const before = paymentOf(x, d).rate;
       input.disabled = true;
-      return trackMessageWrite(savePayment(x, d, { field: 'rate', value: Number(input.value) })
+      return savePayment(x, d, { field: 'rate', value: Number(input.value) })
         .catch((err) => { input.value = before; toastError(err); })
-        .finally(() => { input.disabled = false; }));
+        .finally(() => { input.disabled = false; });
     }
     if (e.target.matches('[data-weight]')) return trackMessageWrite(saveWeight(e.target));
     if (e.target.matches('[data-cost]')) return trackMessageWrite(saveCost(e.target));
@@ -695,14 +695,14 @@ async function mountPlan() {
     await Promise.all(messageWrites);
     const [{ data: job, error }, settings] = await Promise.all([
       sb.from('jobs').select(`id, effective_date, bl_no, container_no, description, destination, origin, pod, shipping_agent,
-        driver_id, driver:drivers!driver_id(${DRIVER_FIELDS}), job_weights(kg), job_costs(freight, extra), plan_payment_terms(driver_id, wht_rate), ${SHIPPING_FIELDS}`)
+        driver_id, driver:drivers!driver_id(${DRIVER_FIELDS}), job_weights(kg), job_costs(freight, extra), ${SHIPPING_FIELDS}`)
         .eq('id', jobId).in('status', IN_PLAN).maybeSingle(),
       driverMessageSettings(),
     ]);
     if (error) throw error;
     if (!job?.driver || job.driver_id !== assign.get(jobId)) throw new Error('คนขับในแพลนมีการเปลี่ยนแปลง');
-    const net = job.driver.kind === 'partner' ? paymentOf(job, job.driver).net : null;
-    await copyText(driverText(job, job.driver, { net, backup: settings, shippingNames: settings.shipping_names }));
+    const freight = job.driver.kind === 'partner' ? partnerFreight(job.job_costs) : null;
+    await copyText(driverText(job, job.driver, { freight, backup: settings, shippingNames: settings.shipping_names }));
     toast(`คัดลอกข้อความของ ${job.driver.name.trim()} แล้ว · ${job.container_no || ''}`, 'ok');
   }
 
