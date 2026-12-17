@@ -7,7 +7,7 @@
 //   วันอาทิตย์เป็นวันหยุด: ช่องทึบ "วันหยุด" ตั้งสถานะ / ยืนยันไม่ได้ (ถ้ามีงาน / ลา ในวันนั้นยังแสดงตามจริง)
 //   Senior จัด พขร. ในแพลนวัน D แล้ว วัน D+1 ขึ้น "ไม่ว่าง" ทันที (ไม่ต้องรอยืนยันแพลน) · วันที่ผ่านมาแล้วอ่านอย่างเดียว
 // มุมมอง "สถานะงานวันนี้": อัปเดตสถานะตู้ 6 แบบ + รูปหน้างาน (บังคับ) · ประวัติทุกครั้ง
-// Senior Fleet และบทบาทอื่นดูอย่างเดียว · ทุกจออัปเดตเองเมื่อมีการเปลี่ยนแปลง (Realtime)
+// Senior Fleet และ Fleet Officer แก้ตารางงานได้ · ทุกจออัปเดตเองเมื่อมีการเปลี่ยนแปลง (Realtime)
 import { sb, rpc } from '../sb.js';
 import { esc, toast, toastError, confirmDialog } from '../ui.js';
 import { addDays, fmtDate, todayBkk } from '../lib/dates.js';
@@ -51,7 +51,8 @@ const pickOf = (s, locked) => (s.kind === 'job' ? '' : s.kind === 'off' ? s.stat
 const STATE = { pending: 'รออนุมัติ', approved: 'อนุมัติแล้ว', rejected: 'ไม่อนุมัติ', cancelled: 'ยกเลิกคำขอแล้ว' };
 
 export function mount(root, { user }) {
-  const canEdit = hasRole(user.role, 'readiness', 'admin');
+  const canEditSchedule = hasRole(user.role, 'planner', 'readiness', 'admin');
+  const canEditTrips = hasRole(user.role, 'readiness', 'admin');
   const params = new URL(location.href).searchParams;
   let view = params.get('view') === 'today' ? 'today' : 'next';
   const urlDate = isDate(params.get('date')) ? params.get('date') : null;
@@ -144,8 +145,8 @@ export function mount(root, { user }) {
       <div class="ds-wrap">
         <section class="card ds-main">
           <div class="hd"><div class="grow"><h2>ตารางสถานะ พขร. บริษัท</h2>
-            <p class="muted">${canEdit ? 'กดช่องเพื่อตั้งสถานะ · ตั้งเสร็จกด "ยืนยัน" ใต้คอลัมน์วันนั้น เพื่อส่งให้ Senior Fleet จัดเข้าแพลน · วันที่ยืนยันแล้วต้องขอแก้ไข (Senior / Manager อนุมัติ)'
-              : 'ดูอย่างเดียว · Fleet Officer ตั้งสถานะและยืนยันให้ Senior Fleet'}</p></div></div>
+            <p class="muted">${canEditSchedule ? 'กดช่องเพื่อตั้งสถานะ · ตั้งเสร็จกด "ยืนยัน" ใต้คอลัมน์วันนั้น เพื่อส่งให้ Senior Fleet จัดเข้าแพลน · วันที่ยืนยันแล้วต้องขอแก้ไข (Senior / Manager อนุมัติ)'
+              : 'ดูอย่างเดียว · ฝ่าย Fleet ตั้งสถานะและยืนยันรายชื่อ'}</p></div></div>
           <div class="bd fd-legend" style="padding-top: 0">
             <span><i class="c ok">พร้อมรับงาน</i>ยืนยันแล้ว เลือกในแพลนได้</span><span><i class="c free">ว่างงาน</i><i class="c wait">รอยืนยัน</i>ยังเลือกไม่ได้</span>
             <span><i class="c lv">ลางาน</i></span><span><i class="c rp">ซ่อมรถ</i></span><span><i class="c ot">อื่นๆ</i></span><span><i class="c jb">มีงาน</i>วันรับตู้</span><span><i class="c jb2">ไม่ว่าง</i>ต่อเที่ยว</span><span><i class="c sun">วันหยุด</i>วันอาทิตย์</span>
@@ -189,7 +190,7 @@ export function mount(root, { user }) {
       if (r) return `<td data-sent="${iso}"><span class="badge ok" title="${esc(`ยืนยันแล้ว ${hhmm(r.sent_at)}${r.by_name ? ` · ${r.by_name}` : ''}`)}">ส่งแล้ว ${hhmm(r.sent_at)}</span></td>`;
       if (iso < t) return '<td><span class="muted">–</span></td>';
       if (isSun(iso)) return '<td class="sun"><span class="muted" style="font-size: 11.5px">วันหยุด</span></td>';
-      return canEdit ? `<td><button class="btn sm ds-send" type="button" data-send="${iso}" aria-label="ยืนยันสถานะ ${fmtDate(iso)}">ยืนยัน</button></td>`
+      return canEditSchedule ? `<td><button class="btn sm ds-send" type="button" data-send="${iso}" aria-label="ยืนยันสถานะ ${fmtDate(iso)}">ยืนยัน</button></td>`
         : '<td><span class="muted" style="font-size: 11.5px">รอ Officer</span></td>';
     }).join('')}</tr>` : '';
   }
@@ -204,16 +205,16 @@ export function mount(root, { user }) {
     const l = look(s, sel.day, t);
     const locked = ctx.rosters.has(sel.day);
     const jobAsk = s.kind === 'job';
-    const settable = canEdit && sel.day >= t && !isSun(sel.day) && (s.kind === 'off' || s.kind === 'free' || jobAsk);
+    const settable = canEditSchedule && sel.day >= t && !isSun(sel.day) && (s.kind === 'off' || s.kind === 'free' || jobAsk);
     const asking = locked || jobAsk;   // ส่งคำขอให้ Senior / Manager อนุมัติ แทนบันทึกตรง
-    const reason = !canEdit ? 'ดูอย่างเดียว · Fleet Officer เป็นผู้ตั้งสถานะ'
+    const reason = !canEditSchedule ? 'ดูอย่างเดียว · ฝ่าย Fleet เป็นผู้ตั้งสถานะ'
       : sel.day < t ? 'วันที่ผ่านมาแล้ว แก้ไม่ได้'
         : s.kind === 'trip' ? `${l.why} · ใช้รถ 2 วันต่อเที่ยว เปลี่ยนสถานะไม่ได้`
             : isSun(sel.day) ? 'วันอาทิตย์เป็นวันหยุด ตั้งสถานะไม่ได้' : '';
     const [last] = reqsOf(d.id, sel.day);
     const pending = last?.state === 'pending' ? last : null;
     const cur = pickOf(s, locked);
-    pop.innerHTML = `<div class="hd"><h2 id="pop-h" class="grow">${canEdit ? 'ตั้งสถานะ พขร.' : 'สถานะ พขร.'}</h2>
+    pop.innerHTML = `<div class="hd"><h2 id="pop-h" class="grow">${canEditSchedule ? 'ตั้งสถานะ พขร.' : 'สถานะ พขร.'}</h2>
         <button class="btn sm" type="button" data-unsel aria-label="ปิดหน้าต่างตั้งสถานะ">✕</button></div>
       <form class="ds-form" novalidate>
         <div><b>${esc(d.code)} · ${esc(d.name.trim())}</b>
@@ -223,7 +224,7 @@ export function mount(root, { user }) {
         ${l.why && s.kind !== 'trip' ? `<p class="muted" style="margin: 0; font-size: 12px">${esc(l.why)}</p>` : ''}
         ${pending ? `<div class="ds-req" id="pop-req"><b>รออนุมัติขอแก้ไข</b>
             <span>${esc(shown(pending.from_status))} → ${esc(shown(pending.to_status))}${pending.note ? ` · ${esc(pending.note)}` : ''}</span><small>ขอโดย ${esc(pending.by_name || '–')} ${hhmm(pending.at)} · รอ Senior / Manager อนุมัติ</small>
-            ${canEdit ? `<button class="btn sm danger" type="button" data-cancel-req="${pending.id}">ยกเลิกคำขอ</button>` : ''}</div>`
+            ${canEditSchedule ? `<button class="btn sm danger" type="button" data-cancel-req="${pending.id}">ยกเลิกคำขอ</button>` : ''}</div>`
           : last ? `<p class="muted" style="margin: 0; font-size: 12px" id="pop-last">คำขอล่าสุด ${esc(shown(last.from_status))} → ${esc(shown(last.to_status))}:
             <b>${STATE[last.state]}</b>${last.decided_name ? ` โดย ${esc(last.decided_name)}` : ''}</p>` : ''}
         ${settable && !pending ? `
@@ -392,7 +393,7 @@ export function mount(root, { user }) {
       <section class="card">
         <div class="hd"><div class="grow"><h2>สถานะงาน พขร. บริษัท · ${p.w} ${p.d} ${p.m} ${Number(day.slice(0, 4)) + 543}</h2>
           <p class="muted">ตู้ที่จัด พขร. รถบริษัทไว้ตามวันรับตู้ที่เลือก ·
-            ${canEdit ? 'อัปเดตสถานะต้องแนบรูปหน้างานทุกครั้ง' : 'ดูอย่างเดียว'}</p></div>
+            ${canEditTrips ? 'อัปเดตสถานะต้องแนบรูปหน้างานทุกครั้ง' : 'ดูอย่างเดียว'}</p></div>
           <div class="field"><label for="ds-trip-driver">กรองคนขับ</label>
             <select class="in" id="ds-trip-driver"${driverOptions.length ? '' : ' disabled'}>
               <option value="">ทุกคนที่มีงาน</option>
@@ -408,7 +409,7 @@ export function mount(root, { user }) {
             <td>${last ? `<span class="badge ${isFinal(last.status) ? 'ok' : 'info'}">${esc(last.status)}</span>
               <div class="muted nw" style="font-size: 12px">${logLine(last)}</div>` : '<span class="muted nw">ยังไม่มีสถานะ</span>'}</td>
             <td class="act"><div class="row" style="gap: 6px; justify-content: center; flex-wrap: nowrap">
-              ${canEdit && nextJobStep(j.logs) < JOB_STEPS.length ? `<button class="btn sm orange" type="button" data-update="${j.id}">อัปเดตสถานะ</button>` : ''}
+              ${canEditTrips && nextJobStep(j.logs) < JOB_STEPS.length ? `<button class="btn sm orange" type="button" data-update="${j.id}">อัปเดตสถานะ</button>` : ''}
               ${j.logs.length ? `<button class="btn sm" type="button" data-hist="${j.id}">ดูรูป</button>` : ''}</div></td>
             <td><div class="mono">${esc(j.job_no)}</div><div class="mono muted">${esc(j.container_no || '')}</div></td>
             <td>${esc(j.bl_no || '–')}<div class="muted">${esc(j.customer || '')}</div></td>
@@ -568,8 +569,8 @@ export function mount(root, { user }) {
           ${entries.map((log) => `<div class="ds-history-entry">
             <div class="row"><strong>${esc(log.status)}</strong><span class="muted">${fmtDate(new Date(log.at).toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' }))} ${logLine(log)}</span>
               ${log.reverted_at ? `<span class="badge warn" title="${esc(log.reverted_by || '')}">ย้อนสถานะแล้ว</span>` : ''}
-              ${canEdit && !log.reverted_at ? `<button class="btn sm" type="button" data-edit-log="${esc(log.id)}">แก้รูป</button>` : ''}
-              ${canEdit && log.id === latest?.id ? '<button class="btn sm danger" type="button" data-undo-log>ย้อนสถานะ</button>' : ''}</div>
+              ${canEditTrips && !log.reverted_at ? `<button class="btn sm" type="button" data-edit-log="${esc(log.id)}">แก้รูป</button>` : ''}
+              ${canEditTrips && log.id === latest?.id ? '<button class="btn sm danger" type="button" data-undo-log>ย้อนสถานะ</button>' : ''}</div>
             ${log.note ? `<p>${esc(log.note)}</p>` : ''}
             <div class="ds-photo-gallery">${photosOf(log).map((path, index) =>
               `<button class="ds-photo-link" type="button" data-history-photo="${esc(path)}" aria-label="ขยายรูป ${esc(log.status)} ${index + 1}" disabled>

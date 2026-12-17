@@ -275,15 +275,12 @@ test('อื่นๆ needs a note: without one nothing is saved; with one the c
   await expect(side(page)).toContainText('ไปอบรมขับขี่');
 });
 
-test('Senior Fleet sees the schedule read-only', async ({ page }) => {
+test('Senior Fleet can edit the schedule', async ({ page }) => {
   await loginAs(page, 'planner');
   await page.goto(`/fleet-data?date=${D}`);
   await expect(cell(page, 'C01')).toHaveText('ลางาน');
   await openCell(page, 'C01');
-  await expect(side(page)).toContainText('ดูอย่างเดียว');
-  await expect(side(page).getByRole('button', { name: 'ลางาน' })).toHaveCount(0);
-  await expect(side(page).locator('input')).toHaveCount(0);
-  await expect(page.locator('[data-send]')).toHaveCount(0);
+  await expect(side(page).getByRole('button', { name: 'ลางาน' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'ดึงข้อมูลจากชีต' })).toHaveCount(0);
 });
 

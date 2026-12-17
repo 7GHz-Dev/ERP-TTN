@@ -4,7 +4,7 @@ import { asRole, sql, cleanup } from './helpers.js';
 
 // จัดการ พขร. (docs/superpowers/specs/2026-12-14-driver-management-design.md)
 // สถานะรายวัน (driver_day_status) · ส่งยืนยันให้ Senior (driver_rosters) · สถานะตู้ + รูปหน้างาน (job_status_logs + bucket site-photos)
-// เขียนผ่านฟังก์ชันเท่านั้น · Fleet Officer / Fleet Manager / admin เขียนได้ · Senior Fleet ดูอย่างเดียว
+// เขียนผ่านฟังก์ชันเท่านั้น · Fleet Officer / Fleet Manager / admin เขียนได้ · Senior Fleet เขียนได้
 const ok = (r) => { if (r.error) throw new Error(r.error.message); return r.data; };
 const errOf = (r) => r.error?.message || '';
 const day = `2099-0${1 + Math.floor(Math.random() * 9)}-${String(10 + Math.floor(Math.random() * 18))}`;
@@ -43,7 +43,7 @@ describe('driver schedule: day status, roster, container status with photo', () 
   });
   afterAll(cleanup);
 
-  it('officer sets leave and back to free; planner and sale cannot', async () => {
+  it('officer sets leave and back to free; Senior can edit too', async () => {
     const rd = await asRole('readiness');
     ok(await rd.rpc('driver_day_set', { p_driver: C.C01.id, p_day: day, p_status: 'ลางาน', p_note: 'ลากิจ' }));
     expect(await statusOf('C01')).toMatchObject({ status: 'ลางาน', note: 'ลากิจ' });
@@ -51,10 +51,10 @@ describe('driver schedule: day status, roster, container status with photo', () 
     ok(await rd.rpc('driver_day_set', { p_driver: C.C01.id, p_day: day, p_status: 'ซ่อมรถ', p_note: null }));
     expect(await statusOf('C01')).toMatchObject({ status: 'ซ่อมรถ', note: null });
     // ว่างงานที่ Officer ตั้งเองเก็บเป็นแถว (หน้าเว็บแยกจาก "รอยืนยัน" ที่ยังไม่มีใครตั้ง) · ไม่มีหมายเหตุ
-    ok(await rd.rpc('driver_day_set', { p_driver: C.C01.id, p_day: day, p_status: 'ว่างงาน', p_note: 'ไม่ควรเก็บ' }));
+    ok(await (await asRole('planner')).rpc('driver_day_set', { p_driver: C.C01.id, p_day: day, p_status: 'ว่างงาน', p_note: 'ไม่ควรเก็บ' }));
     expect(await statusOf('C01')).toMatchObject({ status: 'ว่างงาน', note: null });
     ok(await (await asRole('manager')).rpc('driver_day_set', { p_driver: C.C04.id, p_day: day, p_status: 'ลางาน', p_note: null }));
-    for (const role of ['planner', 'sale', 'account']) {
+    for (const role of ['sale', 'account']) {
       const r = await (await asRole(role)).rpc('driver_day_set', { p_driver: C.C01.id, p_day: day, p_status: 'ลางาน', p_note: null });
       expect(r.error?.code).toBe('42501');
     }
@@ -76,7 +76,7 @@ describe('driver schedule: day status, roster, container status with photo', () 
     expect(await statusOf('C02')).toBeUndefined();
   });
 
-  it('roster send: officer only, sending again keeps one row per day', async () => {
+  it('roster send: officer and senior, sending again keeps one row per day', async () => {
     const rd = await asRole('readiness');
     const a = ok(await rd.rpc('driver_roster_send', { p_day: day }));
     expect(a.day).toBe(day);
@@ -85,7 +85,7 @@ describe('driver schedule: day status, roster, container status with photo', () 
     expect(new Date(b.sent_at) >= new Date(a.sent_at)).toBe(true);
     const [{ n }] = await sql('select count(*)::int n from public.driver_rosters where day = $1', [day]);
     expect(n).toBe(1);
-    expect((await (await asRole('planner')).rpc('driver_roster_send', { p_day: day })).error?.code).toBe('42501');
+    ok(await (await asRole('planner')).rpc('driver_roster_send', { p_day: day }));
     expect(errOf(await rd.rpc('driver_roster_send', { p_day: '2020-01-01' }))).toBe('ส่งย้อนหลังไม่ได้');
     // ทุกบทบาทอ่านได้
     expect(ok(await (await asRole('sale')).from('driver_rosters').select('day').eq('day', day))).toHaveLength(1);

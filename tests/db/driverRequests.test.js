@@ -67,7 +67,7 @@ describe('driver day status: confirmed days need an approved change request', ()
       .toBe('สถานะเดิมอยู่แล้ว'); // ว่างงานในวันที่ยืนยันแล้ว = พร้อมรับงานอยู่แล้ว
     expect(errOf(await rd.rpc('driver_day_request', { p_driver: C.C03.id, p_day: day, p_status: 'ลางาน', p_note: null })))
       .toBe('สถานะเดิมอยู่แล้ว');
-    for (const role of ['planner', 'sale']) {
+    for (const role of ['account', 'sale']) {
       const r = await (await asRole(role)).rpc('driver_day_request', { p_driver: C.C02.id, p_day: day, p_status: 'ลางาน', p_note: null });
       expect(r.error?.code).toBe('42501');
     }
@@ -100,11 +100,11 @@ describe('driver day status: confirmed days need an approved change request', ()
     expect(await statusOf('C02')).toEqual({ status: 'รอยืนยัน', note: null });
   });
 
-  it('officer cancels a pending request; Senior cannot cancel', async () => {
+  it('Senior cancels a pending request', async () => {
     const rd = await asRole('readiness');
     const q = ok(await rd.rpc('driver_day_request', { p_driver: C.C04.id, p_day: day, p_status: 'ซ่อมรถ', p_note: null }));
-    expect((await (await asRole('planner')).rpc('driver_day_request_cancel', { p_id: q.id })).error?.code).toBe('42501');
-    ok(await rd.rpc('driver_day_request_cancel', { p_id: q.id }));
+    expect((await (await asRole('account')).rpc('driver_day_request_cancel', { p_id: q.id })).error?.code).toBe('42501');
+    ok(await (await asRole('planner')).rpc('driver_day_request_cancel', { p_id: q.id }));
     expect((await reqOf(q.id)).state).toBe('cancelled');
     expect(errOf(await (await asRole('planner')).rpc('driver_day_request_decide', { p_id: q.id, p_approve: true })))
       .toBe('คำขอนี้ไม่ได้รออนุมัติแล้ว');
