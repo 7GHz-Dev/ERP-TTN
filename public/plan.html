@@ -76,6 +76,12 @@
   .acct-error { color: var(--err); }
   .in.money { width: 104px; text-align: right; }
   .picked { display: flex; gap: 6px; align-items: center; margin-top: 4px; font-size: 12px; color: #4B5563; }
+  .plan-driver-actions { display: grid; justify-items: end; gap: 4px; }
+  .plan-contact-dialog { width: min(430px, calc(100% - 24px)); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
+  .plan-contact-dialog::backdrop { background: #0b1b3373; }
+  .plan-contact-dialog form { display: grid; gap: 12px; }
+  .plan-contact-dialog h2 { margin: 0; font-size: 16px; }
+  .plan-contact-dialog .row { justify-content: flex-end; }
   .picked-contact { flex: 1; min-width: 0; contain: inline-size; white-space: nowrap; overflow: hidden; }
   .picked-contact.stacked { white-space: normal; overflow-wrap: anywhere; }
   .picked-contact.stacked .contact-line { display: block; }

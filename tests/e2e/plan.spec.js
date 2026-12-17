@@ -126,7 +126,10 @@ test('after the plan is saved, the BL copies as one SHIPME message and each cont
   const row = (i) => page.locator(`tr[data-job="${jobs[i].id}"]`);
   await row(1).getByRole('button', { name: /^คัดลอกข้อความให้ พขร\./ }).click();
   await expect(page.locator('.toast.ok', { hasText: `คัดลอกข้อความของ ${p.name.trim()} แล้ว` })).toBeVisible();
-  expect(await clip()).toBe(lines(...head, '', ...block(boxes[1].container_no, p, p.plate_text.trim())));
+  const driverMessage = await clip();
+  expect(driverMessage).toContain(lines('วันที่รับงาน 10/06/2099', `BL : TESTBL${tag}`, `เลขตู้ : ${boxes[1].container_no}`));
+  expect(driverMessage).toContain('ต้นทางปล่อยตู้ : TEST PORT');
+  expect(driverMessage).toContain(lines(`ชื่อพขร. : ${p.name.trim()}`, `ทะเบียน : ${p.plate_text.trim()}`, `โทรศัพท์ : ${p.phone.trim()}`));
 
   // แก้คนขับแล้วยังไม่บันทึก = คัดลอกไม่ได้จนกว่าจะบันทึก
   await row(0).getByRole('button', { name: /^ล้างคนขับ/ }).click();

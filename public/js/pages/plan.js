@@ -30,6 +30,8 @@ const FREIGHT_COLUMNS = ['pickup', 'driver', 'freight', 'rate', 'net', 'payee'];
 const planRateLabel = (rate) => rate === 0 ? 'ไม่มี' : rateLabel(rate);
 const IN_PLAN = ['checked', 'sent'];   // งานที่อยู่ใน Transport plan: Sale ตรวจ Draft แล้ว (ยังไม่ส่งบัญชี) / ส่งบัญชีแล้ว
 const PAYMENT_FIELDS = 'job_costs(freight, extra, advance, by_name, at), plan_payment_terms(driver_id, wht_rate, payment_accounts(id,tax_name,account_name,bank,account_no))';
+const SHIPPING_FIELDS = 'plan_shipping_contacts(name, phone)';
+const BACKUP_FIELDS = 'backup_name, backup_phone';
 const DRIVER_FIELDS = '*, heads(plate, province, trailers(plate, province)), partner_payees(driver_id,tax_name,account_name,bank,account_no)';
 const fmtNum = (n) => (n == null || n === '' ? '–' : Number(n).toLocaleString('en-US'));
 const kgText = (kg) => (kg == null ? '' : Number(kg).toLocaleString('en-US'));
@@ -64,6 +66,7 @@ async function mountPlan() {
   const svc = new Map(); // job_id -> plan_service_type
   let companyDefault;
   let pendingCosts = 0;
+  const messageWrites = new Set();
   let dirty = false;
   let openFor = null; // job_id ของช่องคนขับที่เปิดรายการอยู่
 
@@ -83,6 +86,7 @@ async function mountPlan() {
     <div id="cancel-notice"></div>
     <section class="card"><div class="hd">
       <b id="sum" aria-live="polite"></b><span class="grow"></span>
+      ${canEdit ? '<button class="btn sm" type="button" id="backup-contact">ตั้งค่าเบอร์สำรอง</button>' : ''}
       ${canCost ? '<button class="btn sm" type="button" id="freight-columns" aria-pressed="false">กรอกค่าขนส่ง</button>' : ''}
       <details class="plan-columns">
         <summary class="btn sm">เลือกคอลัมน์</summary>
@@ -241,7 +245,7 @@ async function mountPlan() {
     const from = addDays(date, -1);
     const to = addDays(date, 3);
     const [j, pd, near, pds, dv, un, rr, settings, pc] = await Promise.all([
-      sb.from('jobs').select(`*, job_weights(kg, by_name, at), ${PAYMENT_FIELDS}`).eq('kind', 'TR').in('status', IN_PLAN).eq('effective_date', date).order('bl_no').order('job_no'),
+      sb.from('jobs').select(`*, job_weights(kg, by_name, at), ${PAYMENT_FIELDS}, ${SHIPPING_FIELDS}`).eq('kind', 'TR').in('status', IN_PLAN).eq('effective_date', date).order('bl_no').order('job_no'),
       sb.from('plan_days').select('*').eq('plan_date', date).maybeSingle(),
       sb.from('jobs').select('driver_id, effective_date').eq('kind', 'TR').in('status', IN_PLAN).not('driver_id', 'is', null)
         .gte('effective_date', from).lte('effective_date', to),
@@ -416,9 +420,12 @@ async function mountPlan() {
             <td class="drv"><div class="cb">
               <input class="in" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="dd" aria-label="คนขับ ${esc(x.job_no)}"
                 placeholder="ค้นหาชื่อ / ทะเบียน / เบอร์" value="${esc(d ? labelOf(d) : '')}"${dis}>
+              ${canEdit && d?.kind === 'partner' ? '<button class="btn sm" type="button" data-edit-partner>แก้รถร่วม</button>' : ''}
               <button class="btn sm" type="button" data-clear aria-label="ล้างคนขับ ${esc(x.job_no)}"${dis || (d ? '' : ' disabled')}>×</button>
             </div>${d ? `<div class="picked">${kindBadge(d)}${driverContact(d)}
-              <button class="btn sm" type="button" data-copy-job="${x.id}" aria-label="คัดลอกข้อความให้ พขร. ${esc(x.job_no)}"${saved(x) ? '' : ' disabled title="บันทึกแพลนก่อน แล้วจึงคัดลอก"'}>คัดลอกให้ พขร.</button></div>` : ''}</td>${costCells(x, d)}</tr>`;
+              <div class="plan-driver-actions">
+              ${canEdit ? '<button class="btn sm" type="button" data-edit-shipping>ชิปปิ้งต้นทาง</button>' : ''}
+              <button class="btn sm" type="button" data-copy-job="${x.id}" aria-label="คัดลอกข้อความให้ พขร. ${esc(x.job_no)}"${saved(x) ? '' : ' disabled title="บันทึกแพลนก่อน แล้วจึงคัดลอก"'}>คัดลอกให้ พขร.</button></div></div>` : ''}</td>${costCells(x, d)}</tr>`;
         }).join('');
     }).join('');
     contactObserver.disconnect();
@@ -556,8 +563,11 @@ async function mountPlan() {
         .finally(() => { input.disabled = false; });
       return;
     }
-    if (e.target.matches('[data-weight]')) return saveWeight(e.target);
-    if (e.target.matches('[data-cost]')) return saveCost(e.target);
+    if (e.target.matches('[data-weight], [data-cost]')) {
+      const write = e.target.matches('[data-weight]') ? saveWeight(e.target) : saveCost(e.target);
+      messageWrites.add(write);
+      return write.finally(() => messageWrites.delete(write));
+    }
   });
 
   // ----- คัดลอกข้อความ -----
@@ -583,14 +593,92 @@ async function mountPlan() {
     await copyText(shipmeText(tg));
     toast(`คัดลอกข้อความส่ง SHIPME แล้ว · ${key} · ${tg.rows.length} ตู้${missing ? ` · ยังไม่มีคนขับ ${missing} ตู้` : ''}`, 'ok');
   }
+  async function backupContact() {
+    const { data, error } = await sb.from('plan_driver_message_settings').select(BACKUP_FIELDS).eq('singleton', true).single();
+    if (error) throw error;
+    return data;
+  }
+
+  function openContactEditor(title, fields, save) {
+    const dlg = el(`<dialog class="plan-contact-dialog" aria-labelledby="plan-contact-title"><form>
+      <h2 id="plan-contact-title">${esc(title)}</h2>
+      ${fields.map(({ label, name, value, phone }) => `<label class="field">${label}
+        <input class="in" name="${name}" value="${esc(value)}"${phone ? ' type="tel"' : ''} maxlength="160"></label>`).join('')}
+      <div class="row"><button type="submit" class="btn primary">บันทึก</button><button type="button" class="btn" data-dismiss>ยกเลิก</button></div>
+    </form></dialog>`);
+    root.append(dlg);
+    const form = dlg.querySelector('form');
+    const button = form.querySelector('[type=submit]');
+    dlg.addEventListener('close', () => dlg.remove());
+    dlg.querySelector('[data-dismiss]').addEventListener('click', () => dlg.close());
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (button.disabled) return;
+      button.disabled = true;
+      try {
+        await save(Object.fromEntries(new FormData(form)));
+        dlg.close();
+        toast('บันทึกแล้ว', 'ok');
+      } catch (err) {
+        button.disabled = false;
+        toastError(err);
+      }
+    });
+    dlg.showModal();
+  }
+
+  function editPartner(driver) {
+    const [head, ...trailers] = platePartsOf(driver);
+    openContactEditor(`แก้รถร่วม · ${driver.name}`, [
+      { label: 'ทะเบียนหัวลาก', name: 'head', value: head },
+      { label: 'ทะเบียนหาง', name: 'trailer', value: trailers.join(' - ') },
+      { label: 'เบอร์โทร พขร.', name: 'phone', value: driver.phone, phone: true },
+    ], async (values) => {
+      const updated = await rpc('plan_update_partner_vehicle', { p_driver: driver.id, p_head: values.head, p_trailer: values.trailer, p_phone: values.phone });
+      Object.assign(driverById(driver.id) || driver, updated);
+      render();
+    });
+  }
+
+  function editShipping(job) {
+    openContactEditor(`ชิปปิ้งต้นทาง · ${job.container_no || job.job_no}`, [
+      { label: 'ชิปปิ้งต้นทาง', name: 'name', value: job.plan_shipping_contacts?.name || job.shipping_agent },
+      { label: 'เบอร์ติดต่อชิปปิ้ง', name: 'phone', value: job.plan_shipping_contacts?.phone, phone: true },
+    ], async (values) => {
+      const updated = await rpc('plan_set_shipping_contact', { p_job: job.id, p_name: values.name, p_phone: values.phone });
+      const current = jobs.find((x) => x.id === job.id);
+      if (current) current.plan_shipping_contacts = updated;
+    });
+  }
+
+  async function editBackupContact() {
+    const backup = await backupContact();
+    openContactEditor('ตั้งค่าเบอร์สำรองชิปปิ้งต้นทาง', [
+      { label: 'ชื่อผู้ติดต่อสำรอง', name: 'name', value: backup?.backup_name },
+      { label: 'เบอร์โทรสำรอง', name: 'phone', value: backup?.backup_phone, phone: true },
+    ], async (values) => {
+      const { error } = await sb.from('plan_driver_message_settings').update({
+        backup_name: values.name.trim() || null, backup_phone: values.phone.trim() || null,
+      }).eq('singleton', true).select(BACKUP_FIELDS).single();
+      if (error) throw error;
+    });
+  }
+
   async function copyJob(jobId) {
-    const g = groupsOf().find((y) => y.list.some((x) => x.id === jobId));
-    if (!g) return;
-    const tg = textGroup(g);
-    const row = tg.rows.find((r) => r.job_id === jobId);
-    if (!row?.driver) return;
-    await copyText(driverText(tg, row));
-    toast(`คัดลอกข้อความของ ${row.driver.name.trim()} แล้ว · ${row.container_no || ''}`, 'ok');
+    const current = jobs.find((x) => x.id === jobId);
+    if (!current?.driver_id || !saved(current)) return;
+    await Promise.all(messageWrites);
+    const [{ data: job, error }, backup] = await Promise.all([
+      sb.from('jobs').select(`id, effective_date, bl_no, container_no, description, destination, origin, pod, shipping_agent,
+        driver_id, driver:drivers!driver_id(${DRIVER_FIELDS}), job_weights(kg), job_costs(freight, extra), ${SHIPPING_FIELDS}`)
+        .eq('id', jobId).in('status', IN_PLAN).maybeSingle(),
+      backupContact(),
+    ]);
+    if (error) throw error;
+    if (!job?.driver || job.driver_id !== assign.get(jobId)) throw new Error('คนขับในแพลนมีการเปลี่ยนแปลง');
+    const freight = job.driver.kind === 'partner' ? partnerFreight(job.job_costs) : null;
+    await copyText(driverText(job, job.driver, { freight, backup }));
+    toast(`คัดลอกข้อความของ ${job.driver.name.trim()} แล้ว · ${job.container_no || ''}`, 'ok');
   }
 
   // อ่านยอดและบัญชีพร้อมกันอีกครั้งก่อนคัดลอก เพื่อใช้ข้อมูลที่บันทึกล่าสุด
@@ -649,6 +737,15 @@ async function mountPlan() {
     if (t.dataset.chip) return changeDay(t.dataset.chip);
     if (t.matches('[data-clear]')) return setDriver(t.closest('tr').dataset.job, null);
     if (t.dataset.copyBl != null) return copyBl(t.dataset.copyBl).catch(toastError);
+    if (t.id === 'backup-contact' && canEdit) return editBackupContact().catch(toastError);
+    if (canEdit && (t.hasAttribute('data-edit-partner') || t.hasAttribute('data-edit-shipping'))) {
+      const job = jobs.find((x) => x.id === t.closest('tr').dataset.job);
+      if (!job) return;
+      if (t.hasAttribute('data-edit-shipping')) return editShipping(job);
+      const driver = driverById(assign.get(job.id));
+      if (driver?.kind === 'partner') return editPartner(driver);
+      return;
+    }
     if (t.dataset.copyJob) return copyJob(t.dataset.copyJob).catch(toastError);
     if (t.dataset.planCancel) return cancelPlan(t.dataset.planCancel);
     if (t.hasAttribute('data-account')) {
@@ -751,6 +848,10 @@ async function mountPlan() {
       for (const x of jobs) if (x.job_costs?.advance == null) patchCost(x.id);
     })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'jobs' }, onChange)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'plan_shipping_contacts' }, (p) => {
+      const x = jobs.find((j) => j.id === (p.new?.job_id || p.old?.job_id));
+      if (x) x.plan_shipping_contacts = p.eventType === 'DELETE' ? null : p.new;
+    })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'plan_payment_terms' }, onChange)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'partner_payees' }, onChange)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'plan_days' }, onChange)

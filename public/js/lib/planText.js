@@ -1,9 +1,10 @@
 // ข้อความคัดลอกจากหน้า Transport plan
 //   shipmeText  ทั้ง BL ทุกตู้ เรียงเลข 1. 2. 3. — ส่งให้ SHIPME
-//   driverText  หัวข้อของ BL เดียวกัน + ตู้ของ พขร. คนนั้น — ส่งให้ พขร. รายคน
+//   driverText  รายละเอียดรับงานและผู้ติดต่อสำหรับ พขร. รายตู้
 //   disburseText  ตั้งเบิกค่าลากตู้รถร่วมของวันนั้น พร้อมบัญชีผู้รับเงินและยอดโอน (หลังหัก ณ ที่จ่าย)
 // group = { bl, port, destination, rows: [{ container_no, driver }] } · driver = แถว drivers พร้อม heads(plate, province, trailers(plate, province))
 import { bahtText, thaiDate } from './planCost.js';
+import { fmtDate } from './dates.js';
 
 const clean = (s) => String(s ?? '').trim();
 const orDash = (s) => clean(s) || '-';
@@ -36,8 +37,39 @@ export function shipmeText(group) {
   return [...heading(group), ...group.rows.flatMap((r, i) => ['', `${i + 1}.`, ...block(r)])].join('\n');
 }
 
-export function driverText(group, row) {
-  return [...heading(group), '', ...block(row)].join('\n');
+const THAI_DESCRIPTION = new Map([
+  ['used car', 'รถยนต์เก่า'],
+  ['household goods', 'ของใช้ในบ้าน'],
+  ['live plants', 'ต้นไม้มีชีวิต'],
+  ['empty container', 'ตู้เปล่า'],
+]);
+
+export function driverText(job, driver, { freight, backup } = {}) {
+  const description = clean(job.description);
+  const category = [clean(job.destination), THAI_DESCRIPTION.get(description.toLowerCase()) || description].filter(Boolean).join(' - ');
+  const shipping = job.plan_shipping_contacts;
+  const backupName = clean(backup?.backup_name);
+  const backupContact = [backupName && `(${backupName})`, clean(backup?.backup_phone)].filter(Boolean).join(' ');
+  const lines = [
+    `วันที่รับงาน ${orDash(fmtDate(job.effective_date))}`,
+    `BL : ${orDash(job.bl_no)}`,
+    `เลขตู้ : ${orDash(job.container_no)}`,
+    `ประเภทงาน : ${orDash(category)}`,
+    `น้ำหนักรวมตู้คอนเทนเนอร์ : ${orDash(job.job_weights?.kg)}`,
+    `ต้นทางปล่อยตู้ : ${orDash(job.pod || job.origin)}`,
+    `ชิปปิ้งต้นทาง : ${orDash(shipping?.name || job.shipping_agent)}`,
+    `เบอร์ติดต่อชิปปิ้ง : ${orDash(shipping?.phone)}`,
+    `ปลายทาง : ${orDash(job.destination)}`,
+    `ค่าบริการ : ${orDash(freight)}`,
+    `ชื่อพขร. : ${orDash(driver?.name)}`,
+    `ทะเบียน : ${platesOf(driver) || '-'}`,
+    `โทรศัพท์ : ${orDash(driver?.phone)}`,
+    `เบอร์สำรองชิปปิ้งต้นทาง : ${orDash(backupContact)}`,
+  ];
+  if (clean(backup?.backup_phone)) {
+    lines.push(`***มีปัญหาหน้างานเรื่องเอกสารหรือติดต่อชิปปิ้งไม่ได้สามารถติดต่อออฟฟิศ ชิป มี ${backupContact} เพื่อความสะดวกและรวดเร็วค่ะ***`);
+  }
+  return lines.join('\n');
 }
 
 const bankLines = (payee) => [

@@ -84,22 +84,37 @@ describe('shipmeText', () => {
 });
 
 describe('driverText', () => {
-  it('the same BL heading, then only that driver\'s container without a number', () => {
-    const rows = [
-      { container_no: 'TSTU0000001', driver: company() },
-      { container_no: 'TSTU0000002', driver: partner() },
-    ];
-    expect(driverText(group(rows), rows[1])).toBe([
-      'ชุด 2 ตู้',
-      'BL : TESTBL0001',
-      'PORT : SIAM COMMERCIAL',
+  it('copies the full instructions, using the real weight and configured contacts', () => {
+    const job = {
+      effective_date: '2026-12-17', bl_no: 'AMP0572425', container_no: 'FFAU1136416', destination: 'MSFZ', description: 'Used car',
+      job_weights: { kg: 9490 }, pod: 'SIAM COMMERCIAL', origin: 'LCH', shipping_agent: 'KOLA SHIPPING',
+      plan_shipping_contacts: { name: 'ชิปปิ้งทดสอบ', phone: '000-111-2222' },
+    };
+    const backup = { backup_name: 'ผู้ติดต่อทดสอบ', backup_phone: '000-333-4444' };
+    expect(driverText(job, partner(), { freight: 22500, backup })).toBe([
+      'วันที่รับงาน 17/12/2026',
+      'BL : AMP0572425',
+      'เลขตู้ : FFAU1136416',
+      'ประเภทงาน : MSFZ - รถยนต์เก่า',
+      'น้ำหนักรวมตู้คอนเทนเนอร์ : 9490',
+      'ต้นทางปล่อยตู้ : SIAM COMMERCIAL',
+      'ชิปปิ้งต้นทาง : ชิปปิ้งทดสอบ',
+      'เบอร์ติดต่อชิปปิ้ง : 000-111-2222',
       'ปลายทาง : MSFZ',
-      '',
-      'เลขตู้ : TSTU0000002',
-      'ชื่อ พขร : TEST รถร่วม สอง',
+      'ค่าบริการ : 22500',
+      'ชื่อพขร. : TEST รถร่วม สอง',
       'ทะเบียน : 71-0003 นนทบุรี - 71-0004 นนทบุรี',
       'โทรศัพท์ : 082-000-0002',
+      'เบอร์สำรองชิปปิ้งต้นทาง : (ผู้ติดต่อทดสอบ) 000-333-4444',
+      '***มีปัญหาหน้างานเรื่องเอกสารหรือติดต่อชิปปิ้งไม่ได้สามารถติดต่อออฟฟิศ ชิป มี (ผู้ติดต่อทดสอบ) 000-333-4444 เพื่อความสะดวกและรวดเร็วค่ะ***',
     ].join('\n'));
+  });
+
+  it('leaves actual weight blank until entered and falls back to the recorded shipping agent', () => {
+    const text = driverText({ cargo_weight_kg: 9000, shipping_agent: 'KOLA SHIPPING' }, partner(), { freight: 0 });
+    expect(text).toContain('น้ำหนักรวมตู้คอนเทนเนอร์ : -');
+    expect(text).toContain('ชิปปิ้งต้นทาง : KOLA SHIPPING');
+    expect(text).toContain('ค่าบริการ : 0');
   });
 });
 
