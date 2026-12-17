@@ -4,6 +4,7 @@
 // และส่งยืนยันรายชื่อของวันนั้นที่หน้า จัดการ พขร. ก่อน (ยังไม่ส่ง = ชิป "รอ Officer" ไม่มีรถบริษัทให้เลือก · รถร่วมเลือกได้ตามเดิม)
 // บันทึกแพลนแล้วคัดลอกข้อความส่ง SHIPME (ทั้ง BL) / ส่งให้ พขร. รายคน (สูตรใน lib/planText.js)
 import { initPage } from '../shell.js';
+import { KOLA_POKE_URL } from '../config.js';
 import { sb, rpc } from '../sb.js';
 import { esc, el, toast, toastError, confirmDialog } from '../ui.js';
 import { todayBkk, addDays, fmtDate, nextWorkDay } from '../lib/dates.js';
@@ -17,6 +18,8 @@ import { accountSummary, openAccountPicker } from '../plan-account-picker.js';
 import { parseKg, docWeight } from '../lib/weight.js';
 
 const { user } = await initPage({ page: 'plan' });
+// สะกิด ERP KOLA ตอนเปิดหน้า: KOLA ส่งชื่อ / เบอร์ชิปปิ้งจาก ERP SHIPME มาเติม plan_shipping_contacts (ขึ้นจอเองทาง realtime · ค่าที่แก้เองไม่ถูกทับ · 17 ธ.ค. 69)
+if (KOLA_POKE_URL) fetch(KOLA_POKE_URL, { method: 'POST', mode: 'no-cors', keepalive: true }).catch(() => {});
 const root = document.getElementById('root');
 const url = new URL(location.href);
 const canEdit = hasRole(user.role, 'planner', 'admin');    // Senior Fleet (+ Fleet Manager): จับคู่ / บันทึก / ยืนยันแพลน
