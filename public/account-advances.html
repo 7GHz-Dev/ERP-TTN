@@ -15,7 +15,7 @@
     <a class="btn" href="/account">กลับไปใบแจ้งหนี้</a>
   </div>
   <nav class="tabs advance-tabs" aria-label="คิวเงินทดรองจ่าย">
-    <button type="button" data-stage="transfer">รอบันทึกโอน</button>
+
     <button type="button" data-stage="follow">ติดตามเคลียร์ยอด</button>
     <button type="button" data-stage="office">รอสำนักงานบัญชี</button>
     <button type="button" data-stage="posted">บันทึกบัญชีแล้ว</button>
@@ -27,6 +27,7 @@
         <input class="in" name="query" type="search" maxlength="100" placeholder="ค้น Job No. / ตู้ / BL / พขร." aria-label="ค้นเงินทดรองจ่าย">
         <button class="btn" type="submit">ค้นหา</button>
       </form>
+      <button class="btn" type="button" id="advance-choices">ตั้งค่ารายการประจำ</button>
       <button class="btn" type="button" id="advance-refresh">รีเฟรช</button>
       <button class="btn primary" type="button" id="advance-export" hidden>Export Excel</button>
       <button class="btn" type="button" id="advance-send" hidden>ยืนยันส่งแล้ว</button>
@@ -46,6 +47,8 @@
 </main>
 <dialog id="advance-detail" class="advance-dialog" aria-labelledby="advance-detail-title"></dialog>
 <dialog id="advance-editor" class="advance-dialog advance-editor" aria-labelledby="advance-editor-title"></dialog>
+<dialog id="advance-tools" class="advance-dialog advance-editor"></dialog>
+<script src="/vendor/pdf-lib/pdf-lib.min.js"></script>
 <script type="module" src="/js/pages/account-advances.js"></script>
 </body>
 </html>

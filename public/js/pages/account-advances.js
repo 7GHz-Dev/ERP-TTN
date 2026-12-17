@@ -1,3 +1,4 @@
+import { openPacket, createVoucher } from './advance-packet.js';
 import { initPage } from '../shell.js';
 import { sb, rpc } from '../sb.js';
 import { esc, toast, toastError, confirmDialog } from '../ui.js';
@@ -18,14 +19,18 @@ const kinds = {
   return: ['ยอดคืนบริษัทฯ', 'Received date'],
   top_up: ['บริษัทโอนเพิ่ม', 'Transfer date'],
 };
-const receiptTypes = ['ใบเสร็จ/ใบกำกับภาษี', 'ใบเสร็จรับเงิน', 'ใบรับรองแทนใบเสร็จ', 'ใบเบิกเงินทดรอง', 'สลิปโอนเงิน', 'อื่น ๆ'];
-const expenseTypes = ['ค่าเที่ยว', 'ค่าเข้าท่า', 'ค่าทางด่วน', 'ค่าคืนตู้เปล่า', 'ค่าคืนตู้หนัก', 'ค่ายกตู้', 'ค่าจอดรถ', 'ค่าน้ำมัน', 'อื่น ๆ'];
+let receiptTypes = [], expenseTypes = [];
+async function loadChoices() {
+  const list = get(await sb.from('advance_choices').select('*').order('label'));
+  receiptTypes = list.filter((v) => v.category === 'receipt').map((v) => v.label);
+  expenseTypes = list.filter((v) => v.category === 'item').map((v) => v.label);
+}
 const originalStates = { waiting: 'รอเอกสารตัวจริง', received: 'รับตัวจริงแล้ว', verified: 'ตรวจตัวจริงแล้ว', not_required: 'ไม่ต้องติดตามตัวจริง' };
 const stageLabels = { pending: 'รอส่งสำนักงานบัญชี', sent: 'รอ สนง.บัญชีบันทึก EX', posted: 'สนง.บัญชีบันทึกแล้ว' };
 const amount = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const money = (v) => v == null ? '–' : amount.format(v);
 const cents = (v) => Math.round(Number(v || 0) * 100);
-const checked = (r) => r.returned && cents(r.balance) === 0 && Number(r.documents_pending) === 0;
+const checked = (r) => r.transferred != null && r.returned && cents(r.balance) === 0 && Number(r.documents_pending) === 0;
 const badge = (label, style = '') => `<span class="badge ${style}">${esc(label)}</span>`;
 const date = (value) => value ? fmtDate(value) : '–';
 const taxMonth = new Intl.DateTimeFormat('th-TH', { month: 'short', year: 'numeric', timeZone: 'UTC' });
@@ -59,7 +64,7 @@ function renderSelection() {
 }
 
 function queueStatus(r) {
-  if (r.transferred == null) return badge('รอบันทึกโอน', 'warn');
+  if (r.transferred == null) return badge('ยืนยันแพลนแล้ว · รอบันทึกโอน', 'warn');
   if (r.office_status !== 'pending') return badge(stageLabels[r.office_status], r.office_status === 'posted' ? 'ok' : 'warn');
   if (!r.returned) return badge('รอคืนตู้', 'warn');
   if (cents(r.balance) > 0) return badge('รอเงินคืน', 'warn');
@@ -101,7 +106,7 @@ const sortLines = (items) => items.sort((a, b) => lineOrder[a.kind] - lineOrder[
 const lineItem = (l) => l.kind === 'expense' ? (l.item || kinds.expense[0]) : kinds[l.kind][0];
 const approved = (l) => (cents(l.gross) - cents(l.disallowed)) / 100;
 const fileCount = (l) => l.attachments?.length || 0;
-const docStatus = (l) => fileCount(l) ? `อัปโหลดแล้ว · ${fileCount(l)} ไฟล์`
+const docStatus = (l) => l.planned_only ? 'รอบันทึกโอน' : fileCount(l) ? `อัปโหลดแล้ว · ${fileCount(l)} ไฟล์`
   : ['received','verified'].includes(l.original) ? 'มีเอกสารจริง'
   : l.kind === 'advance' ? 'บันทึกการโอนแล้ว' : 'รออัปโหลดเอกสาร';
 const officeStatus = (l) => l.office_status === 'pending' ? docStatus(l) : stageLabels[l.office_status];
@@ -121,7 +126,7 @@ function renderDetail() {
       <button class="btn sm" type="button" data-close aria-label="ปิดรายละเอียด">×</button>
     </div>
     <div class="advance-dialog-body">
-      <div class="advance-metrics">${metric('โอนทดรองแล้ว', job.transferred)}${metric('ค่าใช้จ่ายที่ใช้เคลียร์', job.expenses)}
+      <div class="advance-metrics">${metric(job.transferred == null ? 'เงินทดรองตามแพลน' : 'โอนทดรองแล้ว', job.transferred ?? lines.find((l) => l.kind === 'advance')?.gross)}${metric('ค่าใช้จ่ายที่ใช้เคลียร์', job.expenses)}
         ${metric('รับคืนแล้ว', job.returned_amount)}${metric('บริษัทโอนเพิ่มแล้ว', job.top_up)}${metric(balanceLabel, Math.abs(balance) / 100)}</div>
       <div class="advance-actions">
         ${queueStatus(job)}
@@ -129,6 +134,7 @@ function renderDetail() {
           <button type="button" class="btn primary" data-add="expense">+ ค่าใช้จ่าย</button>
           <button type="button" class="btn" data-add="return">+ รับเงินคืน</button>
           <button type="button" class="btn" data-add="top_up">+ บริษัทโอนเพิ่ม</button>` : ''}
+        <button type="button" class="btn" data-packet>จัดชุด PDF / สร้างใบ</button>
         <button type="button" class="btn" data-export>Export Excel</button>
         ${job.office_status === 'pending' && checked(job) ? '<button type="button" class="btn" data-send>ยืนยันส่งสำนักงานบัญชีแล้ว</button>' : ''}
         ${lines.some((l) => l.office_status === 'sent') ? '<button type="button" class="btn primary" data-post>บันทึก EXP/JV หลายรายการ</button>' : ''}
@@ -153,7 +159,7 @@ function renderDetail() {
 
 async function openJob(r) {
   job = r;
-  if (r.transferred == null) return openEditor({ kind: 'advance', before_tax: r.planned });
+
   const data = await readLines([r.job_id]);
   if (job !== r) return;
   lines = data;
@@ -173,7 +179,7 @@ async function reloadJob() {
 
 const options = (list, value, blank) => `${blank ? '<option value="">เลือก</option>' : ''}${list.map(([v, text]) =>
   `<option value="${esc(v)}"${value === v ? ' selected' : ''}>${esc(text)}</option>`).join('')}`;
-const plainOptions = (list, value, blank = false) => options(list.map((x) => [x, x]), value, blank);
+const plainOptions = (list, value, blank = false) => options([...new Set([...list, ...(value ? [value] : [])])].map((x) => [x, x]), value, blank);
 const field = (label, input, wide = false) => `<label${wide ? ' class="advance-span"' : ''}><span>${esc(label)}</span>${input}</label>`;
 const input = (name, value, extras = '') => `<input class="in" name="${name}" value="${esc(value ?? '')}" ${extras}>`;
 const select = (name, values, extras = '') => `<select class="in" name="${name}" ${extras}>${values}</select>`;
@@ -212,6 +218,7 @@ function openEditor(l) {
         ${field('EXP ref. / JV ref.', input('office_ref', l.office_ref, 'maxlength="120"'))}
         ${field('เดือนที่ยื่นภาษี', input('vat_month', l.vat_month?.slice(0,7), 'type="month"'))}
       </div>` : `<div class="advance-fields">
+        ${expense ? field('Date type',input('date_type','Offset by Tax receipt','readonly')) : ''}
         ${expense ? field('ประเภทค่าใช้จ่าย', select('item', plainOptions(expenseTypes,l.item,true),'required')) : ''}
         ${field(expense ? 'วันที่เอกสาร' : l.kind === 'return' ? 'วันที่รับเงินคืน' : 'วันที่โอน', input('doc_date',l.doc_date || todayBkk(),'type="date" required'))}
         ${field('Ref. / เลขอ้างอิง', input('ref',l.ref,`maxlength="200" ${expense ? '' : 'required'}`))}
@@ -219,11 +226,12 @@ function openEditor(l) {
         ${expense ? field('VAT (บาท)', input('vat',l.vat ?? '', 'inputmode="decimal"')) : ''}
         ${expense ? field('ยอดที่ไม่ใช้เคลียร์ (บาท)', input('disallowed',l.disallowed ?? '', 'inputmode="decimal"')) : ''}
         ${field('ประเภทเอกสาร',select('receipt_type',plainOptions(receiptTypes,l.receipt_type || defaultReceipt,true),expense ? 'required' : ''))}
-        ${expense ? '<div><span>ยอดตามเอกสาร / ยอดใช้เคลียร์</span><br><strong id="advance-calc"></strong></div>' : ''}
+        ${expense ? '<div><span>ยอดหลังภาษี / ยอดใช้เคลียร์</span><br><strong id="advance-calc"></strong></div>' : ''}
         ${field('หมายเหตุ', `<textarea class="in" name="note" rows="2" maxlength="500">${esc(l.note)}</textarea>`, true)}
       </div>`}
       ${field('เอกสารตัวจริง',select('original',options(Object.entries(originalStates),l.original || defaultOriginal)))}
       ${field('แนบรูปหรือ PDF', '<input class="in" name="files" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" multiple>')}
+      <button type="button" class="btn" data-voucher>สร้างใบเพื่อแนบเป็นหลักฐาน</button>
       <ul id="advance-files" class="advance-files"></ul>
       <p id="advance-editor-error" class="advance-message advance-alert" role="alert" hidden></p>
       ${actions(l)}
@@ -312,6 +320,7 @@ async function saveLine(form) {
   if (!form.reportValidity()) return;
   const newFiles = [...form.elements.files.files];
   const payload = linePayload(form);
+  if (!retained.length && !newFiles.length) throw new Error('กรุณาแนบหลักฐานอย่างน้อย 1 ไฟล์');
   if (retained.length + newFiles.length > 20) throw new Error('แนบได้สูงสุด 20 ไฟล์ต่อรายการ');
   if (newFiles.some((file) => !['image/jpeg','image/png','image/webp','application/pdf'].includes(file.type) || file.size > 10 * 1024 * 1024)) {
     throw new Error('ใช้ไฟล์ JPG, PNG, WEBP หรือ PDF ขนาดไม่เกิน 10 MB ต่อไฟล์');
@@ -355,7 +364,7 @@ async function exportExcel(jobs) {
     'บันทึกบัญชี','EXP date.','EXP ref.','เดือนที่ยื่นภาษี','Job No.','Container No.','BL','พขร.',
     'ยอดที่ไม่ใช้เคลียร์','ยอดใช้เคลียร์','สถานะเอกสารตัวจริง','ไฟล์แนบ'];
   const values = jobs.flatMap((r) => records.filter((l) => l.job_id === r.job_id).map((l) => [
-    kinds[l.kind][1],date(l.doc_date),l.ref,lineItem(l),Number(l.before_tax),Number(l.vat) || null,Number(l.gross),l.note,l.receipt_type,
+    l.planned_only ? 'Plan confirmed' : kinds[l.kind][1],date(l.doc_date),l.ref,lineItem(l),Number(l.before_tax),Number(l.vat) || null,Number(l.gross),l.note,l.receipt_type,
     officeStatus(l),l.office_date ? date(l.office_date) : '',l.office_ref,l.vat_month ? taxMonth.format(new Date(l.vat_month)) : '',
     r.job_no,r.container_no,r.bl_no,r.driver_name,Number(l.disallowed) || null,approved(l),originalStates[l.original],
     (l.attachments || []).map((f) => f.name).join(', '),
@@ -412,6 +421,7 @@ detail.addEventListener('click',(e) => {
   if (b.hasAttribute('data-close')) return detail.close();
   if (b.dataset.add) return openEditor({ kind: b.dataset.add });
   if (b.dataset.line) return openEditor(lines.find((l) => l.id === b.dataset.line));
+  if (b.hasAttribute('data-packet')) return openPacket(job,lines,bucket);
   if (b.hasAttribute('data-post')) return openPosting();
   if (b.hasAttribute('data-export')) return busy(b,() => exportExcel([job]));
   if (b.hasAttribute('data-send')) busy(b,async () => {
@@ -433,6 +443,15 @@ editor.addEventListener('click',(e) => {
   const b = e.target.closest('button');
   if (!b || saving) return;
   if (b.hasAttribute('data-close')) return editor.close();
+  if (b.hasAttribute('data-voucher')) {
+    const form = editor.querySelector('form');
+    const line = editing.office_status && editing.office_status !== 'pending' ? editing : { ...editing, ...Object.fromEntries(new FormData(form)), gross: (readMoney(form,'before_tax') + readMoney(form,'vat')) };
+    return createVoucher(job,lines,line,(file) => {
+      const dt = new DataTransfer();
+      for (const f of form.elements.files.files) dt.items.add(f);
+      dt.items.add(file); form.elements.files.files = dt.files;
+    });
+  }
   if (b.dataset.unlink != null) { retained.splice(Number(b.dataset.unlink),1); renderFiles(); return; }
   if (b.dataset.file != null) {
     const file = retained[Number(b.dataset.file)];
@@ -465,4 +484,21 @@ sb.channel('company-advance-accounting')
   .on('postgres_changes',{ event: '*', schema: 'public', table: 'company_advance_lines' },refresh)
   .on('postgres_changes',{ event: '*', schema: 'public', table: 'job_status_logs' },refresh)
   .subscribe();
-await load().catch(toastError);
+$('advance-choices').onclick = async () => {
+  const dlg = $('advance-tools');
+  const render = () => {
+    dlg.innerHTML = `<div class="advance-dialog-heading"><h2>ตั้งค่ารายการประจำ</h2><button class="btn" data-close>ปิด</button></div><div class="advance-dialog-body">${[['item','ชื่อรายการ',expenseTypes],['receipt','Receipt Type',receiptTypes]].map(([key,title,choices]) => `<form data-key="${key}"><label>${title} <input class="in" name="label" required maxlength="120"></label> <button class="btn">เพิ่ม</button><ul>${choices.map((v) => `<li>${esc(v)} <button type="button" class="btn sm" data-delete="${esc(v)}">ลบ</button></li>`).join('')}</ul></form>`).join('')}</div>`;
+  };
+  render(); dlg.showModal();
+  dlg.onclick = async (e) => {
+    if(e.target.hasAttribute('data-close')) dlg.close();
+    if(e.target.dataset.delete && await confirmDialog('ลบตัวเลือกนี้จากรายการประจำ?')) {
+      try { get(await sb.from('advance_choices').delete().eq('category',e.target.form.dataset.key).eq('label',e.target.dataset.delete)); await loadChoices(); render(); } catch(err){ toastError(err); }
+    }
+  };
+  dlg.onsubmit = async (e) => {
+    e.preventDefault();
+    try { get(await sb.from('advance_choices').insert({category:e.target.dataset.key,label:e.target.elements.label.value.trim()})); await loadChoices(); render(); } catch(err){ toastError(err); }
+  };
+};
+await Promise.all([load(),loadChoices()]).catch(toastError);
