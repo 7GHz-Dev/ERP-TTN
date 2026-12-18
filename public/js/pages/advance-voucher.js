@@ -316,7 +316,7 @@ $('voucher').onclick=async e=>{
     if(b.dataset.unfile){const [k,j]=b.dataset.unfile.split(':');(k==='new'?x.pending:x.files).splice(Number(j),1);x.dirty=true;renderClearance();return;}
     if(b.dataset.view){await viewFile(x,b.dataset.view);return;}
     if(b.hasAttribute('data-cert')){
-      createVoucher({driver_name:current.driver_name,pickup_date:current.issue_date},[],{kind:'expense',item:x.item,gross:x.gross,doc_date:x.doc_date,ref:String(current.number||'')},
+      createVoucher(current,[],{kind:'expense',item:x.item,gross:x.gross,doc_date:x.doc_date},
         file=>{x.pending.push(file);x.dirty=true;renderClearance();toast('แนบใบรับรองแทนใบเสร็จกับแถว '+(Number(fs.dataset.row)+1)+' แล้ว กดบันทึกเพื่อเก็บ','ok');});
       return;
     }

@@ -1,4 +1,6 @@
 // ใบเคลียร์เงินทดรอง: คำนวณยอดและตรวจแถวรายการค่าใช้จ่าย (company_advance_lines kind='expense')
+import { addDays } from './dates.js';
+import { bahtText } from './bahtText.js';
 // ยอดคงเหลือ = เงินทดรอง − ค่าใช้จ่ายตามเอกสาร + ส่วนเกินที่ไม่อนุมัติ · บวก = คนขับคืน · ลบ = บริษัทโอนเพิ่ม
 
 const toCents = (v) => {
@@ -55,4 +57,20 @@ export const droppedFiles = (row) => (row.saved || []).filter((old) => !(row.fil
 export function autoNote(item, container, note) {
   if (item === 'ค่าคืนตู้เปล่า') return container || '';
   return note === container ? '' : (note || '');
+}
+
+// ข้อมูลบริษัทบนเอกสาร (ข้อมูลจดทะเบียนนิติบุคคล)
+export const COMPANY = {
+  name: 'บริษัท ทีทีเอ็น โกลบอล โลจิสติกส์ จำกัด (สำนักงานใหญ่)',
+  address: 'เลขที่ 1/88 หมู่ที่ 8 ตำบลบางตลาด อำเภอปากเกร็ด จังหวัดนนทบุรี 11120',
+  tax: '0125569021034',
+};
+
+// ใบรับรองแทนใบเสร็จรับเงิน: กรอกให้ครบจากใบเบิก · วันที่/ตั้งแต่/ถึง = วันที่เบิกเงินทดรองจ่าย + 2 วัน
+export function certDefaults(row, line) {
+  const day = addDays(row.issue_date, 2);
+  const value = String(line.gross ?? '');
+  return { company: COMPANY.name, address: COMPANY.address, tax: COMPANY.tax,
+    no: String(row.number ?? ''), date: day, payee: row.driver_name || '', identity: '', item: line.item || 'ค่าเที่ยว', value,
+    words: bahtText(value), plates: row.plates || '', position: 'พนักงานขับรถ', start: day, end: day };
 }

@@ -1,7 +1,8 @@
 // Compose vouchers locally. Only signed documents explicitly uploaded by accounting carry signatures.
 import { esc, toastError } from '../ui.js';
 import { todayBkk, fmtDate } from '../lib/dates.js';
-import { clearanceTotals } from '../lib/clearance.js';
+import { clearanceTotals, certDefaults, COMPANY } from '../lib/clearance.js';
+import { bahtText } from '../lib/bahtText.js';
 
 const titles = ['ใบเบิกเงินทดรอง','ใบเคลียร์เงินทดรอง','ใบรับรองแทนใบเสร็จรับเงิน'];
 const money = (n) => Number(n || 0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -30,70 +31,197 @@ const labels = {no:'เลขที่เอกสาร',date:'วันที�
   position:'ตำแหน่ง',start:'ตั้งแต่วันที่',end:'ถึงวันที่',words:'จำนวนเงินตัวอักษร',item:'รายการ',value:'จำนวนเงิน (บาท)'};
 function editTemplate(type, data, done, saveLabel) {
   const d = dialog(titles[type]);
-  const keys = type === 2 ? ['company','address','tax','no','date','payee','identity','item','value','words','plates','position','start','end'] : ['no','date','author','payee','plates'];
-  d.lastElementChild.innerHTML = `<form class="advance-fields">${keys.map((k) => `<label>${labels[k]}<input class="in" name="${k}" value="${esc(data[k])}" type="${['date','start','end'].includes(k) ? 'date' : k === 'value' ? 'number' : 'text'}" ${k === 'value' ? 'min="0.01" step="0.01"' : ''} maxlength="160" ${['date','no','payee','value','company'].includes(k) ? 'required' : ''}></label>`).join('')}
+  const keys = type === 2 ? ['payee','identity','position','plates','item','value','words','no','date','start','end','company','address','tax'] : ['no','date','author','payee','plates'];
+  d.lastElementChild.innerHTML = `<form class="advance-fields">${keys.map((k) => `<label${['company','address','words'].includes(k) ? ' class="advance-span"' : ''}>${labels[k]}<input class="in" name="${k}" value="${esc(data[k])}" type="${['date','start','end'].includes(k) ? 'date' : k === 'value' ? 'number' : 'text'}" ${k === 'value' ? 'min="0.01" step="0.01"' : ''} ${k === 'identity' ? 'inputmode="numeric" placeholder="13 หลัก"' : ''} maxlength="160" ${['date','no','payee','value','company'].includes(k) ? 'required' : ''}></label>`).join('')}
     <button class="btn primary advance-span">${saveLabel}</button></form>`;
-  d.querySelector('form').onsubmit = async (e) => {
+  const form = d.querySelector('form');
+  // จำนวนเงินตัวอักษรตามจำนวนเงิน
+  form.addEventListener('input',(e) => { if (e.target.name === 'value' && form.elements.words) form.elements.words.value = bahtText(e.target.value); });
+  form.onsubmit = async (e) => {
     e.preventDefault(); const b=e.submitter; b.disabled=true;
     try { await done({...data,...Object.fromEntries(new FormData(e.target))}); d.close(); }
     catch(err){ toastError(err); } finally { b.disabled=false; }
   };
 }
+
+// ── แบบฟอร์ม PDF (A4) วาดบน canvas แล้วฝังใน PDF · ฟอนต์ Sarabun (ฟอนต์มาตรฐานเอกสารราชการ/ทางการ) ─────────
+const PAGE_W = 595.28, PAGE_H = 841.89, K = 1240 / PAGE_W, L = 42, R = PAGE_W - 42, W = R - L;
+const FONT = '"Sarabun","IBM Plex Sans Thai",sans-serif';
+const INK = '#111827', MUTE = '#6b7280', RULE = '#374151', SHADE = '#f3f5f8', HEAD = '#e6eaf0';
+let fontReady;
+function formFont() {
+  return fontReady ||= (async () => {
+    const link = Object.assign(document.createElement('link'), { rel:'stylesheet', href:'https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap' });
+    document.head.append(link);
+    await new Promise((ok) => { link.onload = ok; link.onerror = ok; });
+    try { await Promise.all(['400','600','700'].map((w) => document.fonts.load(`${w} 12px Sarabun`,'ใบเบิกเงิน'))); } catch {}
+    await document.fonts.ready;
+  })();
+}
+function sheet() {
+  const c = document.createElement('canvas'); c.width = 1240; c.height = Math.round(PAGE_H * K);
+  const g = c.getContext('2d'); g.scale(K,K); g.fillStyle = '#fff'; g.fillRect(0,0,PAGE_W,PAGE_H);
+  const font = (size,w) => { g.font = `${w} ${size}px ${FONT}`; };
+  const t = (s,x,y,{ size=11, w=400, align='left', color=INK, max }={}) => {
+    font(size,w); g.fillStyle = color; g.textAlign = align; g.textBaseline = 'alphabetic';
+    if (max) g.fillText(String(s ?? ''),x,y,max); else g.fillText(String(s ?? ''),x,y);
+  };
+  const line = (x1,y1,x2,y2,{ width=.6, color=RULE, dash }={}) => {
+    g.save(); g.strokeStyle = color; g.lineWidth = width; if (dash) g.setLineDash(dash);
+    g.beginPath(); g.moveTo(x1,y1); g.lineTo(x2,y2); g.stroke(); g.restore();
+  };
+  const rect = (x,y,w,h,{ fill, stroke=RULE, width=.6, r=0 }={}) => {
+    g.save(); g.beginPath(); if (r) g.roundRect(x,y,w,h,r); else g.rect(x,y,w,h);
+    if (fill) { g.fillStyle = fill; g.fill(); } if (stroke) { g.strokeStyle = stroke; g.lineWidth = width; g.stroke(); } g.restore();
+  };
+  // ตัดบรรทัดภาษาไทยตามคำ
+  const wrap = (s,maxW,{ size=11, w=400 }={}) => {
+    font(size,w);
+    const parts = typeof Intl.Segmenter === 'function' ? [...new Intl.Segmenter('th',{ granularity:'word' }).segment(s)].map((x) => x.segment) : s.split(/(\s+)/);
+    const out = []; let cur = '';
+    for (const p of parts) { if (g.measureText(cur + p).width > maxW && cur.trim()) { out.push(cur.trimEnd()); cur = p.trimStart(); } else cur += p; }
+    if (cur.trim()) out.push(cur.trimEnd());
+    return out;
+  };
+  return { c, t, line, rect, wrap };
+}
+const idCard = (v) => { const d = String(v || '').replace(/\D/g,''); return d.length === 13 ? `${d[0]} ${d.slice(1,5)} ${d.slice(5,10)} ${d.slice(10,12)} ${d[12]}` : String(v || ''); };
+const companyShort = (name) => String(name || '').replace(/\s*\(สำนักงานใหญ่\)\s*$/,'');
+
+// กล่องเลขที่/วันที่ มุมขวา
+function docBox(s,y,no,dateLabel,date) {
+  const bw = 156, bx = R - bw;
+  s.rect(bx,y,bw,48,{ r:4 }); s.line(bx,y+24,R,y+24,{ width:.4, color:'#9ca3af' });
+  s.t('เลขที่',bx+10,y+16,{ size:9.5, color:MUTE }); s.t(no,R-10,y+17,{ size:12.5, w:700, align:'right' });
+  s.t(dateLabel,bx+10,y+40,{ size:9.5, color:MUTE }); s.t(fmtDate(date),R-10,y+40,{ size:11, w:600, align:'right' });
+}
+function rules(s,y) { s.line(L,y,R,y,{ width:1.4, color:INK }); s.line(L,y+3,R,y+3,{ width:.5, color:INK }); }
+// ตาราง: cols = [[หัว, กว้าง, ชิด]] · rows = [[...]] · คืนค่า y ท้ายตาราง
+function table(s,y,cols,rows,minRows,total) {
+  const h = 23, xs = []; let x = L; for (const [,w] of cols) { xs.push(x); x += w; }
+  s.rect(L,y,W,h,{ fill:HEAD, stroke:null });
+  cols.forEach(([head,w],i) => s.t(head,xs[i]+w/2,y+15.5,{ size:10.5, w:700, align:'center' }));
+  const top = y; y += h;
+  const all = [...rows]; while (all.length < minRows) all.push(cols.map(() => ''));
+  for (const r of all) {
+    s.line(L,y,R,y,{ width:.4, color:'#9ca3af' });
+    cols.forEach(([,w,align],i) => s.t(r[i],align === 'right' ? xs[i]+w-8 : align === 'center' ? xs[i]+w/2 : xs[i]+8,y+16,{ size:11, align, max:w-14 }));
+    y += h;
+  }
+  if (total) {
+    s.rect(L,y,W,h+3,{ fill:SHADE, stroke:null }); s.line(L,y,R,y,{ width:.8 });
+    const amtW = cols[cols.length-1][1];
+    s.t('รวมเงิน',L+8,y+17,{ size:11, w:700 });
+    s.t(`(${bahtText(total)})`,L+52,y+17,{ size:11, max:W-amtW-62 });
+    s.t(money(total),R-8,y+17,{ size:12, w:700, align:'right' });
+    y += h+3;
+  }
+  s.rect(L,top,W,y-top,{ width:.8 });
+  for (let i=1;i<xs.length;i++) s.line(xs[i],top,xs[i],total ? y-h-3 : y,{ width:.4, color:'#9ca3af' });
+  return y;
+}
+// ช่องลงชื่อ
+function signs(s,y,list) {
+  const w = W / list.length;
+  list.forEach(([role,name,date],i) => {
+    const cx = L + w*i + w/2;
+    const half = Math.min(w/2-12,90);
+    s.line(cx-half,y,cx+half,y,{ width:.6, dash:[1.5,2], color:INK });
+    s.t('(',cx-half,y+15,{ size:10 }); s.t(')',cx+half,y+15,{ size:10, align:'right' });
+    if (name) s.t(name,cx,y+15,{ size:10, align:'center', max:half*2-14 });
+    s.t(role,cx,y+31,{ size:10.5, w:700, align:'center' });
+    s.t(date ? 'วันที่ '+fmtDate(date) : 'วันที่ ......../......../........',cx,y+46,{ size:8.5, color:MUTE, align:'center', max:half*2 });
+  });
+}
+async function addCanvas(pdf,c) {
+  const img = await pdf.embedPng(c.toDataURL('image/png'));
+  pdf.addPage([PAGE_W,PAGE_H]).drawImage(img,{ x:0, y:0, width:PAGE_W, height:PAGE_H });
+}
+
 async function voucher(pdf,type,f,job,lines) {
-  await document.fonts.ready;
+  await formFont();
+  if (type === 2) return certificate(pdf,f);
   const amounts = lines.filter((l) => l.kind==='expense');
   const adv = lines.find((l) => l.kind==='advance');
-  const items = type===0 ? [['เงินทดรองจ่ายรถบริษัท',adv?.gross ?? job.planned]] :
-    type===2 ? [[f.item,f.value]] : amounts.map((l) => [l.item + (l.note ? ' · '+l.note : ''),l.gross]);
+  const items = type===0 ? [['เงินทดรองจ่ายรถบริษัท',adv?.gross ?? job.planned]] : amounts.map((l) => [l.item + (l.note ? '  '+l.note : ''),l.gross]);
   const sum = items.reduce((a,[,v]) => a+Math.round(Number(v||0)*100),0)/100;
-  const chunk = 8;
-  for (let offset=0;offset<Math.max(1,items.length);offset+=chunk) {
-    const c=document.createElement('canvas'); c.width=1240; c.height=1754;
-    const g=c.getContext('2d'); g.scale(2,2); g.fillStyle='white';g.fillRect(0,0,620,877);g.fillStyle='#111';g.lineWidth=.7;
-    const txt=(s,x,y,max=475,align='left',bold=false,size=11) => {
-      g.font=`${bold?'bold ':''}${size}px "IBM Plex Sans Thai",sans-serif`;g.textAlign=align;g.fillText(String(s??''),x,y,max);
-    };
-    const box=(x,y,w,h)=>g.strokeRect(x,y,w,h);
-    if(type===2) {
-      txt(f.company,310,79,510,'center',true);txt(f.address,310,95,510,'center');txt('เลขประจำตัวผู้เสียภาษีอากร '+f.tax,310,112,510,'center');
-      txt(titles[2],310,132,500,'center',true,14);txt('เลขที่ '+f.no,560,155,150,'right');txt('วันที่ '+fmtDate(f.date),560,174,150,'right');
-      txt('จ่ายให้    '+f.payee,53,168,315);txt('เลขประจำตัวประชาชน    '+f.identity,53,188,315);
-      box(50,207,520,221);box(50,207,442,21);box(492,207,78,21);box(492,228,78,180);
-      txt('รายการ',270,222,170,'center',true);txt('จำนวนเงิน',530,222,70,'center',true);
-      txt(f.item,56,245,425);txt(money(f.value),565,245,70,'right');txt('ทะเบียนหัว – หาง    '+f.plates,56,321,420);
-      txt(f.words,488,422,420,'right');txt(money(sum),565,422,70,'right',true);
-      txt('ข้าพเจ้า   '+f.payee,52,455,270);txt('ตำแหน่ง   '+f.position,350,455,215);
-      txt('ขอรับรองว่ารายจ่ายข้างต้นนี้ไม่อาจเรียกเก็บใบเสร็จรับเงินจากผู้รับได้ และข้าพเจ้าได้จ่ายไปในนามของบริษัท '+f.company,52,490,510);
-      txt('ตั้งแต่วันที่   '+fmtDate(f.start)+'                 ถึงวันที่   '+fmtDate(f.end),52,512);
-      txt('ลงชื่อ ........................................ (ผู้เบิกจ่าย)',320,560,245);
-      txt('ลงชื่อ ........................................ (ผู้อนุมัติ)',320,612,245);
-    } else {
-      box(48,55,524,84);txt(titles[type],310,80,500,'center',true,14);
-      txt('ชื่อผู้เบิก    '+f.author,53,103,345);txt('เลขที่    '+f.no,566,103,145,'right');
-      txt('จ่ายให้      '+f.payee,53,120,345);txt((type?'วันที่เคลียร์  ':'วันที่เบิกเงิน  ')+fmtDate(f.date),566,120,145,'right');
-      txt('เลข B/L   '+(job.bl_no||''),53,135,245);txt('เลขตู้   '+(job.container_no||''),310,135,240);
-      let y=139;
-      const row=(cells,h=20,heading=false)=>{
-        let x=48;for(const [i,w] of [65,365,94].entries()){box(x,y,w,h);txt(cells[i],i===2?x+w-4:i===0?x+w/2:x+4,y+h-5,w-8,i===2?'right':i===0?'center':'left',heading);x+=w;}y+=h;
-      };
-      row(['ลำดับ','รายละเอียด','จำนวนเงิน'],20,true);
-      const slice=items.slice(offset,offset+chunk);
-      for(let i=0;i<Math.max(type?6:5,slice.length);i++){const item=slice[i];row(item?[offset+i+1,item[0],money(item[1])]:['','','']);}
-      box(48,y,524,35);txt('REF   '+f.plates,55,y+22,335);txt('รวมสุทธิ   '+money(sum),564,y+22,170,'right',true);y+=35;
-      let x=48;for(const [i,w] of [156,140,76,76,76].entries()){box(x,y,w,65);txt(['ผู้จัดทำ','ผู้ตรวจสอบ','ผู้อนุมัติ','ผู้จ่ายเงิน','ผู้รับเงิน'][i],x+w/2,y+42,w-6,'center');txt(i===0?f.author:'',x+w/2,y+19,w-6,'center');txt(i===0?fmtDate(f.date):'… / … / …',x+w/2,y+58,w-6,'center');x+=w;}
-      if(type===1){
-        // เงินทดรอง − ค่าใช้จ่ายตามเอกสาร + ส่วนเกินที่ไม่อนุมัติ = ยอดที่คนขับต้องคืน (ลบ = บริษัทโอนเพิ่ม)
-        const t=clearanceTotals(adv?.gross,amounts);
-        txt('เงินทดรอง '+money(adv?.gross)+'   หักค่าใช้จ่าย '+money(t.spent)+(t.disallowed?'   บวกส่วนเกินไม่อนุมัติ '+money(t.disallowed):'')
-          +'   '+(t.balance<0?'บริษัทต้องโอนเพิ่ม ':'คนขับต้องคืน ')+money(Math.abs(t.balance)),565,y+94,510,'right',true);
-      }
+  const chunk = 10, pages = Math.max(1,Math.ceil(items.length/chunk));
+  for (let p=0;p<pages;p++) {
+    const s = sheet(), last = p === pages-1;
+    // หัวกระดาษ: บริษัท + เลขที่/วันที่
+    s.t(COMPANY.name,L,58,{ size:13.5, w:700, max:330 });
+    s.t(COMPANY.address,L,74,{ size:9.5, color:MUTE, max:340 });
+    s.t('เลขประจำตัวผู้เสียภาษีอากร '+COMPANY.tax,L,88,{ size:9.5, color:MUTE });
+    docBox(s,44,f.no,type ? 'วันที่เคลียร์' : 'วันที่เบิกเงิน',f.date);
+    rules(s,104);
+    s.t(titles[type],PAGE_W/2,140,{ size:19, w:700, align:'center' });
+    s.t(type ? 'ADVANCE CLEARANCE' : 'ADVANCE PAYMENT VOUCHER',PAGE_W/2,156,{ size:8.5, color:MUTE, align:'center' });
+    // รายละเอียดงาน
+    s.rect(L,172,W,62,{ fill:SHADE, stroke:null, r:5 });
+    const kv = (label,value,x,y) => { s.t(label,x,y,{ size:9.5, color:MUTE }); s.t(value || '–',x+82,y,{ size:11, w:600, max:W/2-100 }); };
+    kv('ชื่อผู้เบิก',f.author,L+12,191); kv('จ่ายให้',f.payee,L+12,207); kv('ทะเบียนหัว – หาง',f.plates,L+12,223);
+    kv('เลข B/L',job.bl_no,L+W/2+8,191); kv('เลขตู้',job.container_no,L+W/2+8,207);
+    kv(type ? 'อ้างอิงใบเบิก' : 'Job No.',type ? 'เลขที่ '+f.no : job.job_no,L+W/2+8,223);
+    const slice = items.slice(p*chunk,(p+1)*chunk).map(([d,v],i) => [p*chunk+i+1,d,money(v)]);
+    let y = table(s,250,[['ลำดับ',46,'center'],['รายการ',W-46-124,'left'],['จำนวนเงิน (บาท)',124,'right']],slice,type ? 7 : 5,last ? sum : 0);
+    if (!last) s.t('มีต่อหน้าถัดไป',R,y+16,{ size:9.5, color:MUTE, align:'right' });
+    if (type===1 && last) {
+      // สรุปการเคลียร์: เงินทดรอง − ค่าใช้จ่าย + ส่วนเกินที่ไม่อนุมัติ = ยอดคืน/โอนเพิ่ม
+      const tt = clearanceTotals(adv?.gross,amounts);
+      const rowsSum = [['เงินทดรองจ่ายตามใบเบิกเลขที่ '+f.no,money(adv?.gross)],['หัก  ค่าใช้จ่ายตามใบเคลียร์',money(tt.spent)]];
+      if (tt.disallowed) rowsSum.push(['บวก  ส่วนเกินที่ไม่อนุมัติ',money(tt.disallowed)]);
+      const bx = L + W*0.4, bw = W*0.6; y += 16;
+      const bh = rowsSum.length*19 + 50;
+      s.rect(bx,y,bw,bh,{ r:4 });
+      rowsSum.forEach(([a,b],i) => { s.t(a,bx+10,y+17+i*19,{ size:10.5 }); s.t(b,R-10,y+17+i*19,{ size:11, align:'right' }); });
+      const ly = y + rowsSum.length*19 + 4;
+      s.rect(bx,ly,bw,bh-(ly-y),{ fill:SHADE, stroke:null }); s.line(bx,ly,R,ly,{ width:.8 });
+      s.t(tt.balance<0 ? 'บริษัทต้องโอนเพิ่มให้คนขับ' : 'คนขับต้องคืนเงินให้บริษัท',bx+10,ly+18,{ size:11.5, w:700 });
+      s.t(money(Math.abs(tt.balance)),R-10,ly+18,{ size:13, w:700, align:'right' });
+      s.t(`(${bahtText(Math.abs(tt.balance))})`,R-10,ly+34,{ size:9.5, color:MUTE, align:'right', max:bw-20 });
+      s.rect(bx,y,bw,bh,{ r:4 });
     }
-    const img=await pdf.embedPng(c.toDataURL('image/png'));pdf.addPage([595.28,841.89]).drawImage(img,{x:0,y:0,width:595.28,height:841.89});
+    if (last) signs(s,Math.min(y+(type===1?150:70),PAGE_H-90),[['ผู้จัดทำ',f.author,f.date],['ผู้ตรวจสอบ'],['ผู้อนุมัติ'],['ผู้จ่ายเงิน'],['ผู้รับเงิน',f.payee]]);
+    if (pages > 1) s.t(`หน้า ${p+1}/${pages}`,R,PAGE_H-24,{ size:8.5, color:MUTE, align:'right' });
+    await addCanvas(pdf,s.c);
   }
+}
+
+// ใบรับรองแทนใบเสร็จรับเงิน
+async function certificate(pdf,f) {
+  const s = sheet(), mid = PAGE_W/2;
+  s.t(f.company,mid,58,{ size:14, w:700, align:'center', max:W });
+  s.t(f.address,mid,75,{ size:10, color:MUTE, align:'center', max:W });
+  s.t('เลขประจำตัวผู้เสียภาษีอากร '+f.tax,mid,90,{ size:10, color:MUTE, align:'center' });
+  rules(s,102);
+  s.t(titles[2],mid,138,{ size:19, w:700, align:'center' });
+  docBox(s,154,f.no,'วันที่',f.date);
+  s.t('จ่ายให้',L,172,{ size:9.5, color:MUTE }); s.t(f.payee,L+100,172,{ size:12, w:600, max:220 });
+  s.t('เลขประจำตัวประชาชน',L,194,{ size:9.5, color:MUTE }); s.t(idCard(f.identity) || '........................................',L+100,194,{ size:11.5, w:600 });
+  const value = Number(f.value || 0);
+  let y = table(s,220,[['วัน เดือน ปี',92,'center'],['รายละเอียดรายจ่าย',W-92-124,'left'],['จำนวนเงิน (บาท)',124,'right']],
+    [[fmtDate(f.end),f.item,money(value)],['','ทะเบียนหัว – หาง  '+(f.plates || '–'),'']],6,0);
+  // แถวรวม: ใช้ตัวอักษรที่กรอก (คำนวณให้อัตโนมัติ)
+  s.rect(L,y,W,26,{ fill:SHADE }); s.line(R-124,y,R-124,y+26,{ width:.4, color:'#9ca3af' });
+  s.t('รวมเงิน',L+8,y+17,{ size:11, w:700 }); s.t(`(${f.words || bahtText(value)})`,L+52,y+17,{ size:11, max:W-190 });
+  s.t(money(value),R-8,y+17,{ size:12, w:700, align:'right' });
+  s.rect(L,220,W,y+26-220,{ width:.8 });
+  y += 58;
+  const text = `ข้าพเจ้า ${f.payee} ตำแหน่ง ${f.position || '–'} ขอรับรองว่า รายจ่ายข้างต้นนี้ไม่อาจเรียกเก็บใบเสร็จรับเงินจากผู้รับได้ และข้าพเจ้าได้จ่ายไปในงานของ${companyShort(f.company)} โดยแท้ ตั้งแต่วันที่ ${fmtDate(f.start)} ถึงวันที่ ${fmtDate(f.end)}`;
+  s.wrap(text,W-30,{ size:11.5 }).forEach((ln,i) => s.t(ln,i ? L : L+30,y+i*20,{ size:11.5 }));
+  signs(s,y+110,[['ผู้เบิกจ่าย',f.payee],['ผู้อนุมัติ']]);
+  await addCanvas(pdf,s.c);
+}
+// ข้อมูลใบรับรองฯ จากใบเบิกของงาน (หน้าใบเบิกส่งแถวใบเบิกมา · หน้าเคลียร์ยอดมีใบเบิกผูกกับรายการเงินทดรอง)
+function certFields(job,lines,line) {
+  const adv = lines.find((l) => l.kind==='advance');
+  const row = job.number != null ? job : { number:adv?.voucher?.number ?? '', issue_date:adv?.voucher?.issue_date || job.pickup_date || todayBkk(),
+    plates:adv?.voucher?.plates || '', driver_name:job.driver_name };
+  return certDefaults(row,line || {});
 }
 export function createVoucher(job,lines,line,onFile) {
   const type=line.kind==='advance'?0:line.kind==='expense'?2:1;
-  editTemplate(type,defaults(job,line),async(f)=>{
+  editTemplate(type,type===2 ? certFields(job,lines,line) : defaults(job,line),async(f)=>{
     const pdf=await PDFLib.PDFDocument.create();await voucher(pdf,type,f,job,lines);
     onFile(new File([await pdf.save()],titles[type]+'-'+f.no+'.pdf',{type:'application/pdf'}));
   },'สร้างและแนบกับรายการ');
@@ -113,7 +241,7 @@ async function appendFile(pdf,blob) {
 export function openPacket(job,lines,bucket) {
   const dlg=dialog('จัดลำดับเอกสารและรวม PDF');
   const entries=[];
-  const template=(i,line)=>({type:i,label:titles[i],fields:defaults(job,line)});
+  const template=(i,line)=>({type:i,label:titles[i],fields:i===2?certFields(job,lines,line):defaults(job,line)});
   const advance=lines.find((l)=>l.kind==='advance');
   const expense=lines.find((l)=>l.kind==='expense' && (l.receipt_type==='ใบรับรองแทนใบเสร็จ'||l.item==='ค่าเที่ยว'));
   const addFiles=(l)=>{for(const f of l.attachments||[]) entries.push({line:l.id,file:f,label:(l.item||l.receipt_type||'หลักฐาน')+' · '+f.name});};
