@@ -3,6 +3,7 @@ import { sb, rpc } from '../sb.js';
 import { esc, toast, toastError } from '../ui.js';
 import { fmtDate } from '../lib/dates.js';
 import { readSlip } from '../lib/slipOCR.js';
+import { checkSlip } from '../lib/slipText.js';
 import { downloadAdvanceVoucher } from './advance-packet.js';
 
 if (new URL(location.href).searchParams.has('stage')) location.replace('/account-clearance'+location.search);
@@ -66,6 +67,8 @@ async function save(form){
   const file=form.elements.slip.files[0];
   if(file && !form.elements.transaction.value.trim()) throw Error('กรุณาตรวจและกรอก Transaction No. จากสลิป');
   if(form.dataset.reading==='true') throw Error('กรุณารออ่านสลิปให้เสร็จ');
+  // ยอดในสลิปไม่ตรงใบเบิก = ใช้สลิปนี้ไม่ได้ (แบบ SHIPME ส่วนปิดบัญชีชิปปิ้ง)
+  if(file && form.dataset.slipCheck==='mismatch') throw Error($('slip-status').dataset.label||'ยอดเงินในสลิปไม่ตรงกับยอดใบเบิก');
   let uploaded=null;
   if(file){
     if(file.size>10485760||!['image/jpeg','image/png','image/webp','application/pdf'].includes(file.type)) throw Error('เลือกไฟล์ JPG, PNG, WEBP หรือ PDF ขนาดไม่เกิน 10 MB');
@@ -91,23 +94,26 @@ $('voucher').onchange=async e=>{
   const version=String(Number(form.dataset.ocrVersion||0)+1);
   form.dataset.ocrVersion=version;
   const active=()=>form.isConnected&&form.dataset.ocrVersion===version;
-  if(!file){form.dataset.reading='false';button.disabled=false;status.hidden=true;return;}
-  if(file.size>10485760){status.hidden=false;status.textContent='ไฟล์เกิน 10 MB';return;}
+  const show=(kind,text,label='')=>{status.hidden=false;status.className='slip-check '+kind;status.textContent=text;status.dataset.label=label;form.dataset.slipCheck=kind;};
+  if(!file){form.dataset.reading='false';form.dataset.slipCheck='';button.disabled=false;status.hidden=true;return;}
+  if(file.size>10485760){show('mismatch','ไฟล์เกิน 10 MB','ไฟล์เกิน 10 MB');return;}
   if(!form.elements.transaction.readOnly) { form.elements.transaction.value=''; form.elements.transfer_date.value=''; }
   const oldTxn=form.elements.transaction.value,oldDate=form.elements.transfer_date.value;
-  status.hidden=false;status.textContent='กำลังอ่านสลิป…';form.dataset.reading='true';button.disabled=true;
+  show('reading','กำลังอ่านสลิป…');form.dataset.reading='true';button.disabled=true;
   try{
     const result=await readSlip(file);
     if(!active())return;
     if(result.txn&&form.elements.transaction.value===oldTxn&&!form.elements.transaction.readOnly)form.elements.transaction.value=result.txn;
     if(result.dates.length===1&&form.elements.transfer_date.value===oldDate&&!form.elements.transfer_date.readOnly)form.elements.transfer_date.value=result.dates[0];
+    // ตรวจเทียบใบเบิก: ยอดเงิน + ชื่อ พขร. ผู้รับ (lib/slipText.js checkSlip)
+    const check=checkSlip(result,{amount:r.gross,names:String(r.driver_name||'').split(/\s+/)});
     const amounts=result.amounts.map(v=>cash.format(v)).join(', ');
-    const mismatch=result.amounts.length&&!result.amounts.some(v=>Math.round(v*100)===Math.round(Number(r.gross)*100));
-    status.textContent=[result.txn?'อ่านเลขรายการแล้ว กรุณาตรวจสอบ':'ไม่พบเลขรายการ กรุณากรอกจากสลิป',
-      amounts?'ยอดที่อ่านได้ '+amounts+' บาท':'',mismatch?'ยอดที่อ่านได้ต่างจากใบเบิก กรุณาตรวจสอบสลิป':'',
-      result.dates.length>1?'พบหลายวันที่ กรุณาเลือกวันที่โอนจริง':''].filter(Boolean).join(' · ');
+    show(check.status,[check.label,result.bank?'ธนาคาร '+result.bank:'',
+      check.status!=='unreadable'&&amounts?'ยอดที่อ่านได้ '+amounts+' บาท':'',
+      check.status!=='unreadable'?(result.txn?'อ่านเลขรายการแล้ว กรุณาตรวจสอบ':'ไม่พบเลขรายการ กรุณากรอกจากสลิป'):'',
+      result.dates.length>1?'พบหลายวันที่ กรุณาเลือกวันที่โอนจริง':''].filter(Boolean).join(' · '),check.label);
   }catch(err){
-    if(active())status.textContent='อ่านสลิปอัตโนมัติไม่ได้ กรุณากรอก Transaction No. และวันที่จากสลิป';
+    if(active())show('unreadable','อ่านข้อมูลในสลิปอัตโนมัติไม่ได้ กรุณากรอก Transaction No. และวันที่จากสลิปเอง'+(err?.message?' ('+err.message+')':''));
   }finally{if(active()){form.dataset.reading='false';button.disabled=false;}}
 };
 $('voucher').onclick=async e=>{

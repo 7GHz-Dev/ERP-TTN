@@ -50,8 +50,11 @@
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | หน้าเว็บ (ค่าสาธารณะ ขึ้นต้น `sb_publishable_`) |
 | `SUPABASE_SECRET_KEY` | `api/users.js` และสคริปต์ฝั่งเครื่องเท่านั้น — ห้ามอยู่ใน `public/` |
 | `SUPABASE_DB_URL` | สคริปต์ฐานข้อมูลและการทดสอบ |
+| `GOOGLE_OAUTH_CLIENT_ID` · `GOOGLE_OAUTH_CLIENT_SECRET` · `GOOGLE_OAUTH_REFRESH_TOKEN` | `api/slip-ocr.js` อ่านสลิปโอนเงินทดรองจ่ายด้วย Google Drive OCR (บัญชี Google เดียวกับ SHIPME · ไม่ตั้ง = สลิปรูปภาพต้องกรอกเลขรายการ / วันที่เอง) |
 
 บน Vercel ตั้ง `NEXT_PUBLIC_SUPABASE_URL` และ `SUPABASE_SECRET_KEY` ใน Environment Variables (ใช้โดย `api/users.js`)
+
+**อ่านสลิปใบเบิกเงินทดรองจ่าย** (หน้า `/account-advances` · แบบ SHIPME ส่วนปิดบัญชีชิปปิ้ง · 18 ธ.ค. 69): แนบสลิป → PDF ที่มีตัวหนังสืออ่านในเบราว์เซอร์ · รูป / PDF สแกนย่อแล้วส่ง `api/slip-ocr.js` (Google Drive OCR · เฉพาะบัญชี / admin) → แยกยอด วันที่ เลขรายการ ธนาคาร แล้วตรวจเทียบใบเบิก ([`public/js/lib/slipText.js`](public/js/lib/slipText.js) `checkSlip`): ยอดตรง + เจอชื่อ พขร. = **ผ่าน** (เขียว) · ยอดตรงแต่ไม่เจอชื่อ = **ตรวจผู้รับ** (เหลือง · บันทึกได้ — บางธนาคารพิมพ์ชื่ออังกฤษ) · ยอดไม่ตรง (เกิน 1 บาท) = **บันทึกไม่ได้** (แดง) · อ่านไม่ได้ = กรอกเลขรายการ / วันที่เอง (เทา)
 
 ### ขั้นตอน
 

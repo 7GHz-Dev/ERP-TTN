@@ -83,10 +83,49 @@ function parseDates(text) {
 }
 
 
+// ธนาคารผู้โอน — รายการเดียวกับ SHIPME (v2/src/lib/slip.ts)
+const BANKS = [
+  [/กสิกร|kasikorn|kbank|k\s*plus/i, 'กสิกรไทย (KBank)'],
+  [/ไทยพาณิชย์|siam\s*commercial|scb/i, 'ไทยพาณิชย์ (SCB)'],
+  [/กรุงเทพ|bangkok\s*bank|bualuang|bbl/i, 'กรุงเทพ (BBL)'],
+  [/กรุงไทย|krungthai|ktb/i, 'กรุงไทย (KTB)'],
+  [/กรุงศรี|krungsri|ayudhya|kma/i, 'กรุงศรีอยุธยา (Krungsri)'],
+  [/ทหารไทยธนชาต|ttb|tmbthanachart|thanachart|ธนชาต/i, 'ทีทีบี (ttb)'],
+  [/ออมสิน|gsb|mymo/i, 'ออมสิน (GSB)'],
+  [/พร้อมเพย์|promptpay/i, 'พร้อมเพย์ (PromptPay)'],
+];
+
 export function parseSlipText(text) {
   const source = String(text || '').normalize('NFKC');
   const amounts = parseAmounts(source);
   const dates = parseDates(source);
+  const bank = BANKS.find(([pattern]) => pattern.test(source))?.[1] || '';
+  const compact = source.replace(/\s+/g, ''); // OCR เว้นวรรคไม่แน่นอน — ใช้หาชื่อผู้รับ
   const txn = /(?:เลขที่รายการ|เลขรายการ|หมายเลขรายการ|เลขที่ธุรกรรม|รหัสอ้างอิง|เลขที่อ้างอิง|เลขอ้างอิง|หมายเลขอ้างอิง|transactions?\s*(?:id|no\.?|number)?|reference\s*(?:no\.?|number)?|ref\s*no\.?)\s*[:#.\-]*\s*([A-Z0-9][A-Z0-9-]{5,59})/i.exec(source)?.[1] || '';
-  return { amounts, dates, txn };
+  return { amounts, dates, txn, bank, compact };
+}
+
+const TITLES = ['นาย', 'นาง', 'นางสาว', 'น.ส.', 'นส.', 'mr', 'mrs', 'ms', 'miss', 'mr.', 'mrs.', 'ms.'];
+const AMOUNT_TOLERANCE = 1; // บาท — ค่าเดียวกับ SLIP_AMOUNT_TOLERANCE ของ SHIPME
+const baht = (n) => Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/**
+ * ตรวจสลิปโอนเงินทดรองจ่ายให้ พขร. เทียบใบเบิก — แนวเดียวกับ SHIPME ส่วนปิดบัญชีชิปปิ้ง (checkSlip ใน v2/src/lib/slip.ts)
+ * info = ผลของ parseSlipText · amount = ยอดใบเบิก · names = ชื่อ / นามสกุล พขร. (ว่าง = ไม่ตรวจชื่อ)
+ * status: verified ผ่าน · warning ยอดตรงแต่หาชื่อไม่เจอ (ธนาคารบางแห่งพิมพ์ชื่ออังกฤษ — บันทึกได้ แต่ให้ตรวจ)
+ *         mismatch ยอดไม่ตรง (บันทึกไม่ได้) · unreadable อ่านไม่ออก (กรอกค่าจากสลิปเอง)
+ */
+export function checkSlip(info, { amount, names = [] }) {
+  const amounts = info?.amounts || [];
+  if (!amounts.length && !(info?.dates || []).length) {
+    return { status: 'unreadable', amountOk: false, payeeOk: false,
+      label: 'อ่านข้อมูลในสลิปอัตโนมัติไม่ได้ กรุณากรอก Transaction No. และวันที่จากสลิปเอง' };
+  }
+  const amountOk = amounts.some((v) => Math.abs(v - Number(amount)) <= AMOUNT_TOLERANCE);
+  // คำนำหน้า (นาย / นาง / นางสาว / น.ส.) มีแทบทุกสลิป — ไม่นับเป็นชื่อ
+  const parts = names.map((n) => String(n || '').replace(/\s+/g, '')).filter((n) => n.length >= 2 && !TITLES.includes(n));
+  const payeeOk = !parts.length || parts.some((n) => (info.compact || '').includes(n));
+  if (!amountOk) return { status: 'mismatch', amountOk, payeeOk, label: `ยอดเงินในสลิปไม่ตรงกับยอดใบเบิก ${baht(amount)} บาท` };
+  if (!payeeOk) return { status: 'warning', amountOk, payeeOk, label: `ยอดตรง แต่ไม่พบชื่อ "${parts.join(' ')}" ในสลิป กรุณาตรวจผู้รับ` };
+  return { status: 'verified', amountOk, payeeOk, label: 'ตรวจอัตโนมัติผ่าน (ผู้รับและยอดเงินตรง)' };
 }

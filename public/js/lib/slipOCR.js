@@ -1,50 +1,45 @@
+// อ่านสลิปโอนเงิน: ส่งรูปไป /api/slip-ocr (Google Drive OCR แบบเดียวกับ SHIPME ส่วนปิดบัญชีชิปปิ้ง) แล้วแยกค่าที่ slipText.js
+// PDF ที่มีตัวหนังสือในไฟล์อ่านตรงในเบราว์เซอร์ได้เลย · PDF สแกน / รูป → ย่อเป็น JPEG ด้านยาวไม่เกิน 2000px ก่อนส่ง
+import { api } from '../sb.js';
 import { parseSlipText } from './slipText.js';
+import { shrinkPhoto } from './photo.js';
 
 const pdfBase = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/';
-let script;
-function loadTesseract() {
-  if (globalThis.Tesseract) return Promise.resolve(globalThis.Tesseract);
-  if (!script) script = new Promise((resolve, reject) => {
-    const tag = document.createElement('script');
-    tag.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
-    tag.onload = () => resolve(globalThis.Tesseract);
-    tag.onerror = () => { script = null; tag.remove(); reject(new Error('โหลดระบบอ่านสลิปไม่สำเร็จ')); };
-    document.head.append(tag);
-  });
-  return script;
-}
+const MAX_SIDE = 2000;
 
-async function pdfImage(file) {
+const toJpeg = (canvas) => new Promise((resolve, reject) =>
+  canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('แปลงหน้า PDF เป็นรูปไม่สำเร็จ'))), 'image/jpeg', 0.9));
+
+async function pdfInput(file) {
   const pdfjs = await import(pdfBase + 'pdf.min.mjs');
   pdfjs.GlobalWorkerOptions.workerSrc = pdfBase + 'pdf.worker.min.mjs';
   const doc = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
   try {
     const page = await doc.getPage(1);
-    const text = (await page.getTextContent()).items.map(item => item.str || '').join(' ');
-    if (parseSlipText(text).txn) return { text };
-    const viewport = page.getViewport({ scale: 2.5 });
+    const text = (await page.getTextContent()).items.map((item) => item.str || '').join(' ');
+    if (parseSlipText(text).amounts.length) return { text };
+    const base = page.getViewport({ scale: 1 });
+    const viewport = page.getViewport({ scale: Math.min(2.5, MAX_SIDE / Math.max(base.width, base.height)) });
     const canvas = document.createElement('canvas');
     canvas.width = viewport.width; canvas.height = viewport.height;
     await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
-    return { image: canvas };
+    return { blob: await toJpeg(canvas) };
   } finally {
     await doc.destroy();
   }
 }
 
+const dataUrl = (blob) => new Promise((resolve, reject) => {
+  const r = new FileReader();
+  r.onload = () => resolve(r.result);
+  r.onerror = () => reject(new Error('อ่านไฟล์สลิปไม่สำเร็จ'));
+  r.readAsDataURL(blob);
+});
+
+// คืนผลของ parseSlipText (amounts, dates, txn, bank, compact) · อ่านไม่ได้ = throw (หน้าจอให้กรอกเอง)
 export async function readSlip(file) {
-  const input = file.type === 'application/pdf' ? await pdfImage(file) : { image: file };
+  const input = file.type === 'application/pdf' ? await pdfInput(file) : { blob: await shrinkPhoto(file, MAX_SIDE, 0.9) };
   if (input.text) return parseSlipText(input.text);
-  const engine = await loadTesseract();
-  const worker = await engine.createWorker(['tha','eng'], 1, {
-    workerPath: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js',
-    corePath: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1',
-    langPath: 'https://tessdata.projectnaptha.com/4.0.0',
-  });
-  try {
-    const result = await worker.recognize(input.image);
-    return parseSlipText(result.data.text);
-  } finally {
-    await worker.terminate();
-  }
+  const { text } = await api('slip-ocr', { image: await dataUrl(input.blob) });
+  return parseSlipText(text);
 }
