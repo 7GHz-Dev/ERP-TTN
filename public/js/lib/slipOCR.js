@@ -10,23 +10,39 @@ const MAX_SIDE = 2000;
 const toJpeg = (canvas) => new Promise((resolve, reject) =>
   canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('แปลงหน้า PDF เป็นรูปไม่สำเร็จ'))), 'image/jpeg', 0.9));
 
-async function pdfInput(file) {
+async function openPdf(blob) {
   const pdfjs = await import(pdfBase + 'pdf.min.mjs');
   pdfjs.GlobalWorkerOptions.workerSrc = pdfBase + 'pdf.worker.min.mjs';
-  const doc = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+  return pdfjs.getDocument({ data: await blob.arrayBuffer() }).promise;
+}
+
+async function renderPage(page, maxSide) {
+  const base = page.getViewport({ scale: 1 });
+  const viewport = page.getViewport({ scale: Math.min(2.5, maxSide / Math.max(base.width, base.height)) });
+  const canvas = document.createElement('canvas');
+  canvas.width = viewport.width; canvas.height = viewport.height;
+  await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+  return toJpeg(canvas);
+}
+
+async function pdfInput(file) {
+  const doc = await openPdf(file);
   try {
     const page = await doc.getPage(1);
     const text = (await page.getTextContent()).items.map((item) => item.str || '').join(' ');
     if (parseSlipText(text).amounts.length) return { text };
-    const base = page.getViewport({ scale: 1 });
-    const viewport = page.getViewport({ scale: Math.min(2.5, MAX_SIDE / Math.max(base.width, base.height)) });
-    const canvas = document.createElement('canvas');
-    canvas.width = viewport.width; canvas.height = viewport.height;
-    await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
-    return { blob: await toJpeg(canvas) };
+    return { blob: await renderPage(page, MAX_SIDE) };
   } finally {
     await doc.destroy();
   }
+}
+
+// รูปตัวอย่างสลิปไว้แสดงบนหน้าจอ: รูปใช้ไฟล์เดิม · PDF วาดหน้าแรกเป็น JPEG
+export async function slipPreview(blob) {
+  if (blob.type !== 'application/pdf') return blob;
+  const doc = await openPdf(blob);
+  try { return await renderPage(await doc.getPage(1), 1600); }
+  finally { await doc.destroy(); }
 }
 
 const dataUrl = (blob) => new Promise((resolve, reject) => {

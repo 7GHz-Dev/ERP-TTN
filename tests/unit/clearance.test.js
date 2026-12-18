@@ -1,0 +1,85 @@
+import { describe, it, expect } from 'vitest';
+import { clearanceTotals, rowPayload, defaultReceipt, sortExpenses } from '../../public/js/lib/clearance.js';
+
+// ตัวเลขจากชุดเอกสารตัวอย่าง: เบิก 5,000 · ค่าเที่ยว 2,000 · ค่าเข้าท่า 100 · ค่าทางด่วน 420 (เกิน 20) · ค่าคืนตู้เปล่า 959.50
+const rows = [
+  { gross: '2000', disallowed: '' },
+  { gross: '100', disallowed: '0' },
+  { gross: '420', disallowed: '20' },
+  { gross: '959.50', disallowed: '' },
+];
+
+describe('clearanceTotals', () => {
+  it('matches the sample clearance: spent 3,479.50, driver returns 1,540.50', () => {
+    expect(clearanceTotals(5000, rows)).toEqual({ spent: 3479.5, disallowed: 20, cleared: 3459.5, balance: 1540.5 });
+  });
+
+  it('negative balance means the company must top up', () => {
+    expect(clearanceTotals(1000, [{ gross: '1200.10' }]).balance).toBe(-200.1);
+  });
+
+  it('adds cents exactly', () => {
+    expect(clearanceTotals(0.3, [{ gross: '0.1' }, { gross: '0.2' }]).balance).toBe(0);
+  });
+
+  it('ignores blank amounts', () => {
+    expect(clearanceTotals(500, [{ gross: '' }, {}])).toEqual({ spent: 0, disallowed: 0, cleared: 0, balance: 500 });
+  });
+});
+
+describe('defaultReceipt', () => {
+  it('trip fee uses the substitute-receipt certificate', () => {
+    expect(defaultReceipt('ค่าเที่ยว', 0)).toBe('ใบรับรองแทนใบเสร็จ');
+  });
+  it('VAT means tax invoice', () => {
+    expect(defaultReceipt('ค่าคืนตู้เปล่า', 62.77)).toBe('ใบเสร็จ/ใบกำกับภาษี');
+  });
+  it('otherwise a plain receipt', () => {
+    expect(defaultReceipt('ค่าทางด่วน', '')).toBe('ใบเสร็จรับเงิน');
+  });
+});
+
+describe('rowPayload', () => {
+  const base = { item: 'ค่าเข้าท่า', note: ' ท่าเรือแหลมฉบัง ', doc_date: '2026-12-15', gross: '100', vat: '6.54', disallowed: '', receipt_type: 'ใบเสร็จ/ใบกำกับภาษี' };
+
+  it('builds an expense line: before_tax = amount − VAT', () => {
+    expect(rowPayload(base, 2)).toEqual({ kind: 'expense', id: undefined, updated_at: undefined, ref: '', item: 'ค่าเข้าท่า',
+      note: 'ท่าเรือแหลมฉบัง', doc_date: '2026-12-15', before_tax: 93.46, vat: 6.54, disallowed: 0,
+      receipt_type: 'ใบเสร็จ/ใบกำกับภาษี', original: 'waiting' });
+  });
+
+  it('keeps id, updated_at and original status of a saved line', () => {
+    const p = rowPayload({ ...base, id: 'x', updated_at: 't', original: 'received' }, 1);
+    expect([p.id, p.updated_at, p.original]).toEqual(['x', 't', 'received']);
+  });
+
+  it('accepts thousands separators', () => {
+    expect(rowPayload({ ...base, gross: '1,540.50', vat: '' }, 1).before_tax).toBe(1540.5);
+  });
+
+  it.each([
+    [{ item: '' }, 'แถว 3: กรุณาเลือกรายการ'],
+    [{ doc_date: '' }, 'แถว 3: กรุณาระบุวันที่เอกสาร'],
+    [{ gross: '0' }, 'แถว 3: กรุณากรอกจำนวนเงินมากกว่า 0 บาท'],
+    [{ gross: 'abc' }, 'แถว 3: จำนวนเงินไม่ถูกต้อง'],
+    [{ vat: '101' }, 'แถว 3: VAT ต้องไม่เกินจำนวนเงิน'],
+    [{ disallowed: '100.01' }, 'แถว 3: ส่วนเกินต้องไม่เกินจำนวนเงิน'],
+    [{ receipt_type: '' }, 'แถว 3: กรุณาเลือกประเภทเอกสาร'],
+  ])('rejects %o', (change, message) => {
+    expect(() => rowPayload({ ...base, ...change }, 3)).toThrow(message);
+  });
+});
+
+describe('sortExpenses', () => {
+  it('orders like the clearance sheet: trip fee, port, toll, empty return, then unknown items; ties by date then id', () => {
+    const lines = [
+      { id: 'd', item: 'ค่าคืนตู้เปล่า', doc_date: '2026-12-17' },
+      { id: 'z', item: 'ค่าซ่อมยาง', doc_date: '2026-12-15' },
+      { id: 'b', item: 'ค่าทางด่วน', doc_date: '2026-12-17' },
+      { id: 'a', item: 'ค่าทางด่วน', doc_date: '2026-12-16' },
+      { id: 'c', item: 'ค่าเข้าท่า', doc_date: '2026-12-15' },
+      { id: 'e', item: 'ค่าเที่ยว', doc_date: '2026-12-17' },
+    ];
+    expect(sortExpenses(lines).map((l) => l.id)).toEqual(['e', 'c', 'a', 'b', 'd', 'z']);
+  });
+});

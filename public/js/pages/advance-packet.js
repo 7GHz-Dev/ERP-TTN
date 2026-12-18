@@ -1,6 +1,7 @@
 // Compose vouchers locally. Only signed documents explicitly uploaded by accounting carry signatures.
 import { esc, toastError } from '../ui.js';
 import { todayBkk, fmtDate } from '../lib/dates.js';
+import { clearanceTotals } from '../lib/clearance.js';
 
 const titles = ['ใบเบิกเงินทดรอง','ใบเคลียร์เงินทดรอง','ใบรับรองแทนใบเสร็จรับเงิน'];
 const money = (n) => Number(n || 0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -80,7 +81,12 @@ async function voucher(pdf,type,f,job,lines) {
       for(let i=0;i<Math.max(type?6:5,slice.length);i++){const item=slice[i];row(item?[offset+i+1,item[0],money(item[1])]:['','','']);}
       box(48,y,524,35);txt('REF   '+f.plates,55,y+22,335);txt('รวมสุทธิ   '+money(sum),564,y+22,170,'right',true);y+=35;
       let x=48;for(const [i,w] of [156,140,76,76,76].entries()){box(x,y,w,65);txt(['ผู้จัดทำ','ผู้ตรวจสอบ','ผู้อนุมัติ','ผู้จ่ายเงิน','ผู้รับเงิน'][i],x+w/2,y+42,w-6,'center');txt(i===0?f.author:'',x+w/2,y+19,w-6,'center');txt(i===0?fmtDate(f.date):'… / … / …',x+w/2,y+58,w-6,'center');x+=w;}
-      if(type===1) txt('เงินทดรอง '+money(adv?.gross)+'   หักค่าใช้จ่ายที่ใช้เคลียร์ '+money(job.expenses)+'   ผลต่าง '+money((Math.round((adv?.gross||0)*100)-Math.round(job.expenses*100))/100),565,y+94,510,'right',true);
+      if(type===1){
+        // เงินทดรอง − ค่าใช้จ่ายตามเอกสาร + ส่วนเกินที่ไม่อนุมัติ = ยอดที่คนขับต้องคืน (ลบ = บริษัทโอนเพิ่ม)
+        const t=clearanceTotals(adv?.gross,amounts);
+        txt('เงินทดรอง '+money(adv?.gross)+'   หักค่าใช้จ่าย '+money(t.spent)+(t.disallowed?'   บวกส่วนเกินไม่อนุมัติ '+money(t.disallowed):'')
+          +'   '+(t.balance<0?'บริษัทต้องโอนเพิ่ม ':'คนขับต้องคืน ')+money(Math.abs(t.balance)),565,y+94,510,'right',true);
+      }
     }
     const img=await pdf.embedPng(c.toDataURL('image/png'));pdf.addPage([595.28,841.89]).drawImage(img,{x:0,y:0,width:595.28,height:841.89});
   }
@@ -158,4 +164,26 @@ export async function downloadAdvanceVoucher(row) {
   const line = {kind:'advance',gross:row.gross};
   await voucher(pdf,0,{no:row.number,date:row.issue_date,author:row.author,payee:row.driver_name,plates:row.plates},row,[line]);
   download(new Blob([await pdf.save()],{type:'application/pdf'}),'ใบเบิกเงินทดรอง-'+row.number+'.pdf');
+}
+
+async function addStored(pdf,bucket,file) {
+  const {data,error}=await bucket.download(file.path);if(error)throw error;
+  try{await appendFile(pdf,data);}catch{throw new Error('รวมไฟล์ไม่ได้ กรุณาตรวจไฟล์ '+file.name);}
+}
+// ใบเคลียร์เงินทดรอง (เลขเดียวกับใบเบิก) จากหน้าใบเบิก · ส่ง bucket มาด้วย = ชุดเอกสารเต็ม:
+// ใบเบิก → สลิปโอน → ใบเคลียร์ → หลักฐานรับคืน/โอนเพิ่ม → หลักฐานแต่ละรายการตามลำดับในใบเคลียร์
+export async function downloadClearance(row,items,date,bucket=null,others=[]) {
+  const pdf=await PDFLib.PDFDocument.create();
+  const expenses=items.map((l)=>({...l,kind:'expense'}));
+  const adv={kind:'advance',gross:row.gross,attachments:row.attachments||[]};
+  const lines=[adv,...expenses];
+  const job={bl_no:row.bl_no,container_no:row.container_no};
+  const f={no:row.number,date,author:row.author,payee:row.driver_name,plates:row.plates};
+  if(bucket){
+    if(!adv.attachments.some((x)=>x.name.startsWith(titles[0]+'-'))) await voucher(pdf,0,{...f,date:row.issue_date},job,lines);
+    for(const x of adv.attachments) await addStored(pdf,bucket,x);
+  }
+  await voucher(pdf,1,f,job,lines);
+  if(bucket) for(const l of [...others,...expenses]) for(const x of l.attachments||[]) await addStored(pdf,bucket,x);
+  download(new Blob([await pdf.save()],{type:'application/pdf'}),(bucket?'ชุดเคลียร์เงินทดรอง-':'ใบเคลียร์เงินทดรอง-')+row.number+'.pdf');
 }

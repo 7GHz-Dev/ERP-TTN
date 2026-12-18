@@ -50,3 +50,31 @@ table.tbl .advance-money, table.advance-queue.tbl th.num { text-align: right; fo
 .slip-check.warning {background:#FFF4DE;border-color:#E7B55A;color:#8A5300}
 .slip-check.mismatch {background:#FDECEC;border-color:#F1A7A7;color:#991B1B;font-weight:600}
 .slip-check.unreadable {background:#F1F5F9;border-color:var(--line-strong);color:var(--text-2)}
+/* ตัวอย่างสลิป: ไฟล์ที่เพิ่งเลือก + สลิปที่บันทึกแล้ว · คลิกดูขนาดเต็ม */
+.slip-preview,.slip-thumb {margin:0 0 12px;padding:8px;border:1px solid var(--line);border-radius:9px;background:var(--head-bg);color:var(--muted);font-size:13px;text-align:center}
+.slip-preview img,.slip-thumb img {display:block;margin:0 auto;max-width:100%;max-height:420px;border-radius:6px;cursor:zoom-in;background:white;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.slip-saved {display:grid;gap:8px;margin:0 0 12px}.slip-saved>span {font-size:12px}
+.slip-thumb figcaption {margin-top:8px}
+.slip-lightbox {padding:12px;border:0;border-radius:12px;max-width:96vw;max-height:96vh;background:white;text-align:right}
+.slip-lightbox::backdrop {background:rgba(15,23,42,.7)}
+.slip-lightbox img {display:block;margin-top:8px;max-width:calc(96vw - 24px);max-height:calc(96vh - 70px);object-fit:contain}
+/* ใบเคลียร์เงินทดรอง: แถวรายการ (+ เพิ่มแถว) แต่ละแถวแนบหลักฐานได้ */
+.clearance {margin-top:22px;padding-top:16px;border-top:2px solid var(--line)}
+.clear-rows {display:grid;gap:10px;margin:10px 0}
+.clear-row {display:grid;grid-template-columns:28px repeat(4,minmax(0,1fr)) auto;gap:8px 10px;align-items:end;margin:0;padding:12px;border:1px solid var(--line);border-radius:10px;background:white}
+.clear-row:nth-child(even) {background:var(--head-bg)}
+.clear-row label {display:grid;gap:3px;font-size:12px;color:var(--text-2);min-width:0}
+.clear-row .in {width:100%;min-width:0}
+.clear-no {align-self:center;font-weight:700;text-align:center;color:var(--muted)}
+.clear-note {grid-column:span 2}
+.clear-row label:nth-of-type(4) {grid-column-start:2}
+.clear-files {grid-column:2/-1;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:13px}
+.clear-file {display:inline-flex;gap:4px;align-items:center;padding:2px 8px;border:1px solid var(--line);border-radius:99px;background:white;max-width:100%}
+.clear-file.new {border-style:dashed;border-color:var(--primary)}
+.clear-file .link {border:0;background:none;padding:0;color:var(--primary);cursor:pointer;font:inherit;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:260px}
+.clear-file .link[data-unfile] {color:var(--muted)}
+.clear-sum {display:flex;flex-wrap:wrap;gap:6px 16px;justify-content:flex-end;margin:12px 0;padding:10px 14px;border-radius:9px;background:var(--head-bg);font-size:14px}
+.clear-sum .warn {color:var(--err)}
+.clearance .advance-actions {align-items:end;flex-wrap:wrap}
+.clearance .advance-actions label {display:grid;gap:3px;font-size:12px;color:var(--text-2);margin-right:auto}
+@media(max-width:760px){.clear-row{grid-template-columns:1fr 1fr}.clear-no,.clear-note,.clear-files,.clear-item{grid-column:1/-1}.clear-row label:nth-of-type(4){grid-column-start:auto}.clear-no{text-align:left}}
