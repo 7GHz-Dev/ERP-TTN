@@ -1,5 +1,6 @@
-// แสดง PDF (ใบเบิก ใบเคลียร์ ใบรับรองฯ ชุดเอกสาร หลักฐาน) ใน Drawer ด้านขวาของหน้าจอ · ปริ้น / ดาวน์โหลด / เปิดแท็บใหม่
-// วาดทุกหน้าเป็นรูปด้วย pdf.js (แสดงได้ทุกเบราว์เซอร์ รวมมือถือ)
+// แสดง PDF (ใบเบิก ใบเคลียร์ ใบรับรองฯ ชุดเอกสาร หลักฐาน) และรูป (สลิป ไฟล์สแกน) ใน Drawer ด้านขวาของหน้าจอ · ปริ้น / ดาวน์โหลด / เปิดแท็บใหม่
+// PDF วาดทุกหน้าเป็นรูปด้วย pdf.js (แสดงได้ทุกเบราว์เซอร์ รวมมือถือ) · รูปแสดงไฟล์เดิม
+// { print: true } = สั่งปริ้นทันทีเมื่อเตรียมหน้าเสร็จ
 // ไม่บังหน้า: เปิดแบบไม่ modal หน้าเว็บหดเหลือฝั่งซ้าย ยังกรอกช่องต่าง ๆ ได้ขณะดูไฟล์ (body.pdf-drawer-open)
 // ยกเว้นเปิดจากหน้าต่างที่ modal อยู่ (เช่น จัดลำดับเอกสาร) ต้องเปิดแบบ modal ไม่งั้นกดอะไรไม่ได้ · Esc ปิด
 import { eachPdfPage } from './slipOCR.js';
@@ -53,7 +54,7 @@ function setZoom(z) {
 function build() {
   drawer = document.createElement('dialog');
   drawer.className = 'pdf-drawer';
-  drawer.setAttribute('aria-label', 'ตัวอย่าง PDF');
+  drawer.setAttribute('aria-label', 'ตัวอย่างไฟล์');
   drawer.innerHTML = `<header class="pdf-drawer-head"><strong class="pdf-drawer-title"></strong>
     <span class="pdf-drawer-actions"><button type="button" class="btn sm primary" data-print disabled>ปริ้น</button>
     <a class="btn sm" data-download>ดาวน์โหลด</a>
@@ -94,12 +95,15 @@ function build() {
   document.body.append(drawer);
 }
 
-export function showPdf(blob, name) {
+const isImage = (blob, name) => /^image\//.test(blob.type) || /\.(jpe?g|png|webp)$/i.test(String(name || ''));
+
+export function showPdf(blob, name, { print: autoPrint = false } = {}) {
   if (!drawer) build();
   release();
   const mine = ++ticket;
   title = name;
-  const file = blob.type === 'application/pdf' ? blob : new Blob([blob], { type: 'application/pdf' });
+  const image = isImage(blob, name);
+  const file = image || blob.type === 'application/pdf' ? blob : new Blob([blob], { type: 'application/pdf' });
   url = URL.createObjectURL(file);
   drawer.querySelector('.pdf-drawer-title').textContent = name;
   const dl = drawer.querySelector('[data-download]');
@@ -116,15 +120,18 @@ export function showPdf(blob, name) {
     if (overModal) drawer.showModal();
     else { drawer.show(); document.body.classList.add('pdf-drawer-open'); }
   }
+  const ready = () => { if (mine !== ticket) return; print.disabled = false; if (autoPrint) printPages(); };
+  const failed = () => { if (mine === ticket) pages.innerHTML = '<p class="pdf-drawer-msg">แสดงตัวอย่างไม่ได้ · กดดาวน์โหลดหรือเปิดแท็บใหม่</p>'; };
+  if (image) {
+    const img = Object.assign(document.createElement('img'), { src: url, alt: name });
+    img.decode().then(() => { if (mine === ticket) { pages.replaceChildren(img); ready(); } }, failed);
+    return;
+  }
   let first = true;
   eachPdfPage(file, (jpeg, n, total) => {
     if (mine !== ticket) return;
     if (first) { pages.replaceChildren(); first = false; }
     const src = URL.createObjectURL(jpeg); pageUrls.push(src);
     pages.append(Object.assign(document.createElement('img'), { src, alt: `หน้า ${n} จาก ${total}` }));
-  }, { maxSide: 2200, stop: () => mine !== ticket }).then(() => {
-    if (mine === ticket) print.disabled = false;
-  }).catch(() => {
-    if (mine === ticket) pages.innerHTML = '<p class="pdf-drawer-msg">แสดงตัวอย่างไม่ได้ · กดดาวน์โหลดหรือเปิดแท็บใหม่</p>';
-  });
+  }, { maxSide: 2200, stop: () => mine !== ticket }).then(ready, failed);
 }

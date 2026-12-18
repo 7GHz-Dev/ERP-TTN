@@ -89,12 +89,9 @@ table.tbl .advance-money, table.advance-queue.tbl th.num { text-align: right; fo
 .slip-saved .slip-thumb img {max-height:170px}
 .slip-thumb figcaption {margin-top:6px;font-size:12px}
 .slip-thumb .link {border:0;background:none;padding:0;color:var(--primary);cursor:pointer;font:inherit;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.slip-lightbox {padding:12px;border:0;border-radius:12px;max-width:96vw;max-height:96vh;background:white;text-align:right}
-.slip-lightbox::backdrop {background:rgba(15,23,42,.7)}
-.slip-lightbox img {display:block;margin-top:8px;max-width:calc(96vw - 24px);max-height:calc(96vh - 70px);object-fit:contain}
 /* ใบเคลียร์เงินทดรอง: แถวรายการ (+ เพิ่มแถว) แต่ละแถวแนบหลักฐานได้ */
 .clear-tag {margin-left:6px;padding:0 6px;border-radius:99px;background:var(--info-bg);color:var(--primary-dk);font-weight:600}
-.clear-sum {display:flex;flex-wrap:wrap;gap:6px 16px;justify-content:flex-end;margin:12px 0;padding:10px 14px;border-radius:9px;background:var(--head-bg);font-size:14px}
+.clear-sum {display:flex;flex-wrap:wrap;gap:6px 16px;justify-content:flex-start;margin:0;padding:10px 14px;border-radius:9px;background:var(--head-bg);font-size:14px}
 .clear-sum .warn {color:var(--err)}
 .clearance .advance-actions {align-items:end;flex-wrap:wrap}
 .clearance .advance-actions label {display:grid;gap:3px;font-size:12px;color:var(--text-2);margin-right:auto}
@@ -125,8 +122,8 @@ table.tbl .advance-money, table.advance-queue.tbl th.num { text-align: right; fo
 @media (min-width:900px){body.pdf-drawer-open .voucher-layout{grid-template-columns:minmax(0,1fr)}body.pdf-drawer-open .vlist{display:none}}
 /* ใบเคลียร์: ตารางกรอกแบบ Excel (คอลัมน์ตามชีต) */
 .xl-wrap {overflow-x:auto;margin:10px 0;border:1px solid var(--line-strong);border-radius:8px;background:white}
-.xl {width:100%;min-width:900px;table-layout:fixed;border-collapse:collapse;font-size:12px}
-.xl col.c-no{width:26px}.xl col.c-type{width:84px}.xl col.c-date{width:112px}.xl col.c-ref{width:94px}.xl col.c-before{width:78px}.xl col.c-vat{width:76px}.xl col.c-net{width:84px}.xl col.c-over{width:52px}.xl col.c-receipt{width:118px}.xl col.c-files{width:84px}.xl col.c-menu{width:28px}
+.xl {width:100%;min-width:920px;table-layout:fixed;border-collapse:collapse;font-size:12px}
+.xl col.c-no{width:28px}.xl col.c-del{width:34px}.xl col.c-type{width:9%}.xl col.c-date{width:11%}.xl col.c-ref{width:10.5%}.xl col.c-item{width:15.5%}.xl col.c-before{width:9%}.xl col.c-vat{width:8%}.xl col.c-net{width:10%}.xl col.c-over{width:7%}.xl col.c-receipt{width:13.5%}
 .xl th {position:sticky;top:0;z-index:1;padding:8px 4px;overflow:hidden;text-overflow:ellipsis;background:var(--navy,#0f2742);color:white;font-weight:600;font-size:12px;text-align:center;white-space:nowrap;border-right:1px solid rgb(255 255 255 / 18%)}
 .xl th.xl-th-vat {background:#8f1d1d}
 .xl th.xl-th-net {background:#f3dbe3;color:var(--text)}
@@ -160,23 +157,43 @@ input.xl-in[type=date] {font-family:var(--mono);font-size:12px;padding:0 4px}
 .xl-advance td {border-bottom:2px solid var(--line-strong)}
 .xl-return td:first-child, .xl-top_up td:first-child {border-top:2px solid var(--line-strong)}
 .xl-row.dirty .xl-no {color:var(--primary);font-weight:700}
-.xl-files {padding:2px 4px !important;line-height:0}
-.xl-file {position:relative;display:inline-block;vertical-align:middle;margin:2px 2px 2px 0}
-.xl-thumb {width:30px;height:30px;padding:0;border:1px solid var(--line);border-radius:4px;background:var(--bg);overflow:hidden;cursor:zoom-in;font-size:9px;color:var(--muted);display:grid;place-items:center}
-.xl-thumb img {width:100%;height:100%;object-fit:cover;object-position:top}
-.xl-file.new .xl-thumb {border:1px dashed var(--primary)}
-.xl-unfile {position:absolute;top:-5px;right:-5px;width:15px;height:15px;padding:0;border:0;border-radius:50%;background:var(--text-2);color:white;font-size:9px;line-height:15px;cursor:pointer;display:none}
-.xl-file:hover .xl-unfile, .xl-unfile:focus {display:block}
-.xl-attach {display:inline-grid;place-items:center;vertical-align:middle;width:30px;height:30px;border:1px dashed var(--line-strong);border-radius:4px;color:var(--primary);font-size:16px;cursor:pointer}
-.xl-attach:hover {background:#eef4ff;border-color:var(--primary)}
-.xl-missing {display:inline-block;vertical-align:middle;margin-left:3px;font-size:10px;line-height:1.2;color:var(--err)}
-.xl-menu-cell {text-align:center}
-.xl-menu {position:relative}
-.xl-menu summary {list-style:none;cursor:pointer;width:26px;height:34px;display:grid;place-items:center;font-size:16px;color:var(--muted)}
-.xl-menu summary::-webkit-details-marker {display:none}
-.xl-menu[open] summary {color:var(--primary)}
-.xl-pop {position:fixed;z-index:30;display:grid;gap:6px;min-width:230px;padding:10px;border:1px solid var(--line);border-radius:10px;background:white;box-shadow:0 8px 24px rgb(15 23 42 / 16%);text-align:left;white-space:normal}
-.xl-pop .btn {justify-content:flex-start}
-.xl-pop .danger {color:var(--err)}
 .xl tfoot td {padding:0 8px;height:34px;background:var(--head-bg);font-weight:700}
 .clear-add small {margin-left:4px}
+
+/* ลบแถว (x) ท้ายตาราง */
+.xl td.xl-del, .xl th.xl-del {text-align:center;padding:0}
+.xl-x {width:24px;height:24px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--muted);font-size:13px;line-height:24px;cursor:pointer}
+.xl-x:hover, .xl-x:focus-visible {background:var(--err-bg);color:var(--err)}
+.sr-only {position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+/* สรุปยอดคืน ชิดซ้าย + คัดลอก */
+.clear-sum-row {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0}
+/* หลักฐานรวม + ลำดับหน้าในไฟล์รวม */
+.clear-files {margin-top:18px;padding-top:14px;border-top:1px dashed var(--line-strong)}
+.cf-grid {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:18px;margin-top:8px}
+@container vd (max-width:760px) {.cf-grid {grid-template-columns:minmax(0,1fr)}}
+.cf-grid h5 {margin:0 0 8px;font-size:13px}
+.cf-tools {display:flex;flex-wrap:wrap;gap:6px;margin-bottom:4px}
+.cf-thumbs {display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px;margin-top:10px}
+.cf-thumb {position:relative;margin:0;min-width:0}
+.cf-img {display:grid;place-items:center;width:100%;aspect-ratio:3/4;padding:0;border:1px solid var(--line);border-radius:6px;background:var(--bg);overflow:hidden;cursor:zoom-in}
+.cf-img img {width:100%;height:100%;object-fit:cover;object-position:top}
+.cf-img:hover {border-color:var(--primary)}
+.cf-thumb figcaption {margin-top:3px;overflow:hidden;font-size:11px;text-overflow:ellipsis;white-space:nowrap;color:var(--text-2)}
+.cf-del {position:absolute;top:4px;right:4px;background:rgb(255 255 255 / 92%);box-shadow:0 1px 3px rgb(15 23 42 / 20%)}
+.cf-list {margin:0;padding:0;list-style:none;display:grid;gap:4px}
+.cf-list li {display:flex;align-items:center;gap:8px;min-height:38px;padding:4px 6px;border:1px solid var(--line);border-radius:7px;background:white;font-size:12.5px}
+.cf-list li.sys {background:#f6f9ff}
+.cf-list li.off {opacity:.5}
+.cf-list li.off .cf-label b {text-decoration:line-through}
+.cf-list li[draggable=true] {cursor:grab}
+.cf-list li.dragging {opacity:.35}
+.cf-list li.drop {border-color:var(--primary);box-shadow:inset 0 2px 0 var(--primary)}
+.cf-grip {color:var(--muted);letter-spacing:-2px;font-size:12px;user-select:none}
+.cf-check {display:flex;align-items:center;gap:5px;cursor:pointer}
+.cf-n {min-width:18px;font-variant-numeric:tabular-nums;font-weight:700;color:var(--text-2)}
+.cf-label {flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cf-label .link {font-size:12px}
+.cf-sys {display:inline-block;margin-right:6px;padding:1px 6px;border-radius:6px;background:#e3ebfb;color:#1d4ed8;font-size:10.5px;font-weight:600}
+.cf-move {display:flex;gap:2px}
+.cf-move .btn {min-width:26px;padding:0 6px}
+#export-all {justify-self:start;white-space:nowrap}

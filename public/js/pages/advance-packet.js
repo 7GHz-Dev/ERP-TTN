@@ -237,7 +237,7 @@ async function appendFile(pdf,blob) {
   const img=await pdf.embedJpg(c.toDataURL('image/jpeg',.94));const p=pdf.addPage([595.28,841.89]);const s=img.scaleToFit(565,812);
   p.drawImage(img,{x:(595.28-s.width)/2,y:(841.89-s.height)/2,...s});
 }
-export function openPacket(job,lines,bucket) {
+export function openPacket(job,lines,bucket,evidence=[]) {
   const dlg=dialog('จัดลำดับเอกสารและรวม PDF');
   const entries=[];
   const template=(i,line)=>({type:i,label:titles[i],fields:i===2?certFields(job,lines,line):defaults(job,line)});
@@ -251,6 +251,8 @@ export function openPacket(job,lines,bucket) {
     if(l===expense&&!l.attachments.some((f)=>f.name.startsWith(titles[2]+'-')))entries.push(template(2,l));
     addFiles(l);
   }
+  // หลักฐานรวมของงาน (ไฟล์สแกน อัปที่หน้าใบเบิก)
+  for(const f of evidence) entries.push({line:'evidence',file:f,label:'หลักฐานรวม · '+f.name});
   const render=()=>{
     dlg.lastElementChild.innerHTML=`<div class="advance-actions">${titles.map((t,i)=>`<button class="btn sm" data-add="${i}">+ ${t}</button>`).join('')}</div>
       <ol>${entries.map((v,i)=>`<li style="margin:8px 0">${esc(v.label)} <span class="advance-actions">
@@ -267,7 +269,8 @@ export function openPacket(job,lines,bucket) {
     if(b.hasAttribute('data-up')||b.hasAttribute('data-down')){const j=i+(b.hasAttribute('data-up')?-1:1);[entries[i],entries[j]]=[entries[j],entries[i]];return render();}
     if(b.hasAttribute('data-edit'))return editTemplate(v.type,v.fields,(f)=>{v.fields=f;},'ใช้ข้อมูลนี้');
     const single=b.hasAttribute('data-one');
-    if(!single && lines.some((l)=>!entries.some((entry)=>entry.file && entry.line===l.id))){
+    const hasEvidence=entries.some((entry)=>entry.line==='evidence');
+    if(!single && lines.some((l)=>!(l.kind==='expense'&&hasEvidence)&&!entries.some((entry)=>entry.file && entry.line===l.id))){
       return toastError(new Error('ชุดสุดท้ายต้องมีหลักฐานอย่างน้อยหนึ่งไฟล์ของทุกรายการ สามารถดาวน์โหลดใบแยกเพื่อแนบก่อนได้'));
     }
     const targets=single?[v]:entries.slice();
@@ -319,3 +322,25 @@ export async function downloadClearance(row,items,date,bucket=null,others=[]) {
   if(bucket) for(const l of [...others,...expenses]) for(const x of l.attachments||[]) await addStored(pdf,bucket,x);
   download(new Blob([await pdf.save()],{type:'application/pdf'}),(bucket?'ชุดเคลียร์เงินทดรอง-':'ใบเคลียร์เงินทดรอง-')+row.number+'.pdf');
 }
+
+// ── ไฟล์รวมของใบเคลียร์ ตามลำดับที่จัดในหน้าใบเบิก ─────────────────────────────────────────────
+// entries: [{kind:'voucher'|'clearance'|'cert'|'file', file?}] · ใบเบิกใช้ไฟล์ที่สร้างเก็บไว้ ถ้าไม่มีสร้างให้ · ใบรับรองฯ สร้างจาก certFields
+export async function buildPacket(row,entries,{expenses,date,cert,bucket}) {
+  const pdf=await PDFLib.PDFDocument.create();
+  const adv={kind:'advance',gross:row.gross,attachments:row.attachments||[]};
+  const lines=[adv,...expenses.map((l)=>({...l,kind:'expense'}))];
+  const job={bl_no:row.bl_no,container_no:row.container_no};
+  const f={no:row.number,date,author:row.author,payee:row.driver_name,plates:row.plates};
+  for(const e of entries){
+    if(e.kind==='voucher'){
+      const stored=adv.attachments.find((x)=>x.name.startsWith(titles[0]+'-'));
+      if(stored) await addStored(pdf,bucket,stored); else await voucher(pdf,0,{...f,date:row.issue_date},job,lines);
+    } else if(e.kind==='clearance') await voucher(pdf,1,f,job,lines);
+    else if(e.kind==='cert'){ if(cert) await voucher(pdf,2,cert,job,lines); }
+    else await addStored(pdf,bucket,e.file);
+  }
+  return new Blob([await pdf.save()],{type:'application/pdf'});
+}
+// ข้อมูลใบรับรองแทนใบเสร็จ: ตั้งต้นจากใบเบิก + แถวค่าเที่ยว + เลขบัตร พขร. · แก้ได้ (ใช้กับไฟล์รวม / ปริ้นใบปะหน้า)
+export const certFor=(row,line)=>certDefaults(row,line);
+export function editCert(fields,done){ editTemplate(2,fields,(f)=>done(f),'ใช้ข้อมูลนี้'); }

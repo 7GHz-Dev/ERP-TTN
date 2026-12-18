@@ -320,7 +320,8 @@ async function saveLine(form) {
   if (!form.reportValidity()) return;
   const newFiles = [...form.elements.files.files];
   const payload = linePayload(form);
-  if (!retained.length && !newFiles.length) throw new Error('กรุณาแนบหลักฐานอย่างน้อย 1 ไฟล์');
+  // ค่าใช้จ่ายใช้หลักฐานรวมของงานได้ (อัปที่หน้าใบเบิก) · เงินทดรอง / คืน / โอนเพิ่ม ต้องมีสลิป
+  if (editing.kind !== 'expense' && !retained.length && !newFiles.length) throw new Error('กรุณาแนบหลักฐานอย่างน้อย 1 ไฟล์');
   if (retained.length + newFiles.length > 20) throw new Error('แนบได้สูงสุด 20 ไฟล์ต่อรายการ');
   if (newFiles.some((file) => !['image/jpeg','image/png','image/webp','application/pdf'].includes(file.type) || file.size > 10 * 1024 * 1024)) {
     throw new Error('ใช้ไฟล์ JPG, PNG, WEBP หรือ PDF ขนาดไม่เกิน 10 MB ต่อไฟล์');
@@ -421,7 +422,10 @@ detail.addEventListener('click',(e) => {
   if (b.hasAttribute('data-close')) return detail.close();
   if (b.dataset.add) return openEditor({ kind: b.dataset.add });
   if (b.dataset.line) return openEditor(lines.find((l) => l.id === b.dataset.line));
-  if (b.hasAttribute('data-packet')) return openPacket(job,lines,bucket);
+  if (b.hasAttribute('data-packet')) return busy(b,async () => {
+    const res = await sb.from('advance_clearance').select('evidence').eq('job_id',job.job_id).maybeSingle();
+    openPacket(job,lines,bucket,res.error ? [] : res.data?.evidence || []);
+  });
   if (b.hasAttribute('data-post')) return openPosting();
   if (b.hasAttribute('data-export')) return busy(b,() => exportExcel([job]));
   if (b.hasAttribute('data-send')) busy(b,async () => {

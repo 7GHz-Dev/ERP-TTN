@@ -123,3 +123,32 @@ export function defaultRows(date, voucherNo, container) {
     ref: item === 'ค่าเที่ยว' && voucherNo != null ? String(voucherNo) : '', note: autoNote(item, container, ''), dirty: false }));
 }
 export const isBlankRow = (row) => !row.id && !String(row.gross ?? '').trim() && !(row.files || []).length && !(row.pending || []).length;
+
+// ลำดับหน้าในไฟล์รวม (ใบปะหน้า 3 ใบ + สลิป + ไฟล์สแกนหลักฐาน) · saved = คีย์ตามลำดับ, '!' นำหน้า = ไม่รวมในไฟล์
+// คีย์ที่ไม่มีไฟล์แล้วตัดทิ้ง · ไฟล์ใหม่ที่ยังไม่อยู่ในลำดับ ต่อท้าย
+export function orderPages(items, saved) {
+  const byKey = new Map(items.map((v) => [v.key, v]));
+  const out = [], seen = new Set();
+  for (const raw of saved || []) {
+    const on = !String(raw).startsWith('!'), key = on ? raw : raw.slice(1);
+    if (!byKey.has(key) || seen.has(key)) continue;
+    seen.add(key); out.push({ ...byKey.get(key), on });
+  }
+  for (const v of items) if (!seen.has(v.key)) out.push({ ...v, on: true });
+  return out;
+}
+export const orderKeys = (list) => list.map((v) => (v.on ? '' : '!') + v.key);
+export function moveItem(list, from, to) {
+  if (to < 0 || to >= list.length || from === to) return [...list];
+  const out = [...list];
+  out.splice(to, 0, out.splice(from, 1)[0]);
+  return out;
+}
+
+// ข้อความสรุปยอดคืน / โอนเพิ่ม สำหรับคัดลอกส่งต่อ
+const fmt = (n) => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export function sumText({ number, container, gross, totals: t }) {
+  return [`ใบเคลียร์เลขที่ ${number}`, container ? `ตู้ ${container}` : '',
+    `เงินทดรอง ${fmt(gross)} − ค่าใช้จ่าย ${fmt(t.spent)}${t.disallowed ? ` + ส่วนเกินไม่อนุมัติ ${fmt(t.disallowed)}` : ''} = ${t.balance < 0 ? 'บริษัทต้องโอนเพิ่ม' : 'คนขับต้องคืน'} ${fmt(Math.abs(t.balance))} บาท`]
+    .filter(Boolean).join(' · ');
+}
