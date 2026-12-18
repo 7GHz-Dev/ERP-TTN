@@ -287,11 +287,16 @@ export function openPacket(job,lines,bucket) {
   };
 }
 
-export async function downloadAdvanceVoucher(row) {
+// ใบเบิกเงินทดรองของแถวใบเบิก เป็นไฟล์ PDF (ชื่อ "ใบเบิกเงินทดรอง-เลขที่.pdf" ให้ advance_set_voucher_file เก็บทับใบเดิม)
+export async function voucherFile(row) {
   const pdf = await PDFLib.PDFDocument.create();
   const line = {kind:'advance',gross:row.gross};
   await voucher(pdf,0,{no:row.number,date:row.issue_date,author:row.author,payee:row.driver_name,plates:row.plates},row,[line]);
-  download(new Blob([await pdf.save()],{type:'application/pdf'}),'ใบเบิกเงินทดรอง-'+row.number+'.pdf');
+  return new File([await pdf.save()],titles[0]+'-'+row.number+'.pdf',{type:'application/pdf'});
+}
+export async function downloadAdvanceVoucher(row) {
+  const file = await voucherFile(row);
+  download(file,file.name);
 }
 
 async function addStored(pdf,bucket,file) {

@@ -47,6 +47,10 @@ describe('certDefaults (ใบรับรองแทนใบเสร็จ�
     });
   });
 
+  it('fills the national ID kept in driver data', () => {
+    expect(certDefaults({ ...row, national_id: '1234567890123' }, { item: 'ค่าเที่ยว', gross: 2000 }).identity).toBe('1234567890123');
+  });
+
   it('company details', () => {
     expect(COMPANY).toEqual({
       name: 'บริษัท ทีทีเอ็น โกลบอล โลจิสติกส์ จำกัด (สำนักงานใหญ่)',

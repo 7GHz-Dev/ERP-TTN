@@ -9,6 +9,7 @@ import { bahtText, parseBaht } from '../lib/planCost.js';
 import { platePartsOf } from '../lib/planText.js';
 import { readFleetBook, exportUrl, splitPlate } from '../lib/fleetSheet.js';
 import { WORKING_EMPLOYMENT } from '../lib/freeTrucks.js';
+import { idCardName } from '../lib/clearance.js';
 import { mount as mountSchedule } from './driver-schedule.js';
 
 const XLSX_URL = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs';
@@ -32,7 +33,10 @@ const side = document.getElementById('side');
 const panel = document.getElementById('panel');
 const wanted = new URL(location.href).searchParams.get('topic');
 let topic = topicOf(wanted) ? wanted : 'schedule';   // ลิงก์เก่า ?topic=unavail (วันไม่ว่าง) เปิดแท็บ 1
-let data = { drivers: [], heads: [], trailers: [], payees: {} };
+let data = { drivers: [], heads: [], trailers: [], payees: {}, identity: {} };
+// เลขประจำตัวประชาชน + สำเนาบัตร พขร. บริษัท (driver_identity · bucket driver-documents) ใช้ในใบรับรองแทนใบเสร็จ / หลักฐานค่าเที่ยว
+const driverDocs = sb.storage.from('driver-documents');
+const ID_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
 let companyDefault;
 let editing = null; // null = ปิดฟอร์ม · {} = เพิ่มใหม่ · แถว = แก้ไข
 let q = '';
@@ -61,17 +65,19 @@ const EMPLOYMENT = {
 };
 
 async function load() {
-  const [d, h, t, settings, y] = await Promise.all([
+  const [d, h, t, settings, y, ident] = await Promise.all([
     sb.from('drivers').select('*').order('code'),
     sb.from('heads').select('*').order('plate'),
     sb.from('trailers').select('*').order('plate'),
     sb.from('company_freight_settings').select('amount').single(),
     canSeePay ? sb.from('partner_payees').select('*') : { data: [] },
+    canSeePay ? sb.from('driver_identity').select('driver_id,national_id,id_card').then((r) => (r.error ? { data: [] } : r)) : { data: [] },
   ]);
   const err = d.error || h.error || t.error || y.error || settings.error;
   if (err) return toastError(err);
   companyDefault = settings.data.amount;
-  data = { drivers: d.data, heads: h.data, trailers: t.data, payees: Object.fromEntries(y.data.map((x) => [x.driver_id, x])) };
+  data = { drivers: d.data, heads: h.data, trailers: t.data, payees: Object.fromEntries(y.data.map((x) => [x.driver_id, x])),
+    identity: Object.fromEntries(ident.data.map((x) => [x.driver_id, x])) };
   renderSide();
   render();
 }
@@ -217,7 +223,38 @@ function companyFields(r) {
   return employee
     + field('f-head', 'ทะเบียนหัวลาก', `<select id="f-head" name="head_id"${WORKING_EMPLOYMENT.includes(r.employment) ? '' : ' disabled'}>${headOptions(r.head_id, r.id)}</select>`)
     + field('f-trail', 'ทะเบียนหาง', `<select id="f-trail" name="trailer_id"${r.head_id ? '' : ' disabled'}>${trailerOptions(trailerOfHead(r.head_id)?.id, r.head_id)}</select>`)
+    + identityFields(data.identity[r.id] || {})
     + '<p class="hint muted">พักงานจะปลดหัวลากและหางให้คนอื่นใช้ ส่วนลาออกจะปลดหัวลากจากคนขับ หากเลือกหัวลากที่ผูกกับคนอื่น ระบบจะสลับหัวลากพร้อมหาง</p>';
+}
+
+function identityFields(x) {
+  if (!canSeePay) return '';
+  return text('f-nid', 'national_id', 'เลขประจำตัวประชาชน', x.national_id, ' inputmode="numeric" pattern="[0-9]{13}" maxlength="13" title="ตัวเลข 13 หลัก"')
+    + field('f-idcard', 'สำเนาบัตรประชาชน', `<input id="f-idcard" name="id_card" type="file" accept="${ID_TYPES.join(',')}">`
+      + (x.id_card ? `<small class="muted">มีไฟล์แล้ว · <button type="button" class="link" data-idcard="${esc(x.id_card.path)}">ดูสำเนาบัตร</button> · เลือกไฟล์ใหม่เพื่อแทน</small>` : '<small class="muted">ยังไม่มีไฟล์ · รูปหรือ PDF ไม่เกิน 10 MB</small>'));
+}
+
+// บันทึกเลขบัตร / สำเนาบัตร (เฉพาะที่เปลี่ยน) · ไฟล์ใหม่แทนไฟล์เดิม
+async function saveIdentity(f, row) {
+  if (!canSeePay || !f.national_id) return;
+  const old = data.identity[row.id] || {};
+  const nid = f.national_id.value.trim() || null;
+  const file = f.id_card.files[0];
+  if (!file && nid === (old.national_id || null)) return;
+  let card = old.id_card || null;
+  let path = null;
+  if (file) {
+    if (!ID_TYPES.includes(file.type) || file.size > 10485760) throw new Error('สำเนาบัตร: ใช้ไฟล์ JPG, PNG, WEBP หรือ PDF ขนาดไม่เกิน 10 MB');
+    path = `${row.id}/${crypto.randomUUID()}`;
+    check(await driverDocs.upload(path, file, { contentType: file.type }));
+    card = { path, name: idCardName(file.name, file.type) };
+  }
+  const res = await sb.from('driver_identity').upsert({ driver_id: row.id, national_id: nid, id_card: card, updated_at: new Date().toISOString() });
+  if (res.error) {
+    if (path) await driverDocs.remove([path]);
+    throw new Error('บันทึกข้อมูลคนขับแล้ว แต่บันทึกเลขบัตร/สำเนาบัตรไม่สำเร็จ: ' + res.error.message);
+  }
+  if (path && old.id_card) await driverDocs.remove([old.id_card.path]);
 }
 
 const FORMS = {
@@ -254,10 +291,11 @@ async function saveDriver(f, row) {
   const employment = f.employment.value;
   if (!row.id) return rpc('fleet_add_company_driver', { ...identity, p_employment: employment });
   const headId = WORKING_EMPLOYMENT.includes(employment) ? val(f, 'head_id') : null;
-  return rpc('fleet_edit_company_driver', {
+  await rpc('fleet_edit_company_driver', {
     p_id: row.id, ...identity, p_employment: employment,
     p_head: headId, p_trailer: headId ? val(f, 'trailer_id') : null,
   });
+  await saveIdentity(f, row);
 }
 
 async function save(f) {
@@ -328,6 +366,16 @@ panel.addEventListener('submit', async (e) => {
 panel.addEventListener('click', (e) => {
   if (topic === 'schedule') return; // แท็บ 1 จัดการเหตุการณ์ของตัวเอง (driver-schedule.js)
   if (e.target.id === 'add' && canEdit) return showEditor({});
+  const card = e.target.closest('[data-idcard]');
+  if (card) {
+    const tab = window.open('about:blank', '_blank');
+    if (tab) tab.opener = null;
+    driverDocs.createSignedUrl(card.dataset.idcard, 300).then(({ data: signed, error }) => {
+      if (error) throw error;
+      if (tab) tab.location.replace(signed.signedUrl); else location.assign(signed.signedUrl);
+    }).catch((err) => { tab?.close(); toastError(err); });
+    return;
+  }
   if (e.target.id === 'cancel') return closeEditor();
   const b = e.target.closest('button[data-act="edit"]');
   if (b) showEditor(data.drivers.find((x) => x.id === b.closest('tr').dataset.id));

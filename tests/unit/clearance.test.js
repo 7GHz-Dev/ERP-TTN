@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { clearanceTotals, rowPayload, defaultReceipt, sortExpenses, newRow, droppedFiles, autoNote } from '../../public/js/lib/clearance.js';
+import { clearanceTotals, rowPayload, defaultReceipt, sortExpenses, newRow, droppedFiles, autoNote, replaceNamed, settlement, idCardName } from '../../public/js/lib/clearance.js';
 
 // ตัวเลขจากชุดเอกสารตัวอย่าง: เบิก 5,000 · ค่าเที่ยว 2,000 · ค่าเข้าท่า 100 · ค่าทางด่วน 420 (เกิน 20) · ค่าคืนตู้เปล่า 959.50
 const rows = [
@@ -111,5 +111,48 @@ describe('autoNote (ไม่มีช่องรายละเอียดแ
   });
   it('keeps a note typed on the clearance page for other items', () => {
     expect(autoNote('ค่าทางด่วน', 'FTAU2530653', 'ค่าทางด่วนเกิน 20')).toBe('ค่าทางด่วนเกิน 20');
+  });
+});
+
+describe('idCardName (สำเนาบัตรประชาชนใช้ชื่อเดียวกัน ทับไฟล์เดิมในแถวได้)', () => {
+  it('keeps the file extension', () => {
+    expect(idCardName('IMG_0042.JPG', 'image/jpeg')).toBe('สำเนาบัตรประชาชน.jpg');
+    expect(idCardName('scan.pdf', 'application/pdf')).toBe('สำเนาบัตรประชาชน.pdf');
+  });
+  it('falls back to the file type when the name has no extension', () => {
+    expect(idCardName('blob', 'image/png')).toBe('สำเนาบัตรประชาชน.png');
+    expect(idCardName('', 'application/pdf')).toBe('สำเนาบัตรประชาชน.pdf');
+  });
+});
+
+describe('replaceNamed (สร้างใหม่ = ทับใบเดิม)', () => {
+  const slip = { path: 'j/1', name: 'slip.jpg' };
+  const oldCert = { path: 'j/2', name: 'ใบรับรองแทนใบเสร็จรับเงิน-249.pdf' };
+  it('drops earlier files with the same document prefix and appends the new one', () => {
+    const next = { path: 'j/3', name: 'ใบรับรองแทนใบเสร็จรับเงิน-249.pdf' };
+    expect(replaceNamed([slip, oldCert], 'ใบรับรองแทนใบเสร็จรับเงิน-', next)).toEqual([slip, next]);
+  });
+  it('keeps everything else when there is nothing to replace', () => {
+    const next = { path: 'j/4', name: 'ใบเบิกเงินทดรอง-1.pdf' };
+    expect(replaceNamed([slip], 'ใบเบิกเงินทดรอง-', next)).toEqual([slip, next]);
+  });
+});
+
+describe('settlement (ขั้น 3: คืนเงิน / โอนเพิ่ม ต้องตรงผลต่างใบเคลียร์)', () => {
+  const expenses = [{ gross: 2000 }, { gross: 100 }, { gross: 420, disallowed: 20 }, { gross: 959.5 }];
+  it('driver returns the clearance difference', () => {
+    expect(settlement(5000, expenses, [])).toEqual({ kind: 'return', amount: 1540.5, balance: 1540.5, recorded: 0 });
+  });
+  it('company tops up when the driver overspent', () => {
+    expect(settlement(3000, expenses, [])).toEqual({ kind: 'top_up', amount: 459.5, balance: -459.5, recorded: 0 });
+  });
+  it('nothing left once a matching return is recorded', () => {
+    expect(settlement(5000, expenses, [{ kind: 'return', gross: 1540.5 }])).toEqual({ kind: null, amount: 0, balance: 1540.5, recorded: 1540.5 });
+  });
+  it('top-ups count against a negative balance', () => {
+    expect(settlement(3000, expenses, [{ kind: 'top_up', gross: '400' }])).toEqual({ kind: 'top_up', amount: 59.5, balance: -459.5, recorded: -400 });
+  });
+  it('exact clearance needs no transfer', () => {
+    expect(settlement(3479.5, expenses.map((e) => ({ ...e, disallowed: 0 })), []).kind).toBeNull();
   });
 });

@@ -1,17 +1,21 @@
 import { initPage } from '../shell.js';
 import { sb, rpc } from '../sb.js';
-import { esc, toast, toastError } from '../ui.js';
+import { esc, toast, toastError, confirmDialog } from '../ui.js';
 import { fmtDate } from '../lib/dates.js';
 import { readSlip, slipPreview } from '../lib/slipOCR.js';
 import { checkSlip } from '../lib/slipText.js';
-import { downloadAdvanceVoucher, downloadClearance, createVoucher } from './advance-packet.js';
-import { clearanceTotals, rowPayload, defaultReceipt, sortExpenses, ITEM_ORDER, newRow, droppedFiles, autoNote } from '../lib/clearance.js';
+import { downloadAdvanceVoucher, downloadClearance, createVoucher, voucherFile } from './advance-packet.js';
+import { clearanceTotals, rowPayload, defaultReceipt, sortExpenses, ITEM_ORDER, newRow, droppedFiles, autoNote, replaceNamed, settlement, idCardName, ID_CARD } from '../lib/clearance.js';
 import { todayBkk } from '../lib/dates.js';
 
 if (new URL(location.href).searchParams.has('stage')) location.replace('/account-clearance'+location.search);
 const { user } = await initPage({page:'account',roles:['account','admin']});
 const $ = (id) => document.getElementById(id);
 const bucket = sb.storage.from('advance-documents');
+const driverDocs = sb.storage.from('driver-documents');
+// ไฟล์ที่ระบบสร้าง: ชื่อขึ้นต้นแบบนี้ · สร้างใหม่ = ทับไฟล์เดิม
+const VOUCHER_PREFIX='ใบเบิกเงินทดรอง-', CERT_PREFIX='ใบรับรองแทนใบเสร็จรับเงิน-';
+const named=(f,prefix)=>String(f.name).startsWith(prefix);
 const cash = new Intl.NumberFormat('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 const checked = (r) => { if(r.error) throw r.error; return r.data; };
 let rows=[], current, page=0, search='', nextNumber, generation=0;
@@ -44,33 +48,38 @@ function renderVoucher(){
   const r=current;
   if(!r){$('voucher').innerHTML='<div class="bd">ไม่พบงานที่ยืนยันส่งงานแล้วตามคำค้น</div>';return;}
   const ro=r.office_status!=='pending';
-  const files=r.attachments||[];
+  const files=(r.attachments||[]).map((f,i)=>({...f,i}));
+  const vfile=files.find(f=>named(f,VOUCHER_PREFIX)), slips=files.filter(f=>!named(f,VOUCHER_PREFIX));
+  const ready=r.number&&!r.planned_only;
   $('voucher').innerHTML=`<div class="bd vd">
     <header class="vd-head"><div><h2>${r.number?'ใบเบิกเลขที่ '+r.number:'ออกใบเบิกเงินทดรองจ่าย'}</h2>
       <span class="badge ${r.planned_only?'warn':'ok'}">${r.planned_only?'รอแนบสลิป':'บันทึกโอนแล้ว'}</span>${ro?' <span class="badge info">ส่งสำนักงานบัญชีแล้ว</span>':''}</div>
       <div class="vd-amount"><small>เงินทดรองจ่าย</small><strong>${cash.format(r.gross)}</strong><small>บาท</small></div></header>
     <form id="issue">
-      <section class="vd-step"><span class="vd-num">1</span><h3>ใบเบิก</h3>
+      <section class="vd-step"><span class="vd-num">1</span><h3>ใบเบิกและสลิปโอนเงิน</h3>
         <div class="vd-card"><dl class="vd-info">${kv('จ่ายให้',r.driver_name)}${kv('Job No.',r.job_no)}${kv('เลขตู้',r.container_no)}
           ${kv('ทะเบียนหัว – หาง',r.plates)}${kv('B/L',r.bl_no)}${kv('วันที่เบิก · ผู้เบิก',fmtDate(r.issue_date)+' · '+(r.author||user.display_name||user.username))}</dl>
         <div class="vd-row vd-card-foot"><label class="vd-field">เลขที่ใบเบิก<input class="in" name="number" type="number" min="1" max="999999999" placeholder="อัตโนมัติ · ${nextNumber}" value="${r.number||''}" ${ro&&r.number?'readonly':''}></label>
-        ${r.number?'<button type="button" class="btn sm" data-pdf>ดาวน์โหลดใบเบิก PDF</button>':'<span class="muted">เว้นว่างเพื่อใช้เลขรันอัตโนมัติ</span>'}</div></div></section>
-      <section class="vd-step"><span class="vd-num">2</span><h3>สลิปโอนเงิน</h3>
-        <div class="vd-slip"><div class="vd-slip-fields">
-          ${ro?'':`<label class="vd-drop"><input name="slip" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" hidden><span class="btn sm">${files.length?'แนบสลิปเพิ่ม':'เลือกไฟล์สลิป'}</span><small id="slip-name" class="muted">รูปภาพหรือ PDF · สูงสุด 10 MB</small></label>`}
+          ${ro?'':`<button type="button" class="btn sm ${vfile?'':'primary'}" data-mkvoucher>${vfile?'สร้างใบเบิกใหม่ (ทับใบเดิม)':'สร้างใบเบิกเงินทดรอง'}</button>`}
+          ${vfile?`<span class="vd-file"><span class="muted">ไฟล์ใบเบิก</span> <button type="button" class="link" data-file="${vfile.i}" title="เปิดไฟล์ใบเบิก">${esc(vfile.name)}</button></span>`
+            :r.number?'<button type="button" class="btn sm" data-pdf>ดาวน์โหลด PDF</button>':'<span class="muted">เว้นเลขที่ว่างไว้ = ใช้เลขรันอัตโนมัติ</span>'}</div></div>
+        <div class="vd-slip"><div class="vd-slip-fields"><h4 class="vd-sub">สลิปโอนเงินให้ พขร.</h4>
+          ${ro?'':`<label class="vd-drop"><input name="slip" type="file" accept="${FILE_TYPES.join(',')}" hidden><span class="btn sm">${slips.length?'แนบสลิปเพิ่ม':'เลือกไฟล์สลิป'}</span><small id="slip-name" class="muted">รูปภาพหรือ PDF · สูงสุด 10 MB</small></label>`}
           <p id="slip-status" role="status" class="muted" hidden></p>
           <div class="vd-pair"><label class="vd-field">Transaction No.<input class="in" name="transaction" maxlength="120" value="${esc(r.transaction_no||'')}" ${ro?'readonly':''}></label>
           <label class="vd-field">วันที่โอนจริง<input class="in" name="transfer_date" type="date" value="${esc(r.transfer_date||'')}" ${ro?'readonly':''}></label></div>
-          ${ro?'':`<div class="vd-submit"><button class="btn primary" type="submit">${r.number?'บันทึกใบเบิกและสลิป':'ออกใบเบิก'}</button></div>`}
+          ${ro?'':'<div class="vd-submit"><button class="btn primary" type="submit">บันทึกสลิปโอนเงิน</button></div>'}
         </div><div class="vd-slip-view"><div id="slip-preview" class="slip-preview" hidden></div>
-          ${files.length?`<div class="slip-saved">${files.map((f,i)=>`<figure class="slip-thumb" data-saved="${i}"><span class="muted">กำลังโหลด…</span><figcaption><button type="button" class="link" data-file="${i}" title="เปิดไฟล์ต้นฉบับ">${esc(f.name)}</button></figcaption></figure>`).join('')}</div>`:'<p class="vd-empty muted">ยังไม่มีสลิป</p>'}
+          ${slips.length?`<div class="slip-saved">${slips.map(f=>`<figure class="slip-thumb" data-saved="${f.i}"><span class="muted">กำลังโหลด…</span><figcaption><button type="button" class="link" data-file="${f.i}" title="เปิดไฟล์ต้นฉบับ">${esc(f.name)}</button></figcaption></figure>`).join('')}</div>`:'<p class="vd-empty muted">ยังไม่มีสลิป</p>'}
         </div></div></section>
     </form>
-    <section class="clearance vd-step" aria-labelledby="clear-title"><span class="vd-num">3</span><h3 id="clear-title">ใบเคลียร์เงินทดรอง${r.number?' <small class="muted">เลขที่ '+r.number+'</small>':''}</h3>
-    ${r.number&&!r.planned_only?'<form id="clear-form"><p class="muted">กำลังโหลดรายการ…</p></form>':'<p class="muted">ออกใบเบิกและแนบสลิปโอนก่อน แล้วจึงกรอกรายการเคลียร์</p>'}</section>
+    <section class="clearance vd-step" aria-labelledby="clear-title"><span class="vd-num">2</span><h3 id="clear-title">ใบเคลียร์เงินทดรอง${r.number?' <small class="muted">เลขที่ '+r.number+'</small>':''}</h3>
+    ${ready?'<form id="clear-form"><p class="muted">กำลังโหลดรายการ…</p></form>':'<p class="muted">สร้างใบเบิกและบันทึกสลิปโอนในขั้น 1 ก่อน แล้วจึงกรอกรายการเคลียร์</p>'}</section>
+    <section class="settle vd-step" aria-labelledby="settle-title"><span class="vd-num">3</span><h3 id="settle-title">คืนเงิน / บริษัทโอนเพิ่ม</h3>
+      <div id="settle">${ready?'<p class="muted">กำลังโหลด…</p>':'<p class="muted">ทำใบเคลียร์ในขั้น 2 ก่อน</p>'}</div></section>
 </div>`;
   showSaved(r);
-  if(r.number&&!r.planned_only) loadClearance(r).catch(err=>{if(current===r)$('clear-form').innerHTML='<p class="advance-alert">'+esc(err.message)+'</p>';});
+  if(ready) loadClearance(r).catch(err=>{if(current===r&&$('clear-form'))$('clear-form').innerHTML='<p class="advance-alert">'+esc(err.message)+'</p>';});
 }
 // ตัวอย่างสลิป: ไฟล์ที่เพิ่งเลือก (ก่อนบันทึก) และสลิปที่บันทึกแล้ว · คลิกรูปเพื่อดูขนาดเต็ม
 let previewUrls=[];
@@ -106,7 +115,7 @@ async function showPicked(file,box,active){
 // ── ใบเคลียร์เงินทดรอง: กรอกรายการ (+ เพิ่มแถว) แต่ละแถวแนบหลักฐาน รูปหรือ PDF → บันทึก → สร้าง PDF ────────
 // เก็บเป็น company_advance_lines kind='expense' ชุดเดียวกับหน้าเคลียร์ยอด (company_advance_save / company_advance_remove)
 const FILE_TYPES=['image/jpeg','image/png','image/webp','application/pdf'];
-let clear={rows:[],removed:[],others:[],locked:false,date:''};
+let clear={rows:[],removed:[],others:[],locked:false,date:'',ident:null};
 let itemChoices=ITEM_ORDER, receiptChoices=['ใบเสร็จ/ใบกำกับภาษี','ใบเสร็จรับเงิน','ใบรับรองแทนใบเสร็จ','อื่น ๆ'];
 const choicesReady=sb.from('advance_choices').select('*').order('label').then(res=>{
   const list=checked(res);
@@ -116,14 +125,24 @@ const choicesReady=sb.from('advance_choices').select('*').order('label').then(re
   if(receipts.length)receiptChoices=receipts;
 }).catch(()=>{});
 const blankRow=()=>newRow(clear.date||todayBkk());
+// เลขบัตร / สำเนาบัตรประชาชน พขร. (driver_identity · เฉพาะบัญชี Fleet และผู้ดูแลระบบ) · ไม่มีข้อมูล = ไม่แสดงปุ่มใช้สำเนาเดิม
+async function loadIdentity(r){
+  try{
+    const {driver_id}=checked(await sb.from('company_advance_lines').select('driver_id').eq('id',r.id).single());
+    if(!driver_id)return null;
+    const res=await sb.from('driver_identity').select('national_id,id_card').eq('driver_id',driver_id).maybeSingle();
+    return {driver_id,...(res.error?{}:res.data||{})};
+  }catch{return null;}
+}
 async function loadClearance(r){
   await choicesReady;
-  const lines=checked(await sb.from('company_advance_lines').select('id,kind,item,note,doc_date,gross,vat,disallowed,receipt_type,original,attachments,office_status,updated_at')
-    .eq('job_id',r.job_id).neq('kind','advance'));
+  const [result,ident]=await Promise.all([sb.from('company_advance_lines').select('id,kind,item,note,ref,doc_date,gross,vat,disallowed,receipt_type,original,attachments,office_status,updated_at')
+    .eq('job_id',r.job_id).neq('kind','advance'),loadIdentity(r)]);
+  const lines=checked(result);
   if(current!==r||!$('clear-form'))return;
   const expenses=sortExpenses(lines.filter(l=>l.kind==='expense'));
   const latest=expenses.map(l=>l.doc_date).sort().pop();
-  clear={removed:[],others:lines.filter(l=>l.kind!=='expense'),locked:r.office_status!=='pending'||lines.some(l=>l.office_status!=='pending'),
+  clear={ident,removed:[],others:lines.filter(l=>l.kind!=='expense').sort((a,b)=>String(a.doc_date).localeCompare(String(b.doc_date))),locked:r.office_status!=='pending'||lines.some(l=>l.office_status!=='pending'),
     date:latest||todayBkk(),rows:expenses.map(l=>({id:l.id,updated_at:l.updated_at,item:l.item,note:l.note,doc_date:l.doc_date,
       gross:String(l.gross),vat:Number(l.vat)?String(l.vat):'',disallowed:Number(l.disallowed)?String(l.disallowed):'',
       receipt_type:l.receipt_type,original:l.original,files:[...(l.attachments||[])],saved:l.attachments||[],pending:[],dirty:false}))};
@@ -149,7 +168,8 @@ function renderClearance(){
         ${x.files.map((f,j)=>`<span class="clear-file"><button type="button" class="link" data-view="saved:${j}">${esc(f.name)}</button>${clear.locked?'':`<button type="button" class="link" data-unfile="saved:${j}" aria-label="นำไฟล์ออก">✕</button>`}</span>`).join('')}
         ${x.pending.map((f,j)=>`<span class="clear-file new"><button type="button" class="link" data-view="new:${j}">${esc(f.name)}</button><button type="button" class="link" data-unfile="new:${j}" aria-label="นำไฟล์ออก">✕</button></span>`).join('')}
         ${clear.locked?'':`<label class="btn sm">+ แนบไฟล์<input type="file" name="rowfiles" multiple accept="${FILE_TYPES.join(',')}" hidden></label>
-        ${(x.receipt_type||defaultReceipt(x.item,x.vat))==='ใบรับรองแทนใบเสร็จ'?'<button type="button" class="btn sm" data-cert>สร้างใบรับรองแทนใบเสร็จ</button>':''}`}
+        ${(x.receipt_type||defaultReceipt(x.item,x.vat))==='ใบรับรองแทนใบเสร็จ'||x.item==='ค่าเที่ยว'?`<button type="button" class="btn sm" data-cert>${hasNamed(x,CERT_PREFIX)?'สร้างใบรับรองฯ ใหม่ (ทับใบเดิม)':'สร้างใบรับรองแทนใบเสร็จ'}</button>`:''}
+        ${x.item==='ค่าเที่ยว'?idButtons():''}`}
         ${x.files.length+x.pending.length?'':'<span class="advance-alert">ยังไม่มีไฟล์</span>'}</div>
     </fieldset>`).join('')}</div>
     ${clear.locked?'':'<button type="button" class="btn" data-addrow>+ เพิ่มรายการ</button>'}
@@ -160,12 +180,47 @@ function renderClearance(){
       <button type="button" class="btn" data-clearpacket title="ใบเบิก + สลิป + ใบเคลียร์ + หลักฐานทุกรายการ ในไฟล์เดียว">PDF ชุดเอกสาร</button></div>`;
   renderSum();
 }
+const hasNamed=(x,prefix)=>[...x.files,...x.pending].some(f=>named(f,prefix));
+// ค่าเที่ยว: หลักฐานคือสำเนาบัตรประชาชน · ใช้ไฟล์ที่เก็บในข้อมูล พขร. หรืออัปใหม่ (เก็บเข้าข้อมูล พขร. ด้วย)
+function idButtons(){
+  const id=clear.ident;
+  if(!id?.driver_id)return '';
+  return (id.id_card?'<button type="button" class="btn sm" data-idcard>ใช้สำเนาบัตร ปชช. จากข้อมูล พขร.</button>':'')
+    +`<label class="btn sm" title="แนบกับแถวนี้และเก็บในข้อมูล พขร. แทนไฟล์เดิม">${id.id_card?'อัปสำเนาบัตรใหม่':'อัปสำเนาบัตร ปชช.'}<input type="file" name="idfile" accept="${FILE_TYPES.join(',')}" hidden></label>`
+    +(id.id_card?'':'<small class="muted">ยังไม่มีสำเนาบัตรในข้อมูล พขร.</small>');
+}
+function attachIdCard(x,file){
+  x.files=x.files.filter(f=>!named(f,ID_CARD));x.pending=replaceNamed(x.pending,ID_CARD,file);x.dirty=true;renderClearance();
+}
+async function useStoredIdCard(x){
+  const card=clear.ident.id_card;
+  const {data,error}=await driverDocs.download(card.path);if(error)throw error;
+  const type=data.type||(card.name.endsWith('.pdf')?'application/pdf':'image/jpeg');
+  attachIdCard(x,new File([data],idCardName(card.name,type),{type}));
+  toast('แนบสำเนาบัตรจากข้อมูล พขร. แล้ว กดบันทึกรายการเพื่อเก็บ','ok');
+}
+async function uploadIdCard(x,file){
+  if(!file)return;
+  if(!FILE_TYPES.includes(file.type)||file.size>10485760)throw Error('ใช้ไฟล์ JPG, PNG, WEBP หรือ PDF ขนาดไม่เกิน 10 MB');
+  const copy=new File([file],idCardName(file.name,file.type),{type:file.type});
+  attachIdCard(x,copy);
+  const id=clear.ident, path=id.driver_id+'/'+crypto.randomUUID();
+  try{
+    checked(await driverDocs.upload(path,copy,{contentType:copy.type}));
+    const res=await sb.from('driver_identity').upsert({driver_id:id.driver_id,id_card:{path,name:copy.name}});
+    if(res.error){await driverDocs.remove([path]);throw res.error;}
+    if(id.id_card)await driverDocs.remove([id.id_card.path]);
+    id.id_card={path,name:copy.name};renderClearance();
+    toast('แนบสำเนาบัตรกับแถวนี้ และเก็บในข้อมูล พขร. แล้ว · กดบันทึกรายการเพื่อเก็บ','ok');
+  }catch(err){throw Error('แนบกับแถวแล้ว แต่เก็บในข้อมูล พขร. ไม่สำเร็จ: '+err.message);}
+}
 function renderSum(){
   const box=$('clear-sum');if(!box)return;
   const t=clearanceTotals(current.gross,clear.rows);
   box.innerHTML=`<span>เงินทดรอง <b>${cash.format(current.gross)}</b></span><span>− ค่าใช้จ่าย <b>${cash.format(t.spent)}</b></span>
     ${t.disallowed?`<span>+ ส่วนเกินไม่อนุมัติ <b>${cash.format(t.disallowed)}</b></span>`:''}
     <span class="${t.balance<0?'warn':''}">= ${t.balance<0?'บริษัทต้องโอนเพิ่ม':'คนขับต้องคืน'} <b>${cash.format(Math.abs(t.balance))}</b> บาท</span>`;
+  renderSettle();
 }
 function rowInput(e){
   const field=e.target, fs=field.closest('[data-row]');if(!fs)return false;
@@ -240,9 +295,95 @@ async function clearancePdf(packet){
   if(!expenses.length)throw Error('กรุณากรอกรายการอย่างน้อย 1 แถว');
   await downloadClearance(r,expenses,$('clear-form').elements.clear_date.value||todayBkk(),packet?bucket:null,clear.others);
 }
+// ── ขั้น 3 คืนเงิน / บริษัทโอนเพิ่ม: ยอดต้องตรงผลต่างในใบเคลียร์ (หักที่บันทึกไว้แล้ว) · เก็บเป็นรายการ return / top_up ────────
+const OTHER_LABEL={return:'พขร. คืนเงิน',top_up:'บริษัทโอนเพิ่ม'};
+let settleKey='';
+function renderSettle(force){
+  const box=$('settle'), r=current;if(!box||!$('clear-form'))return;
+  const saved=clear.rows.filter(x=>x.id);
+  const pending=clear.rows.some(x=>x.dirty)||clear.removed.length>0;
+  const s=settlement(r.gross,saved,clear.others);
+  // วาดใหม่เมื่อสถานะเปลี่ยนเท่านั้น ไม่ล้างสลิปที่กำลังเลือกขณะพิมพ์ในใบเคลียร์
+  const key=JSON.stringify([saved.length,pending,s,clear.others.map(l=>l.id),clear.locked]);
+  if(!force&&key===settleKey&&box.dataset.ready)return;
+  settleKey=key;box.dataset.ready='1';
+  const list=clear.others.length?`<ul class="settle-list">${clear.others.map((l,i)=>`<li><span class="badge ${l.kind==='return'?'ok':'info'}">${OTHER_LABEL[l.kind]||l.kind}</span>
+    <b>${cash.format(l.gross)}</b> บาท · ${fmtDate(l.doc_date)} · Txn ${esc(l.ref||'–')}
+    ${(l.attachments||[]).map((f,j)=>`<button type="button" class="link" data-otherfile="${i}:${j}">${esc(f.name)}</button>`).join(' ')}
+    ${!clear.locked&&l.office_status==='pending'?`<button type="button" class="link danger" data-delother="${i}">ลบ</button>`:''}</li>`).join('')}</ul>`:'';
+  const head=`<p class="settle-need">ผลต่างในใบเคลียร์: ${s.balance<0?'บริษัทต้องโอนเพิ่มให้ พขร.':'พขร. ต้องคืนเงินให้บริษัท'} <b>${cash.format(Math.abs(s.balance))}</b> บาท
+    ${s.recorded?` · บันทึกแล้ว <b>${cash.format(Math.abs(s.recorded))}</b> บาท`:''}</p>`;
+  let body;
+  if(!saved.length) body='<p class="muted">กรอกและบันทึกรายการใบเคลียร์ในขั้น 2 ก่อน</p>';
+  else if(pending) body='<p class="advance-alert">มีรายการใบเคลียร์ที่ยังไม่ได้บันทึก กรุณากดบันทึกรายการในขั้น 2 ก่อน</p>';
+  else if(!s.kind) body='<p class="slip-check verified">ยอดตรงกับใบเคลียร์แล้ว ไม่มีเงินคืนหรือโอนเพิ่มค้าง</p>';
+  else if(clear.locked) body='<p class="muted">ส่งสำนักงานบัญชีแล้ว แก้ไขได้ที่หน้าเคลียร์ยอด</p>';
+  else body=`<form id="settle-form" class="vd-slip" data-kind="${s.kind}" data-amount="${s.amount}"><div class="vd-slip-fields">
+      <p class="settle-due ${s.kind}">${s.kind==='return'?'พขร. ต้องคืนเงิน':'บริษัทต้องโอนเพิ่มให้ พขร.'} <b>${cash.format(s.amount)}</b> บาท</p>
+      <label class="vd-drop"><input name="settle_slip" type="file" accept="${FILE_TYPES.join(',')}" hidden><span class="btn sm">เลือกไฟล์สลิป${s.kind==='return'?'คืนเงิน':'โอนเพิ่ม'}</span><small id="settle-name" class="muted">ยอดในสลิปต้องเท่ากับ ${cash.format(s.amount)} บาท</small></label>
+      <p id="settle-status" role="status" class="muted" hidden></p>
+      <div class="vd-pair"><label class="vd-field">Transaction No.<input class="in" name="transaction" maxlength="120"></label>
+      <label class="vd-field">วันที่โอน<input class="in" name="transfer_date" type="date"></label></div>
+      <div class="vd-submit"><button class="btn primary" type="submit">บันทึกสลิป${s.kind==='return'?'คืนเงิน':'โอนเพิ่ม'}</button></div>
+    </div><div class="vd-slip-view"><div id="settle-preview" class="slip-preview" hidden></div></div></form>`;
+  box.innerHTML=head+list+body;
+}
+async function saveSettle(form){
+  const r=current, file=form.elements.settle_slip.files[0];
+  if(form.dataset.reading==='true')throw Error('กรุณารออ่านสลิปให้เสร็จ');
+  if(!file)throw Error('กรุณาแนบสลิป');
+  if(!FILE_TYPES.includes(file.type)||file.size>10485760)throw Error('เลือกไฟล์ JPG, PNG, WEBP หรือ PDF ขนาดไม่เกิน 10 MB');
+  if(form.dataset.slipCheck==='mismatch')throw Error($('settle-status').dataset.label||'ยอดเงินในสลิปไม่ตรงกับผลต่างในใบเคลียร์');
+  const txn=form.elements.transaction.value.trim(), date=form.elements.transfer_date.value;
+  if(!txn)throw Error('กรุณาตรวจและกรอก Transaction No. จากสลิป');
+  if(!date)throw Error('กรุณาระบุวันที่โอน');
+  const s=settlement(r.gross,clear.rows.filter(x=>x.id),clear.others);
+  if(s.kind!==form.dataset.kind||Math.abs(s.amount-Number(form.dataset.amount))>0.001)throw Error('ยอดในใบเคลียร์เปลี่ยนแล้ว กรุณาเลือกสลิปใหม่');
+  const path=r.job_id+'/'+crypto.randomUUID();
+  checked(await bucket.upload(path,file,{contentType:file.type}));
+  try{
+    await rpc('company_advance_save',{p_job:r.job_id,p_line:{kind:s.kind,doc_date:date,ref:txn,item:'',before_tax:s.amount,vat:0,disallowed:0,note:'',
+      receipt_type:'สลิปโอนเงิน',original:'not_required',attachments:[{path,name:file.name}]}});
+  }catch(e){await bucket.remove([path]);throw e;}
+  await loadClearance(r);
+  toast(s.kind==='return'?'บันทึกสลิปคืนเงินแล้ว':'บันทึกสลิปโอนเพิ่มแล้ว','ok');
+}
+async function removeOther(l){
+  if(!await confirmDialog(`ลบรายการ${OTHER_LABEL[l.kind]} ${cash.format(l.gross)} บาท และไฟล์สลิป?`))return;
+  const r=current;
+  await rpc('company_advance_remove',{p_job:r.job_id,p_line:l.id,p_updated_at:l.updated_at});
+  if(l.attachments?.length)await bucket.remove(l.attachments.map(f=>f.path));
+  await loadClearance(r);toast('ลบรายการแล้ว','ok');
+}
+async function openStored(f){
+  const tab=window.open('about:blank','_blank');if(tab)tab.opener=null;
+  try{const url=checked(await bucket.createSignedUrl(f.path,300)).signedUrl;if(tab)tab.location.replace(url);else location.assign(url);}
+  catch(err){tab?.close();throw err;}
+}
+// ขั้น 1: สร้าง PDF ใบเบิก (ออกเลขที่ถ้ายังไม่มี) เก็บเป็นไฟล์ของรายการเงินทดรอง · กดซ้ำ = ทับใบเดิม
+async function makeVoucher(form){
+  let r=current;
+  const vfile=(r.attachments||[]).some(f=>named(f,VOUCHER_PREFIX));
+  if(vfile&&!await confirmDialog('สร้างใบเบิกใหม่ทับใบเดิม?'))return;
+  const wanted=form.elements.number.value?Number(form.elements.number.value):null;
+  if(!r.number||(wanted&&wanted!==r.number)){
+    await rpc('advance_issue_voucher_with_slip',{p_line:r.id,p_number:wanted,p_revision:r.revision,p_file:null,p_transaction:null,p_transfer_date:null});
+    r=checked(await sb.from('advance_voucher_queue').select('*').eq('id',r.id).single());
+  }
+  const file=await voucherFile(r);
+  const path=r.job_id+'/'+crypto.randomUUID();
+  checked(await bucket.upload(path,file,{contentType:file.type}));
+  let removed;
+  try{removed=await rpc('advance_set_voucher_file',{p_line:r.id,p_file:{path,name:file.name}});}
+  catch(e){await bucket.remove([path]);throw e;}
+  if(removed?.length)await bucket.remove(removed.map(f=>f.path));
+  await load(r.id);
+  toast(removed?.length?'สร้างใบเบิกใหม่ทับใบเดิมแล้ว':'สร้างใบเบิกเงินทดรองแล้ว','ok');
+}
 async function save(form){
   const r=current;
   if(form.id==='clear-form'){await saveClearance();toast('บันทึกรายการเคลียร์แล้ว','ok');return;}
+  if(form.id==='settle-form'){await saveSettle(form);return;}
   if(form.id==='counter'){
     await rpc('advance_set_next_number',{p_next:Number(form.elements.start.value)});
     nextNumber=Number(form.elements.start.value);
@@ -251,6 +392,7 @@ async function save(form){
     toast('บันทึกเลขรันถัดไปแล้ว','ok');return;
   }
   const file=form.elements.slip.files[0];
+  if(!file&&!(r.attachments||[]).some(f=>!named(f,VOUCHER_PREFIX))) throw Error('กรุณาแนบสลิปโอนเงิน');
   if(file && !form.elements.transaction.value.trim()) throw Error('กรุณาตรวจและกรอก Transaction No. จากสลิป');
   if(form.dataset.reading==='true') throw Error('กรุณารออ่านสลิปให้เสร็จ');
   // ยอดในสลิปไม่ตรงใบเบิก = ใช้สลิปนี้ไม่ได้ (แบบ SHIPME ส่วนปิดบัญชีชิปปิ้ง)
@@ -266,25 +408,44 @@ async function save(form){
     await rpc('advance_issue_voucher_with_slip',{p_line:r.id,p_number:form.elements.number.value?Number(form.elements.number.value):null,
       p_revision:r.revision,p_file:uploaded,p_transaction:form.elements.transaction.value.trim()||null,p_transfer_date:form.elements.transfer_date.value||null});
   }catch(e){if(uploaded)await bucket.remove([uploaded.path]);throw e;}
-  await load(r.id);toast(file?'บันทึกใบเบิกและสลิปแล้ว':'บันทึกใบเบิกแล้ว','ok');
+  await load(r.id);toast(file?'บันทึกสลิปโอนเงินแล้ว':'บันทึกข้อมูลโอนแล้ว','ok');
+}
+async function busy(task){
+  const main=document.querySelector('main');main.inert=true;
+  try{await task();}finally{main.inert=false;}
 }
 $('counter').onsubmit=$('voucher').onsubmit=async e=>{
-  e.preventDefault();const main=document.querySelector('main');main.inert=true;
-  try{await save(e.target);}catch(err){toastError(err);}finally{main.inert=false;}
+  e.preventDefault();
+  try{await busy(()=>save(e.target));}catch(err){toastError(err);}
 };
 $('voucher').oninput=e=>{if(e.target.name==='clear_date')clear.date=e.target.value;else if(e.target.name!=='rowfiles')rowInput(e);};
+// สลิป: ขั้น 1 (โอนเงินทดรองให้ พขร.) และขั้น 3 (คืนเงิน / โอนเพิ่ม) · อ่าน OCR แล้วตรวจยอดและชื่อผู้รับ
+function slipTarget(input){
+  const r=current, form=input.form;
+  if(input.name==='slip')return {status:'slip-status',preview:'slip-preview',name:'slip-name',hint:'รูปภาพหรือ PDF · สูงสุด 10 MB',
+    amount:r.gross,names:String(r.driver_name||'').split(/\s+/),mismatch:null};
+  const amount=Number(form.dataset.amount);
+  return {status:'settle-status',preview:'settle-preview',name:'settle-name',hint:'ยอดในสลิปต้องเท่ากับ '+cash.format(amount)+' บาท',amount,
+    names:form.dataset.kind==='return'?['ทีทีเอ็น','TTN']:String(r.driver_name||'').split(/\s+/),
+    mismatch:'ยอดเงินในสลิปไม่ตรงกับผลต่างในใบเคลียร์ '+cash.format(amount)+' บาท'};
+}
 $('voucher').onchange=async e=>{
   const input=e.target;
+  if(input.name==='idfile'){
+    const x=clear.rows[Number(input.closest('[data-row]').dataset.row)];
+    try{await uploadIdCard(x,input.files[0]);}catch(err){toastError(err);}
+    return;
+  }
   if(input.closest('#clear-form')){if(input.type==='file'||input.tagName==='SELECT')rowInput(e);return;}
-  if(input.name!=='slip')return;
-  const form=input.form, file=input.files[0], status=$('slip-status'), r=current;
+  if(input.name!=='slip'&&input.name!=='settle_slip')return;
+  const form=input.form, file=input.files[0], t=slipTarget(input), status=$(t.status);
   const button=form.querySelector('[type=submit]');
   const version=String(Number(form.dataset.ocrVersion||0)+1);
   form.dataset.ocrVersion=version;
   const active=()=>form.isConnected&&form.dataset.ocrVersion===version;
   const show=(kind,text,label='')=>{status.hidden=false;status.className='slip-check '+kind;status.textContent=text;status.dataset.label=label;form.dataset.slipCheck=kind;};
-  showPicked(file,$('slip-preview'),active);
-  $('slip-name').textContent=file?file.name:'รูปภาพหรือ PDF · สูงสุด 10 MB';
+  showPicked(file,$(t.preview),active);
+  $(t.name).textContent=file?file.name:t.hint;
   form.querySelector('.vd-empty')?.toggleAttribute('hidden',!!file);
   if(!file){form.dataset.reading='false';form.dataset.slipCheck='';button.disabled=false;status.hidden=true;return;}
   if(file.size>10485760){show('mismatch','ไฟล์เกิน 10 MB','ไฟล์เกิน 10 MB');return;}
@@ -296,8 +457,9 @@ $('voucher').onchange=async e=>{
     if(!active())return;
     if(result.txn&&form.elements.transaction.value===oldTxn&&!form.elements.transaction.readOnly)form.elements.transaction.value=result.txn;
     if(result.dates.length===1&&form.elements.transfer_date.value===oldDate&&!form.elements.transfer_date.readOnly)form.elements.transfer_date.value=result.dates[0];
-    // ตรวจเทียบใบเบิก: ยอดเงิน + ชื่อ พขร. ผู้รับ (lib/slipText.js checkSlip)
-    const check=checkSlip(result,{amount:r.gross,names:String(r.driver_name||'').split(/\s+/)});
+    // ตรวจยอดเงิน + ชื่อผู้รับ (lib/slipText.js checkSlip) · ยอดไม่ตรง = บันทึกไม่ได้
+    const check=checkSlip(result,{amount:t.amount,names:t.names});
+    if(check.status==='mismatch'&&t.mismatch)check.label=t.mismatch;
     const amounts=result.amounts.map(v=>cash.format(v)).join(', ');
     show(check.status,[check.label,result.bank?'ธนาคาร '+result.bank:'',
       check.status!=='unreadable'&&amounts?'ยอดที่อ่านได้ '+amounts+' บาท':'',
@@ -316,22 +478,23 @@ $('voucher').onclick=async e=>{
     if(b.dataset.unfile){const [k,j]=b.dataset.unfile.split(':');(k==='new'?x.pending:x.files).splice(Number(j),1);x.dirty=true;renderClearance();return;}
     if(b.dataset.view){await viewFile(x,b.dataset.view);return;}
     if(b.hasAttribute('data-cert')){
-      createVoucher(current,[],{kind:'expense',item:x.item,gross:x.gross,doc_date:x.doc_date},
-        file=>{x.pending.push(file);x.dirty=true;renderClearance();toast('แนบใบรับรองแทนใบเสร็จกับแถว '+(Number(fs.dataset.row)+1)+' แล้ว กดบันทึกเพื่อเก็บ','ok');});
+      // เลขประจำตัวประชาชนจากข้อมูล พขร. · สร้างใหม่ = ทับใบรับรองฯ เดิมของแถว
+      createVoucher({...current,national_id:clear.ident?.national_id||''},[],{kind:'expense',item:x.item,gross:x.gross,doc_date:x.doc_date},
+        file=>{x.files=x.files.filter(f=>!named(f,CERT_PREFIX));x.pending=replaceNamed(x.pending,CERT_PREFIX,file);x.dirty=true;renderClearance();
+          toast('แนบใบรับรองแทนใบเสร็จกับแถว '+(Number(fs.dataset.row)+1)+' แล้ว กดบันทึกเพื่อเก็บ','ok');});
       return;
     }
+    if(b.hasAttribute('data-idcard')){await useStoredIdCard(x);return;}
+    if(b.hasAttribute('data-mkvoucher')){await busy(()=>makeVoucher(b.form));return;}
+    if(b.dataset.delother!=null){await busy(()=>removeOther(clear.others[Number(b.dataset.delother)]));return;}
+    if(b.dataset.otherfile){const [i,j]=b.dataset.otherfile.split(':').map(Number);await openStored(clear.others[i].attachments[j]);return;}
     if(b.hasAttribute('data-clearpdf')||b.hasAttribute('data-clearpacket')){
       b.disabled=true;
       try{await clearancePdf(b.hasAttribute('data-clearpacket'));}finally{b.disabled=false;}
       return;
     }
     if(b.hasAttribute('data-pdf'))await downloadAdvanceVoucher(current);
-    if(b.dataset.file!=null){
-      const f=current.attachments[Number(b.dataset.file)];
-      const tab=window.open('about:blank','_blank');if(tab)tab.opener=null;
-      try{const url=checked(await bucket.createSignedUrl(f.path,300)).signedUrl;if(tab)tab.location.replace(url);else location.assign(url);}
-      catch(err){tab?.close();throw err;}
-    }
+    if(b.dataset.file!=null)await openStored(current.attachments[Number(b.dataset.file)]);
   }catch(err){toastError(err);}
 };
 $('jobs').onclick=e=>{const b=e.target.closest('[data-line]');if(!b)return;current=rows.find(r=>r.id===b.dataset.line);renderList();renderVoucher();

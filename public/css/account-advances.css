@@ -114,3 +114,15 @@ table.tbl .advance-money, table.advance-queue.tbl th.num { text-align: right; fo
 @media(max-width:760px){.clear-row{grid-template-columns:1fr 1fr}.clear-no,.clear-files,.clear-item{grid-column:1/-1}.clear-row label:nth-of-type(4){grid-column-start:auto}.clear-no{text-align:left}}
 .clearance .clear-actions {display:flex;align-items:end;gap:8px;flex-wrap:wrap}
 .clearance .clear-actions label {display:grid;gap:3px;font-size:12px;color:var(--text-2);margin-right:auto}
+/* ขั้น 1 ใบเบิกและสลิป · ขั้น 3 คืนเงิน / โอนเพิ่ม */
+.vd-step>.vd-card+.vd-slip {margin-top:14px}
+.vd-sub {font-size:13px;font-weight:600;margin:0}
+.vd-file {display:inline-flex;gap:6px;align-items:center;min-width:0;font-size:13px}
+.vd .link {border:0;background:none;padding:0;color:var(--primary);cursor:pointer;font:inherit;text-align:left}
+.vd-file .link {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:260px}
+.vd .link.danger {color:var(--err)}
+.settle-need {margin:0 0 10px;font-size:14px}
+.settle-list {list-style:none;margin:0 0 12px;padding:0;display:grid;gap:6px}
+.settle-list li {display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:8px 12px;border:1px solid var(--line);border-radius:9px;font-size:13px}
+.settle-due {margin:0;padding:10px 12px;border-radius:9px;background:var(--head-bg);font-size:14px}
+.settle-due.top_up b {color:var(--err)}

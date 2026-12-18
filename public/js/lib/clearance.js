@@ -71,6 +71,27 @@ export function certDefaults(row, line) {
   const day = addDays(row.issue_date, 2);
   const value = String(line.gross ?? '');
   return { company: COMPANY.name, address: COMPANY.address, tax: COMPANY.tax,
-    no: String(row.number ?? ''), date: day, payee: row.driver_name || '', identity: '', item: line.item || 'ค่าเที่ยว', value,
+    no: String(row.number ?? ''), date: day, payee: row.driver_name || '', identity: row.national_id || '', item: line.item || 'ค่าเที่ยว', value,
     words: bahtText(value), plates: row.plates || '', position: 'พนักงานขับรถ', start: day, end: day };
+}
+
+// เอกสารที่ระบบสร้าง (ใบเบิก / ใบรับรองแทนใบเสร็จ / สำเนาบัตร): สร้างใหม่ = ทับไฟล์เดิมที่ชื่อขึ้นต้นแบบเดียวกัน
+export const replaceNamed = (files, prefix, file) => [...(files || []).filter((f) => !String(f.name).startsWith(prefix)), file];
+
+// ขั้น 3: หลังเคลียร์ คนขับต้องคืน (return) หรือบริษัทโอนเพิ่ม (top_up) เท่าไร
+// balance = ผลต่างใบเคลียร์ (บวก = คนขับคืน) · recorded = รับคืนแล้ว − โอนเพิ่มแล้ว · amount = ที่ยังต้องโอน
+export function settlement(advance, expenses, others) {
+  const { balance } = clearanceTotals(advance, expenses);
+  let rec = 0;
+  for (const l of others || []) rec += (l.kind === 'return' ? 1 : l.kind === 'top_up' ? -1 : 0) * Math.round(Number(l.gross || 0) * 100);
+  const left = Math.round(balance * 100) - rec;
+  return { kind: left > 0 ? 'return' : left < 0 ? 'top_up' : null, amount: Math.abs(left) / 100, balance, recorded: rec / 100 };
+}
+
+// สำเนาบัตรประชาชน พขร.: ตั้งชื่อเดียวกันเสมอ (นามสกุลไฟล์ตามต้นฉบับ) ใช้ replaceNamed ทับไฟล์เดิมในแถวได้
+export const ID_CARD = 'สำเนาบัตรประชาชน';
+const TYPE_EXT = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'application/pdf': '.pdf' };
+export function idCardName(name, type) {
+  const ext = (String(name || '').match(/\.[a-z0-9]{2,5}$/i) || [])[0] || TYPE_EXT[type] || '';
+  return ID_CARD + ext.toLowerCase();
 }

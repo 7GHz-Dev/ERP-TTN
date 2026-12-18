@@ -107,6 +107,8 @@ h2 { margin: 0; font-size: 15px; font-weight: 600; }
 input:disabled, select:disabled, textarea:disabled { background: var(--bg); color: var(--muted); }
 .field textarea, textarea.in { height: auto; min-height: 80px; padding: 8px 10px; }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; align-items: end; }
+.field input[type="file"] { padding: 6px 8px; font-size: 12px; }
+.field small .link { border: 0; background: none; padding: 0; color: var(--primary); cursor: pointer; font: inherit; text-decoration: underline; }
 
 /* ---------- ตาราง: แน่น หัวตารางพื้นเทา ตัวเลขฟอนต์ Mono · ข้อมูลทุกช่องอยู่กึ่งกลาง (ผู้ใช้กำหนด 14 ธ.ค. 69) ---------- */
 .tbl-wrap { overflow-x: auto; }
