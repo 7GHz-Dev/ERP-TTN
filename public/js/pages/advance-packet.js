@@ -222,7 +222,7 @@ export function createVoucher(job,lines,line,onFile) {
   editTemplate(type,type===2 ? certFields(job,lines,line) : defaults(job,line),async(f)=>{
     const pdf=await PDFLib.PDFDocument.create();await voucher(pdf,type,f,job,lines);
     const file=new File([await pdf.save()],titles[type]+'-'+f.no+'.pdf',{type:'application/pdf'});
-    onFile(file,f);showPdf(file,file.name);
+    onFile(file,f);setTimeout(()=>showPdf(file,file.name)); // หลังปิดหน้ากรอก = Drawer ไม่ modal กรอกหน้าเว็บต่อได้
   },'สร้างและแนบกับรายการ');
 }
 async function appendFile(pdf,blob) {

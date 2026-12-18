@@ -160,27 +160,32 @@ function renderClearance(){
   const form=$('clear-form');if(!form)return;
   const ro=clear.locked?'disabled':'';
   form.innerHTML=`${clear.locked?'<p class="muted">ส่งสำนักงานบัญชีแล้ว แก้รายการได้ที่หน้าเคลียร์ยอด</p>':''}
-    <div class="clear-rows">${clear.rows.map((x,i)=>`<fieldset class="clear-row" data-row="${i}">
+    <div class="clear-rows">${clear.rows.map((x,i)=>{
+      const files=[...x.files.map((f,j)=>['saved',j,f]),...x.pending.map((f,j)=>['new',j,f])];
+      return `<fieldset class="clear-row" data-row="${i}">
       <span class="clear-no">${i+1}</span>
+      <div class="clear-fields">
       <label class="clear-item"><span>รายการ${autoNote(x.item,current.container_no,x.note)?` <small class="clear-tag" title="เลขตู้ของงานนี้ แสดงในใบเคลียร์">${esc(autoNote(x.item,current.container_no,x.note))}</small>`:''}</span><select class="in" name="item" required ${ro}>${itemOptions(x.item)}</select></label>
       <label class="clear-amt">ยอดสุทธิ (บาท)<input class="in" ${ro} name="gross" inputmode="decimal" value="${esc(x.gross)}" placeholder="0.00" required></label>
-      <label>ประเภทเอกสาร<select class="in" name="receipt_type" ${ro}>${opts(receiptChoices,x.receipt_type||defaultReceipt(x.item,x.vat))}</select></label>
-      ${clear.locked?'':`<button type="button" class="btn sm clear-del" data-delrow aria-label="ลบแถว ${i+1}">ลบ</button>`}
-      <label>วันที่เอกสาร<input class="in" type="date" ${ro} name="doc_date" value="${esc(x.doc_date)}" required></label>
-      <label title="เลขที่ใบเสร็จ / ใบกำกับภาษี / ใบรับรองฯ">Ref.<input class="in" ${ro} name="ref" maxlength="120" value="${esc(x.ref||'')}" placeholder="เลขที่เอกสาร"></label>
       <label><span class="clear-lab">VAT <small class="muted" data-vatinfo>${vatInfo(x)}</small></span><select class="in" ${ro} name="vat_rate">
         <option value="" ${x.vat_rate?'':'selected'}>ไม่มี VAT</option><option value="7" ${x.vat_rate==='7'?'selected':''}>VAT 7% (รวมในยอดสุทธิ)</option></select></label>
+      <label class="clear-receipt">ประเภทเอกสาร<select class="in" name="receipt_type" ${ro}>${opts(receiptChoices,x.receipt_type||defaultReceipt(x.item,x.vat))}</select></label>
+      <label>วันที่เอกสาร<input class="in" type="date" ${ro} name="doc_date" value="${esc(x.doc_date)}" required></label>
+      <label title="เลขที่ใบเสร็จ / ใบกำกับภาษี / ใบรับรองฯ">Ref.<input class="in" ${ro} name="ref" maxlength="120" value="${esc(x.ref||'')}" placeholder="เลขที่เอกสาร"></label>
       <label>ส่วนเกิน (ไม่อนุมัติ)<input class="in" ${ro} name="disallowed" inputmode="decimal" value="${esc(x.disallowed)}" placeholder="0.00"></label>
-      <div class="clear-files"><span class="muted">หลักฐาน</span>
-        ${x.files.length+x.pending.length?`<div class="clear-thumbs">${[...x.files.map((f,j)=>['saved',j,f]),...x.pending.map((f,j)=>['new',j,f])].map(([k,j,f])=>`<figure class="clear-thumb${k==='new'?' new':''}">
-          <button type="button" class="clear-thumb-img" data-view="${k}:${j}" data-thumb="${k}:${j}" title="ดูไฟล์ ${esc(f.name)}"><span class="muted">กำลังโหลด…</span></button>
-          <figcaption><button type="button" class="link" data-view="${k}:${j}" title="${esc(f.name)}">${esc(f.name)}</button>${clear.locked&&k==='saved'?'':`<button type="button" class="link unfile" data-unfile="${k}:${j}" aria-label="นำไฟล์ ${esc(f.name)} ออก">✕</button>`}</figcaption></figure>`).join('')}</div>`:''}
-        ${clear.locked?'':`<label class="btn sm">+ แนบไฟล์<input type="file" name="rowfiles" multiple accept="${FILE_TYPES.join(',')}" hidden></label>
+      ${clear.locked?'':`<div class="clear-tools"><label class="btn sm">+ แนบไฟล์<input type="file" name="rowfiles" multiple accept="${FILE_TYPES.join(',')}" hidden></label>
         ${(x.receipt_type||defaultReceipt(x.item,x.vat))==='ใบรับรองแทนใบเสร็จ'||x.item==='ค่าเที่ยว'?`<button type="button" class="btn sm" data-cert>${hasNamed(x,CERT_PREFIX)?'สร้างใบรับรองฯ ใหม่ (ทับใบเดิม)':'สร้างใบรับรองแทนใบเสร็จ'}</button>`:''}
         ${x.item==='ค่าเที่ยว'?idButtons():''}
-        ${x.item?'<button type="button" class="btn sm" data-topreset title="บันทึกรายการ ยอด VAT และประเภทเอกสารของแถวนี้เป็นรายการประจำ">☆ ตั้งเป็นรายการประจำ</button>':''}`}
-        ${x.files.length+x.pending.length?'':'<span class="advance-alert">ยังไม่มีไฟล์</span>'}</div>
-    </fieldset>`).join('')}</div>
+        ${x.item?'<button type="button" class="btn sm" data-topreset title="บันทึกรายการ ยอด VAT และประเภทเอกสารของแถวนี้เป็นรายการประจำ">☆ ตั้งเป็นรายการประจำ</button>':''}</div>`}
+      </div>
+      <div class="clear-files" aria-label="หลักฐานแถว ${i+1}">
+        ${files.length?`<div class="clear-thumbs">${files.map(([k,j,f])=>`<figure class="clear-thumb${k==='new'?' new':''}">
+          <button type="button" class="clear-thumb-img" data-view="${k}:${j}" data-thumb="${k}:${j}" title="ดูไฟล์ ${esc(f.name)}"><span class="muted">กำลังโหลด…</span></button>
+          <figcaption><button type="button" class="link" data-view="${k}:${j}" title="${esc(f.name)}">${esc(f.name)}</button>${clear.locked&&k==='saved'?'':`<button type="button" class="link unfile" data-unfile="${k}:${j}" aria-label="นำไฟล์ ${esc(f.name)} ออก">✕</button>`}</figcaption></figure>`).join('')}</div>`
+          :`<p class="clear-nofile">ยังไม่มีไฟล์หลักฐาน${clear.locked?'':'<br><small class="muted">กด + แนบไฟล์ (รูปหรือ PDF)</small>'}</p>`}
+      </div>
+      ${clear.locked?'':`<button type="button" class="btn sm clear-del" data-delrow aria-label="ลบแถว ${i+1}">ลบ</button>`}
+    </fieldset>`;}).join('')}</div>
     ${clear.locked?'':'<div class="clear-add"><button type="button" class="btn" data-addrow>+ เพิ่มรายการ</button><button type="button" class="btn sm" data-presets title="รายการที่ใช้บ่อย เลือกแล้วกรอกยอด VAT และประเภทเอกสารให้">ตั้งค่ารายการประจำ</button></div>'}
     <div class="clear-sum" id="clear-sum"></div>
     <div class="clear-actions"><label>วันที่เคลียร์ <input class="in" type="date" name="clear_date" value="${esc(clear.date)}"></label>
@@ -431,24 +436,38 @@ function renderSettle(force){
   settleKey=key;box.dataset.ready='1';
   const list=clear.others.length?`<ul class="settle-list">${clear.others.map((l,i)=>`<li><span class="badge ${l.kind==='return'?'ok':'info'}">${OTHER_LABEL[l.kind]||l.kind}</span>
     <b>${cash.format(l.gross)}</b> บาท · ${fmtDate(l.doc_date)} · Txn ${esc(l.ref||'–')}
-    ${(l.attachments||[]).map((f,j)=>`<button type="button" class="link" data-otherfile="${i}:${j}">${esc(f.name)}</button>`).join(' ')}
     ${!clear.locked&&l.office_status==='pending'?`<button type="button" class="link danger" data-delother="${i}">ลบ</button>`:''}</li>`).join('')}</ul>`:'';
   const head=`<p class="settle-need">ผลต่างในใบเคลียร์: ${s.balance<0?'บริษัทต้องโอนเพิ่มให้ พขร.':'พขร. ต้องคืนเงินให้บริษัท'} <b>${cash.format(Math.abs(s.balance))}</b> บาท
     ${s.recorded?` · บันทึกแล้ว <b>${cash.format(Math.abs(s.recorded))}</b> บาท`:''}</p>`;
-  let body;
-  if(!saved.length) body='<p class="muted">กรอกและบันทึกรายการใบเคลียร์ในขั้น 2 ก่อน</p>';
-  else if(pending) body='<p class="advance-alert">มีรายการใบเคลียร์ที่ยังไม่ได้บันทึก กรุณากดบันทึกรายการในขั้น 2 ก่อน</p>';
-  else if(!s.kind) body='<p class="slip-check verified">ยอดตรงกับใบเคลียร์แล้ว ไม่มีเงินคืนหรือโอนเพิ่มค้าง</p>';
-  else if(clear.locked) body='<p class="muted">ส่งสำนักงานบัญชีแล้ว แก้ไขได้ที่หน้าเคลียร์ยอด</p>';
-  else body=`<form id="settle-form" class="vd-slip" data-kind="${s.kind}" data-amount="${s.amount}"><div class="vd-slip-fields">
+  const canPay=saved.length&&!pending&&s.kind&&!clear.locked;
+  let note='';
+  if(!saved.length) note='<p class="muted">กรอกและบันทึกรายการใบเคลียร์ในขั้น 2 ก่อน</p>';
+  else if(pending) note='<p class="advance-alert">มีรายการใบเคลียร์ที่ยังไม่ได้บันทึก กรุณากดบันทึกรายการในขั้น 2 ก่อน</p>';
+  else if(!s.kind) note='<p class="slip-check verified">ยอดตรงกับใบเคลียร์แล้ว ไม่มีเงินคืนหรือโอนเพิ่มค้าง</p>';
+  else if(clear.locked) note='<p class="muted">ส่งสำนักงานบัญชีแล้ว แก้ไขได้ที่หน้าเคลียร์ยอด</p>';
+  const form=canPay?`<form id="settle-form" class="vd-slip-fields" data-kind="${s.kind}" data-amount="${s.amount}">
       <p class="settle-due ${s.kind}">${s.kind==='return'?'พขร. ต้องคืนเงิน':'บริษัทต้องโอนเพิ่มให้ พขร.'} <b>${cash.format(s.amount)}</b> บาท</p>
       <label class="vd-drop"><input name="settle_slip" type="file" accept="${FILE_TYPES.join(',')}" hidden><span class="btn sm">เลือกไฟล์สลิป${s.kind==='return'?'คืนเงิน':'โอนเพิ่ม'}</span><small id="settle-name" class="muted">ยอดในสลิปต้องเท่ากับ ${cash.format(s.amount)} บาท</small></label>
       <p id="settle-status" role="status" class="muted" hidden></p>
       <div class="vd-pair"><label class="vd-field">Transaction No.<input class="in" name="transaction" maxlength="120"></label>
       <label class="vd-field">วันที่โอน<input class="in" name="transfer_date" type="date"></label></div>
       <div class="vd-submit"><button class="btn primary" type="submit">บันทึกสลิป${s.kind==='return'?'คืนเงิน':'โอนเพิ่ม'}</button></div>
-    </div><div class="vd-slip-view"><div id="settle-preview" class="slip-preview" hidden></div></div></form>`;
-  box.innerHTML=head+list+body;
+    </form>`:'';
+  // ขวา: สลิปที่เพิ่งเลือก + สลิปคืนเงิน / โอนเพิ่มที่บันทึกแล้ว (แบบขั้น 1)
+  const slips=clear.others.flatMap((l,i)=>(l.attachments||[]).map((f,j)=>({f,key:i+':'+j,label:OTHER_LABEL[l.kind]})));
+  const view=`<div class="vd-slip-view">${canPay?'<div id="settle-preview" class="slip-preview" hidden></div>':''}
+    ${slips.length?`<div class="slip-saved">${slips.map(v=>`<figure class="slip-thumb" data-othumb="${v.key}"><span class="muted">กำลังโหลด…</span><figcaption><button type="button" class="link" data-otherfile="${v.key}" title="${esc(v.label)} · ${esc(v.f.name)}">${esc(v.f.name)}</button></figcaption></figure>`).join('')}</div>`
+      :(canPay?'<p class="vd-empty muted" id="settle-empty">ยังไม่มีสลิป</p>':'')}</div>`;
+  box.innerHTML=`<div class="vd-slip"><div class="vd-slip-fields">${head}${list}${note}${form}</div>${view}</div>`;
+  fillOtherThumbs();
+}
+function fillOtherThumbs(){
+  for(const fig of document.querySelectorAll('#settle [data-othumb]')){
+    const [i,j]=fig.dataset.othumb.split(':').map(Number), f=clear.others[i]?.attachments?.[j], slot=fig.firstElementChild;
+    if(!f)continue;
+    thumbOf(f,true).then(url=>{if(!fig.isConnected)return;const img=Object.assign(document.createElement('img'),{src:url,alt:f.name,title:'คลิกเพื่อดูขนาดเต็ม'});img.onclick=()=>openStored(f).catch(toastError);slot.replaceWith(img);})
+      .catch(()=>{if(fig.isConnected)slot.textContent='แสดงตัวอย่างไม่ได้ · กดชื่อไฟล์เพื่อเปิด';});
+  }
 }
 async function saveSettle(form){
   const r=current, file=form.elements.settle_slip.files[0];
@@ -568,7 +587,7 @@ $('voucher').onchange=async e=>{
   const show=(kind,text,label='')=>{status.hidden=false;status.className='slip-check '+kind;status.textContent=text;status.dataset.label=label;form.dataset.slipCheck=kind;};
   showPicked(file,$(t.preview),active);
   $(t.name).textContent=file?file.name:t.hint;
-  form.querySelector('.vd-empty')?.toggleAttribute('hidden',!!file);
+  (input.name==='slip'?form.querySelector('.vd-empty'):$('settle-empty'))?.toggleAttribute('hidden',!!file);
   if(!file){form.dataset.reading='false';form.dataset.slipCheck='';button.disabled=false;status.hidden=true;return;}
   if(file.size>10485760){show('mismatch','ไฟล์เกิน 10 MB','ไฟล์เกิน 10 MB');return;}
   if(!form.elements.transaction.readOnly) { form.elements.transaction.value=''; form.elements.transfer_date.value=''; }

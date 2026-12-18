@@ -73,7 +73,7 @@ table.tbl .advance-money, table.advance-queue.tbl th.num { text-align: right; fo
 .vd-slip-view {display:grid;gap:8px}
 .vd-empty {margin:0;padding:28px 12px;text-align:center;border:1px dashed var(--line);border-radius:9px}
 .vd .slip-check {margin:0}
-@media(max-width:1100px){.vd-slip{grid-template-columns:1fr}}
+@container vd (max-width:640px){.vd-slip{grid-template-columns:1fr}}
 @media(max-width:760px){.voucher-layout{grid-template-columns:1fr}.vlist{position:static;max-height:none}#jobs{max-height:240px}.vd-step{padding-left:0}.vd-num{position:static;display:inline-grid;margin-right:6px;vertical-align:middle}.vd-step h3{display:inline}.vd-step>h3+*{margin-top:10px}}
 /* ผลตรวจสลิป (แบบ SHIPME ส่วนปิดบัญชีชิปปิ้ง): ผ่าน เขียว · ยอดตรงแต่หาชื่อไม่เจอ เหลือง · ยอดไม่ตรง แดง (บันทึกไม่ได้) · อ่านไม่ได้ เทา (กรอกเอง) */
 .slip-check {margin:6px 0 10px;padding:8px 12px;border-radius:8px;font-size:13px;line-height:1.5;border:1px solid var(--line)}
@@ -94,15 +94,19 @@ table.tbl .advance-money, table.advance-queue.tbl th.num { text-align: right; fo
 .slip-lightbox img {display:block;margin-top:8px;max-width:calc(96vw - 24px);max-height:calc(96vh - 70px);object-fit:contain}
 /* ใบเคลียร์เงินทดรอง: แถวรายการ (+ เพิ่มแถว) แต่ละแถวแนบหลักฐานได้ */
 .clear-rows {display:grid;gap:10px;margin:10px 0}
-.clear-row {display:grid;grid-template-columns:28px repeat(4,minmax(0,1fr)) auto;gap:8px 10px;align-items:end;margin:0;padding:12px;border:1px solid var(--line);border-radius:10px;background:white}
+/* ช่องกรอกชิดซ้าย · ตัวอย่างหลักฐานด้านขวา (แบบขั้น 1) · ปรับตามความกว้างแผง (container query) เผื่อเปิด Drawer PDF */
+.clear-row {display:grid;grid-template-columns:28px minmax(0,1fr) minmax(200px,290px) auto;gap:10px 14px;align-items:start;margin:0;padding:12px;border:1px solid var(--line);border-radius:10px;background:white}
 .clear-row:nth-child(even) {background:var(--head-bg)}
 .clear-row label {display:grid;gap:3px;font-size:12px;color:var(--text-2);min-width:0}
 .clear-row .in {width:100%;min-width:0}
-.clear-no {align-self:center;font-weight:700;text-align:center;color:var(--muted)}
+.clear-no {padding-top:22px;font-weight:700;text-align:center;color:var(--muted)}
+.clear-fields {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 10px;align-items:end;min-width:0}
+.clear-receipt {grid-column:span 2}
+.clear-tools {grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px}
+.clear-nofile {margin:0;padding:22px 10px;text-align:center;border:1px dashed var(--line-strong);border-radius:9px;color:var(--err);font-size:13px}
 .clear-item {grid-column:span 2}
 .clear-tag {margin-left:6px;padding:0 6px;border-radius:99px;background:var(--info-bg);color:var(--primary-dk);font-weight:600}
-.clear-row label:nth-of-type(4) {grid-column-start:2}
-.clear-files {grid-column:2/-1;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:13px}
+.clear-files {min-width:0;font-size:13px}
 .clear-file {display:inline-flex;gap:4px;align-items:center;padding:2px 8px;border:1px solid var(--line);border-radius:99px;background:white;max-width:100%}
 .clear-file.new {border-style:dashed;border-color:var(--primary)}
 .clear-file .link {border:0;background:none;padding:0;color:var(--primary);cursor:pointer;font:inherit;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:260px}
@@ -111,7 +115,9 @@ table.tbl .advance-money, table.advance-queue.tbl th.num { text-align: right; fo
 .clear-sum .warn {color:var(--err)}
 .clearance .advance-actions {align-items:end;flex-wrap:wrap}
 .clearance .advance-actions label {display:grid;gap:3px;font-size:12px;color:var(--text-2);margin-right:auto}
-@media(max-width:760px){.clear-row{grid-template-columns:1fr 1fr}.clear-no,.clear-files,.clear-item{grid-column:1/-1}.clear-row label:nth-of-type(4){grid-column-start:auto}.clear-no{text-align:left}}
+.vd {container:vd/inline-size}
+@container vd (max-width:720px){.clear-row{grid-template-columns:24px minmax(0,1fr) auto}.clear-files{grid-column:2/-1;grid-row:2}.clear-del{grid-column:3;grid-row:1}}
+@container vd (max-width:480px){.clear-fields{grid-template-columns:1fr 1fr}.clear-item,.clear-receipt{grid-column:1/-1}.clear-no{padding-top:0}}
 .clearance .clear-actions {display:flex;align-items:end;gap:8px;flex-wrap:wrap}
 .clearance .clear-actions label {display:grid;gap:3px;font-size:12px;color:var(--text-2);margin-right:auto}
 /* ขั้น 1 ใบเบิกและสลิป · ขั้น 3 คืนเงิน / โอนเพิ่ม */
@@ -127,8 +133,8 @@ table.tbl .advance-money, table.advance-queue.tbl th.num { text-align: right; fo
 .settle-due {margin:0;padding:10px 12px;border-radius:9px;background:var(--head-bg);font-size:14px}
 .settle-due.top_up b {color:var(--err)}
 /* ตัวอย่างหลักฐานในแต่ละแถวใบเคลียร์ */
-.clear-thumbs {display:flex;flex-wrap:wrap;gap:8px;flex-basis:100%}
-.clear-thumb {margin:0;width:132px;display:grid;gap:4px;padding:6px;border:1px solid var(--line);border-radius:9px;background:white}
+.clear-thumbs {display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
+.clear-thumb {margin:0;min-width:0;display:grid;gap:4px;padding:6px;border:1px solid var(--line);border-radius:9px;background:white}
 .clear-thumb.new {border-style:dashed;border-color:var(--primary)}
 .clear-thumb-img {height:96px;padding:0;border:0;border-radius:6px;background:var(--bg);display:grid;place-items:center;overflow:hidden;cursor:zoom-in;font-size:11px}
 .clear-thumb-img img {width:100%;height:100%;object-fit:cover;object-position:top}
@@ -145,3 +151,5 @@ table.tbl .advance-money, table.advance-queue.tbl th.num { text-align: right; fo
 .preset-list li {display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 12px;border:1px solid var(--line);border-radius:9px}
 .preset-list li div {display:grid;gap:2px;min-width:0}
 .preset-list li span {flex-shrink:0}
+/* เปิด Drawer PDF: ซ่อนรายการงานด้านซ้าย ให้ช่องกรอกมีที่ */
+@media (min-width:900px){body.pdf-drawer-open .voucher-layout{grid-template-columns:minmax(0,1fr)}body.pdf-drawer-open .vlist{display:none}}
