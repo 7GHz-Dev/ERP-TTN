@@ -43,3 +43,16 @@ export const ITEM_ORDER = ['ค่าเที่ยว','ค่าเข้า�
 const rank = (item) => { const i = ITEM_ORDER.indexOf(item); return i < 0 ? ITEM_ORDER.length : i; };
 export const sortExpenses = (lines) => [...lines].sort((a, b) => rank(a.item) - rank(b.item)
   || String(a.doc_date).localeCompare(String(b.doc_date)) || String(a.id).localeCompare(String(b.id)));
+
+// แถวใหม่ (+ เพิ่มรายการ) · saved = ไฟล์ที่อยู่ในฐานข้อมูลแล้ว ต้องมีเสมอ ไม่งั้นบันทึกหลายแถวใหม่พร้อมกันพัง
+export const newRow = (date) => ({ item: '', note: '', doc_date: date, gross: '', vat: '', disallowed: '', receipt_type: '',
+  files: [], pending: [], saved: [], dirty: true });
+
+// ไฟล์ที่เคยบันทึกแต่ผู้ใช้กดนำออก → ลบออกจาก storage หลังบันทึกสำเร็จ
+export const droppedFiles = (row) => (row.saved || []).filter((old) => !(row.files || []).some((f) => f.path === old.path));
+
+// ไม่มีช่องรายละเอียดแล้ว: ค่าคืนตู้เปล่า = เลขตู้ของงานนี้ · รายการอื่นเก็บหมายเหตุเดิม (ที่กรอกจากหน้าเคลียร์ยอด) ยกเว้นเลขตู้ที่ระบบใส่ให้
+export function autoNote(item, container, note) {
+  if (item === 'ค่าคืนตู้เปล่า') return container || '';
+  return note === container ? '' : (note || '');
+}

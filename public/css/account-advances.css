@@ -53,7 +53,9 @@ table.tbl .advance-money, table.advance-queue.tbl th.num { text-align: right; fo
 .vd-head h2 {font-size:20px;margin-bottom:4px}
 .vd-amount {display:flex;align-items:baseline;gap:6px;padding:8px 14px;border-radius:10px;background:var(--head-bg)}
 .vd-amount strong {font-size:24px;font-variant-numeric:tabular-nums}.vd-amount small {color:var(--muted)}
-.vd-info {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 18px;margin:0;padding:12px 14px;border:1px solid var(--line);border-radius:10px}
+.vd-card {border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.vd-info {display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px 18px;margin:0;padding:12px 14px}
+.vd-card-foot {padding:10px 14px;background:var(--head-bg);border-top:1px solid var(--line)}
 .vd-info dt {color:var(--muted);font-size:12px}.vd-info dd {margin:0;font-weight:600;font-size:14px;overflow-wrap:anywhere}
 .vd-step {position:relative;padding:14px 0 0 38px;border-top:1px solid var(--line)}
 .vd-step h3 {font-size:15px;margin-bottom:10px}
@@ -71,7 +73,7 @@ table.tbl .advance-money, table.advance-queue.tbl th.num { text-align: right; fo
 .vd-slip-view {display:grid;gap:8px}
 .vd-empty {margin:0;padding:28px 12px;text-align:center;border:1px dashed var(--line);border-radius:9px}
 .vd .slip-check {margin:0}
-@media(max-width:1100px){.vd-info{grid-template-columns:repeat(2,minmax(0,1fr))}.vd-slip{grid-template-columns:1fr}}
+@media(max-width:1100px){.vd-slip{grid-template-columns:1fr}}
 @media(max-width:760px){.voucher-layout{grid-template-columns:1fr}.vlist{position:static;max-height:none}#jobs{max-height:240px}.vd-step{padding-left:0}.vd-num{position:static;display:inline-grid;margin-right:6px;vertical-align:middle}.vd-step h3{display:inline}.vd-step>h3+*{margin-top:10px}}
 /* ผลตรวจสลิป (แบบ SHIPME ส่วนปิดบัญชีชิปปิ้ง): ผ่าน เขียว · ยอดตรงแต่หาชื่อไม่เจอ เหลือง · ยอดไม่ตรง แดง (บันทึกไม่ได้) · อ่านไม่ได้ เทา (กรอกเอง) */
 .slip-check {margin:6px 0 10px;padding:8px 12px;border-radius:8px;font-size:13px;line-height:1.5;border:1px solid var(--line)}
@@ -97,7 +99,8 @@ table.tbl .advance-money, table.advance-queue.tbl th.num { text-align: right; fo
 .clear-row label {display:grid;gap:3px;font-size:12px;color:var(--text-2);min-width:0}
 .clear-row .in {width:100%;min-width:0}
 .clear-no {align-self:center;font-weight:700;text-align:center;color:var(--muted)}
-.clear-note {grid-column:span 2}
+.clear-item {grid-column:span 2}
+.clear-tag {margin-left:6px;padding:0 6px;border-radius:99px;background:var(--info-bg);color:var(--primary-dk);font-weight:600}
 .clear-row label:nth-of-type(4) {grid-column-start:2}
 .clear-files {grid-column:2/-1;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:13px}
 .clear-file {display:inline-flex;gap:4px;align-items:center;padding:2px 8px;border:1px solid var(--line);border-radius:99px;background:white;max-width:100%}
@@ -108,6 +111,6 @@ table.tbl .advance-money, table.advance-queue.tbl th.num { text-align: right; fo
 .clear-sum .warn {color:var(--err)}
 .clearance .advance-actions {align-items:end;flex-wrap:wrap}
 .clearance .advance-actions label {display:grid;gap:3px;font-size:12px;color:var(--text-2);margin-right:auto}
-@media(max-width:760px){.clear-row{grid-template-columns:1fr 1fr}.clear-no,.clear-note,.clear-files,.clear-item{grid-column:1/-1}.clear-row label:nth-of-type(4){grid-column-start:auto}.clear-no{text-align:left}}
+@media(max-width:760px){.clear-row{grid-template-columns:1fr 1fr}.clear-no,.clear-files,.clear-item{grid-column:1/-1}.clear-row label:nth-of-type(4){grid-column-start:auto}.clear-no{text-align:left}}
 .clearance .clear-actions {display:flex;align-items:end;gap:8px;flex-wrap:wrap}
 .clearance .clear-actions label {display:grid;gap:3px;font-size:12px;color:var(--text-2);margin-right:auto}

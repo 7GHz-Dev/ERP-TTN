@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { clearanceTotals, rowPayload, defaultReceipt, sortExpenses } from '../../public/js/lib/clearance.js';
+import { clearanceTotals, rowPayload, defaultReceipt, sortExpenses, newRow, droppedFiles, autoNote } from '../../public/js/lib/clearance.js';
 
 // ตัวเลขจากชุดเอกสารตัวอย่าง: เบิก 5,000 · ค่าเที่ยว 2,000 · ค่าเข้าท่า 100 · ค่าทางด่วน 420 (เกิน 20) · ค่าคืนตู้เปล่า 959.50
 const rows = [
@@ -81,5 +81,35 @@ describe('sortExpenses', () => {
       { id: 'e', item: 'ค่าเที่ยว', doc_date: '2026-12-17' },
     ];
     expect(sortExpenses(lines).map((l) => l.id)).toEqual(['e', 'c', 'a', 'b', 'd', 'z']);
+  });
+});
+
+describe('newRow / droppedFiles (บันทึกหลายแถวใหม่พร้อมกัน)', () => {
+  it('a new row has empty file lists and nothing to drop after its first save', () => {
+    const row = newRow('2026-12-19');
+    expect(row).toMatchObject({ item: '', gross: '', doc_date: '2026-12-19', files: [], pending: [], saved: [], dirty: true });
+    row.files.push({ path: 'j/1', name: 'a.jpg' });
+    expect(droppedFiles(row)).toEqual([]);
+  });
+
+  it('a row without saved files (older state) does not crash', () => {
+    expect(droppedFiles({ files: [] })).toEqual([]);
+  });
+
+  it('returns saved files the user removed', () => {
+    const a = { path: 'j/a', name: 'a' }, b = { path: 'j/b', name: 'b' };
+    expect(droppedFiles({ saved: [a, b], files: [b] })).toEqual([a]);
+  });
+});
+
+describe('autoNote (ไม่มีช่องรายละเอียดแล้ว)', () => {
+  it('empty-container return uses this job\'s container number', () => {
+    expect(autoNote('ค่าคืนตู้เปล่า', 'FTAU2530653', '')).toBe('FTAU2530653');
+  });
+  it('switching away from empty return clears the auto container number', () => {
+    expect(autoNote('ค่าทางด่วน', 'FTAU2530653', 'FTAU2530653')).toBe('');
+  });
+  it('keeps a note typed on the clearance page for other items', () => {
+    expect(autoNote('ค่าทางด่วน', 'FTAU2530653', 'ค่าทางด่วนเกิน 20')).toBe('ค่าทางด่วนเกิน 20');
   });
 });
