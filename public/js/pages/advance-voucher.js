@@ -2,6 +2,7 @@ import { initPage } from '../shell.js';
 import { sb, rpc } from '../sb.js';
 import { esc, toast, toastError } from '../ui.js';
 import { fmtDate } from '../lib/dates.js';
+import { readSlip } from '../lib/slipOCR.js';
 import { downloadAdvanceVoucher } from './advance-packet.js';
 
 if (new URL(location.href).searchParams.has('stage')) location.replace('/account-clearance'+location.search);
@@ -46,6 +47,8 @@ function renderVoucher(){
     <form id="issue"><label>เลขที่ใบเบิก <input class="in" name="number" type="number" min="1" max="999999999" placeholder="อัตโนมัติ · ${nextNumber}" value="${r.number||''}" ${r.office_status!=='pending'&&r.number?'readonly':''}></label>
     <label class="voucher-slip">แนบสลิปโอนเงิน <small class="muted">รูปภาพหรือ PDF · สูงสุด 10 MB</small>
     <input name="slip" type="file" accept="image/jpeg,image/png,image/webp,application/pdf"></label>
+    <p id="slip-status" role="status" class="muted" hidden></p>
+    <div class="voucher-kv"><label>Transaction No. <input class="in" name="transaction" maxlength="120" value="${esc(r.transaction_no||'')}" ${r.office_status!=='pending'?'readonly':''}></label><label>วันที่โอนจริง <input class="in" name="transfer_date" type="date" value="${esc(r.transfer_date||'')}" ${r.office_status!=='pending'?'readonly':''}></label></div>
     ${(r.attachments||[]).map((f,i)=>`<button type="button" class="btn sm" data-file="${i}">${esc(f.name)}</button>`).join(' ')}
     <div class="advance-actions"><button class="btn primary" type="submit">${r.number?'บันทึกการแก้ไข':'ออกใบเบิก'}</button>
     ${r.number?'<button type="button" class="btn" data-pdf>ดาวน์โหลดใบเบิก PDF</button>':''}</div></form>
@@ -61,6 +64,8 @@ async function save(form){
     toast('บันทึกเลขรันถัดไปแล้ว','ok');return;
   }
   const file=form.elements.slip.files[0];
+  if(file && !form.elements.transaction.value.trim()) throw Error('กรุณาตรวจและกรอก Transaction No. จากสลิป');
+  if(form.dataset.reading==='true') throw Error('กรุณารออ่านสลิปให้เสร็จ');
   let uploaded=null;
   if(file){
     if(file.size>10485760||!['image/jpeg','image/png','image/webp','application/pdf'].includes(file.type)) throw Error('เลือกไฟล์ JPG, PNG, WEBP หรือ PDF ขนาดไม่เกิน 10 MB');
@@ -69,14 +74,41 @@ async function save(form){
     uploaded={path,name:file.name};
   }
   try{
-    await rpc('advance_issue_voucher',{p_line:r.id,p_number:form.elements.number.value?Number(form.elements.number.value):null,
-      p_revision:r.revision,p_file:uploaded});
+    await rpc('advance_issue_voucher_with_slip',{p_line:r.id,p_number:form.elements.number.value?Number(form.elements.number.value):null,
+      p_revision:r.revision,p_file:uploaded,p_transaction:form.elements.transaction.value.trim()||null,p_transfer_date:form.elements.transfer_date.value||null});
   }catch(e){if(uploaded)await bucket.remove([uploaded.path]);throw e;}
   await load(r.id);toast(file?'บันทึกใบเบิกและสลิปแล้ว':'บันทึกใบเบิกแล้ว','ok');
 }
 $('counter').onsubmit=$('voucher').onsubmit=async e=>{
   e.preventDefault();const main=document.querySelector('main');main.inert=true;
   try{await save(e.target);}catch(err){toastError(err);}finally{main.inert=false;}
+};
+$('voucher').onchange=async e=>{
+  const input=e.target;
+  if(input.name!=='slip')return;
+  const form=input.form, file=input.files[0], status=$('slip-status'), r=current;
+  const button=form.querySelector('[type=submit]');
+  const version=String(Number(form.dataset.ocrVersion||0)+1);
+  form.dataset.ocrVersion=version;
+  const active=()=>form.isConnected&&form.dataset.ocrVersion===version;
+  if(!file){form.dataset.reading='false';button.disabled=false;status.hidden=true;return;}
+  if(file.size>10485760){status.hidden=false;status.textContent='ไฟล์เกิน 10 MB';return;}
+  if(!form.elements.transaction.readOnly) { form.elements.transaction.value=''; form.elements.transfer_date.value=''; }
+  const oldTxn=form.elements.transaction.value,oldDate=form.elements.transfer_date.value;
+  status.hidden=false;status.textContent='กำลังอ่านสลิป…';form.dataset.reading='true';button.disabled=true;
+  try{
+    const result=await readSlip(file);
+    if(!active())return;
+    if(result.txn&&form.elements.transaction.value===oldTxn&&!form.elements.transaction.readOnly)form.elements.transaction.value=result.txn;
+    if(result.dates.length===1&&form.elements.transfer_date.value===oldDate&&!form.elements.transfer_date.readOnly)form.elements.transfer_date.value=result.dates[0];
+    const amounts=result.amounts.map(v=>cash.format(v)).join(', ');
+    const mismatch=result.amounts.length&&!result.amounts.some(v=>Math.round(v*100)===Math.round(Number(r.gross)*100));
+    status.textContent=[result.txn?'อ่านเลขรายการแล้ว กรุณาตรวจสอบ':'ไม่พบเลขรายการ กรุณากรอกจากสลิป',
+      amounts?'ยอดที่อ่านได้ '+amounts+' บาท':'',mismatch?'ยอดที่อ่านได้ต่างจากใบเบิก กรุณาตรวจสอบสลิป':'',
+      result.dates.length>1?'พบหลายวันที่ กรุณาเลือกวันที่โอนจริง':''].filter(Boolean).join(' · ');
+  }catch(err){
+    if(active())status.textContent='อ่านสลิปอัตโนมัติไม่ได้ กรุณากรอก Transaction No. และวันที่จากสลิป';
+  }finally{if(active()){form.dataset.reading='false';button.disabled=false;}}
 };
 $('voucher').onclick=async e=>{
   const b=e.target.closest('button');if(!b)return;
