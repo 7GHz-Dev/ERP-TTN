@@ -33,16 +33,46 @@ table.tbl .advance-money, table.advance-queue.tbl th.num { text-align: right; fo
   .advance-dialog-body, .advance-dialog-heading { padding-inline: 12px; }
 }
 
-.voucher-layout {display:grid;grid-template-columns:minmax(260px,1fr) minmax(0,1.75fr);gap:18px;align-items:start}
-.vouchers h2,.vouchers h3 {margin:0 0 12px}
-.voucher-job {display:grid;width:100%;gap:3px;text-align:left;padding:12px 18px;border:0;border-top:1px solid var(--line);background:white;color:var(--text);font:inherit;cursor:pointer}
+/* หน้าใบเบิก: รายการงานแคบด้านซ้าย · ใบเบิกด้านขวาแบ่ง 3 ขั้น (ใบเบิก → สลิป → ใบเคลียร์) */
+.voucher-layout {display:grid;grid-template-columns:300px minmax(0,1fr);gap:16px;align-items:start}
+.vouchers h2,.vouchers h3 {margin:0}
+.vlist {position:sticky;top:12px;max-height:calc(100vh - 24px);display:flex;flex-direction:column}
+.vlist-head {padding:14px;display:grid;gap:8px;border-bottom:1px solid var(--line)}
+.vlist-head h2 {font-size:15px}
+.vsearch {display:flex;gap:6px}.vsearch .in {flex:1;min-width:0}
+.vouchers details {margin:0;font-size:13px}.vouchers summary {cursor:pointer;color:var(--text-2)}.vouchers details form {margin-top:6px}
+#jobs {overflow:auto;flex:1}
+.voucher-job {display:grid;width:100%;gap:1px;text-align:left;padding:9px 14px;border:0;border-bottom:1px solid var(--line);background:white;color:var(--text);font:inherit;font-size:13px;cursor:pointer}
+.voucher-job:hover {background:var(--head-bg)}
 .voucher-job[aria-current=true] {background:var(--info-bg);box-shadow:inset 3px 0 var(--primary)}
-.voucher-kv {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:18px 0}
-.voucher-kv dt {color:var(--muted);font-size:12px}.voucher-kv dd {margin:0;font-weight:600}
-.voucher-total {padding:16px;background:var(--head-bg);border-radius:10px;display:flex;justify-content:space-between;align-items:center}.voucher-total strong {font-size:24px}
-.voucher-slip {display:block;border:1px dashed var(--line-strong);padding:12px;border-radius:9px;margin:14px 0}.voucher-slip input {display:block;margin-top:8px;max-width:100%}
-.vouchers details {margin:12px 0}.vouchers summary {cursor:pointer;color:var(--text-2)}
-@media(max-width:760px){.voucher-layout{grid-template-columns:1fr}.vouchers #jobs{max-height:220px;overflow:auto}}
+.vj-top {display:flex;justify-content:space-between;align-items:center;gap:6px}.vj-top strong {font-size:14px}
+.vj-sub {color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vlist-pager {display:flex;justify-content:space-between;align-items:center;padding:8px 14px;font-size:13px}
+.vd {display:grid;gap:16px}
+.vd-head {display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.vd-head h2 {font-size:20px;margin-bottom:4px}
+.vd-amount {display:flex;align-items:baseline;gap:6px;padding:8px 14px;border-radius:10px;background:var(--head-bg)}
+.vd-amount strong {font-size:24px;font-variant-numeric:tabular-nums}.vd-amount small {color:var(--muted)}
+.vd-info {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 18px;margin:0;padding:12px 14px;border:1px solid var(--line);border-radius:10px}
+.vd-info dt {color:var(--muted);font-size:12px}.vd-info dd {margin:0;font-weight:600;font-size:14px;overflow-wrap:anywhere}
+.vd-step {position:relative;padding:14px 0 0 38px;border-top:1px solid var(--line)}
+.vd-step h3 {font-size:15px;margin-bottom:10px}
+.vd-num {position:absolute;left:0;top:12px;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:var(--primary);color:white;font-weight:700;font-size:13px}
+.vd-row {display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap}
+.vd-row .vd-field {display:flex;align-items:center;gap:8px;font-size:13px}
+.vd-field {display:grid;gap:3px;font-size:12px;color:var(--text-2)}
+.vd-row .vd-field .in {width:170px}
+.vd-slip {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
+.vd-slip-fields {display:grid;gap:10px;align-content:start}
+.vd-drop {display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border:1px dashed var(--line-strong);border-radius:9px;cursor:pointer}
+.vd-drop:hover {border-color:var(--primary);background:var(--info-bg)}
+.vd-pair {display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:10px}.vd-pair .in {width:100%}
+.vd-submit {display:flex;justify-content:flex-end}
+.vd-slip-view {display:grid;gap:8px}
+.vd-empty {margin:0;padding:28px 12px;text-align:center;border:1px dashed var(--line);border-radius:9px}
+.vd .slip-check {margin:0}
+@media(max-width:1100px){.vd-info{grid-template-columns:repeat(2,minmax(0,1fr))}.vd-slip{grid-template-columns:1fr}}
+@media(max-width:760px){.voucher-layout{grid-template-columns:1fr}.vlist{position:static;max-height:none}#jobs{max-height:240px}.vd-step{padding-left:0}.vd-num{position:static;display:inline-grid;margin-right:6px;vertical-align:middle}.vd-step h3{display:inline}.vd-step>h3+*{margin-top:10px}}
 /* ผลตรวจสลิป (แบบ SHIPME ส่วนปิดบัญชีชิปปิ้ง): ผ่าน เขียว · ยอดตรงแต่หาชื่อไม่เจอ เหลือง · ยอดไม่ตรง แดง (บันทึกไม่ได้) · อ่านไม่ได้ เทา (กรอกเอง) */
 .slip-check {margin:6px 0 10px;padding:8px 12px;border-radius:8px;font-size:13px;line-height:1.5;border:1px solid var(--line)}
 .slip-check.reading {color:var(--muted)}
@@ -51,15 +81,16 @@ table.tbl .advance-money, table.advance-queue.tbl th.num { text-align: right; fo
 .slip-check.mismatch {background:#FDECEC;border-color:#F1A7A7;color:#991B1B;font-weight:600}
 .slip-check.unreadable {background:#F1F5F9;border-color:var(--line-strong);color:var(--text-2)}
 /* ตัวอย่างสลิป: ไฟล์ที่เพิ่งเลือก + สลิปที่บันทึกแล้ว · คลิกดูขนาดเต็ม */
-.slip-preview,.slip-thumb {margin:0 0 12px;padding:8px;border:1px solid var(--line);border-radius:9px;background:var(--head-bg);color:var(--muted);font-size:13px;text-align:center}
-.slip-preview img,.slip-thumb img {display:block;margin:0 auto;max-width:100%;max-height:420px;border-radius:6px;cursor:zoom-in;background:white;box-shadow:0 1px 3px rgba(0,0,0,.12)}
-.slip-saved {display:grid;gap:8px;margin:0 0 12px}.slip-saved>span {font-size:12px}
-.slip-thumb figcaption {margin-top:8px}
+.slip-preview,.slip-thumb {margin:0;padding:8px;border:1px solid var(--line);border-radius:9px;background:var(--head-bg);color:var(--muted);font-size:13px;text-align:center}
+.slip-preview img,.slip-thumb img {display:block;margin:0 auto;max-width:100%;max-height:300px;border-radius:6px;cursor:zoom-in;background:white;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.slip-saved {display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.slip-saved .slip-thumb img {max-height:170px}
+.slip-thumb figcaption {margin-top:6px;font-size:12px}
+.slip-thumb .link {border:0;background:none;padding:0;color:var(--primary);cursor:pointer;font:inherit;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .slip-lightbox {padding:12px;border:0;border-radius:12px;max-width:96vw;max-height:96vh;background:white;text-align:right}
 .slip-lightbox::backdrop {background:rgba(15,23,42,.7)}
 .slip-lightbox img {display:block;margin-top:8px;max-width:calc(96vw - 24px);max-height:calc(96vh - 70px);object-fit:contain}
 /* ใบเคลียร์เงินทดรอง: แถวรายการ (+ เพิ่มแถว) แต่ละแถวแนบหลักฐานได้ */
-.clearance {margin-top:22px;padding-top:16px;border-top:2px solid var(--line)}
 .clear-rows {display:grid;gap:10px;margin:10px 0}
 .clear-row {display:grid;grid-template-columns:28px repeat(4,minmax(0,1fr)) auto;gap:8px 10px;align-items:end;margin:0;padding:12px;border:1px solid var(--line);border-radius:10px;background:white}
 .clear-row:nth-child(even) {background:var(--head-bg)}
@@ -78,3 +109,5 @@ table.tbl .advance-money, table.advance-queue.tbl th.num { text-align: right; fo
 .clearance .advance-actions {align-items:end;flex-wrap:wrap}
 .clearance .advance-actions label {display:grid;gap:3px;font-size:12px;color:var(--text-2);margin-right:auto}
 @media(max-width:760px){.clear-row{grid-template-columns:1fr 1fr}.clear-no,.clear-note,.clear-files,.clear-item{grid-column:1/-1}.clear-row label:nth-of-type(4){grid-column-start:auto}.clear-no{text-align:left}}
+.clearance .clear-actions {display:flex;align-items:end;gap:8px;flex-wrap:wrap}
+.clearance .clear-actions label {display:grid;gap:3px;font-size:12px;color:var(--text-2);margin-right:auto}

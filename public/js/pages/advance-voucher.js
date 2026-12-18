@@ -19,9 +19,9 @@ const pageSize=12;
 
 function renderList(){
   $('jobs').innerHTML=rows.map(r=>`<button class="voucher-job" data-line="${esc(r.id)}" aria-current="${r.id===current?.id}">
-    <strong>${esc(r.job_no)} · ${esc(r.container_no||'–')}</strong>
-    <span>${esc(r.driver_name)} · ${fmtDate(r.issue_date)}</span>
-    <small class="muted">${r.number?'ใบเบิกเลขที่ '+r.number:'รอออกใบเบิก'} · ${r.planned_only?'รอสลิป':'บันทึกโอนแล้ว'}</small></button>`).join('');
+    <span class="vj-top"><strong>${esc(r.job_no)}</strong><span class="badge ${r.planned_only?'warn':'ok'}">${r.planned_only?'รอสลิป':'โอนแล้ว'}</span></span>
+    <span class="vj-sub">${esc(r.driver_name)} · ${esc(r.container_no||'–')}</span>
+    <small class="muted">${fmtDate(r.issue_date)} · ${r.number?'ใบเบิก '+r.number:'รอออกใบเบิก'}</small></button>`).join('');
 }
 async function load(wanted=current?.id){
   const ticket=++generation;
@@ -43,20 +43,30 @@ const kv=(label,value)=>`<div><dt>${label}</dt><dd>${esc(value||'–')}</dd></di
 function renderVoucher(){
   const r=current;
   if(!r){$('voucher').innerHTML='<div class="bd">ไม่พบงานที่ยืนยันส่งงานแล้วตามคำค้น</div>';return;}
-  $('voucher').innerHTML=`<div class="bd"><div class="desk-bar"><h2>${r.number?'ใบเบิกเลขที่ '+r.number:'ออกใบเบิกเงินทดรองจ่าย'}</h2><span class="badge ${r.planned_only?'warn':'ok'}">${r.planned_only?'รอแนบสลิป':'บันทึกโอนแล้ว'}</span></div>
-    <div class="voucher-total"><span>เงินทดรองจ่าย</span><strong>${cash.format(r.gross)} บาท</strong></div>
-    <dl class="voucher-kv">${kv('ผู้เบิก',r.author||user.display_name||user.username)}${kv('วันที่เบิก · วันรับงาน',fmtDate(r.issue_date))}
-    ${kv('จ่ายให้',r.driver_name)}${kv('ทะเบียนหัว – หาง',r.plates)}${kv('Job No. / เลขตู้',[r.job_no,r.container_no].filter(Boolean).join(' / '))}${kv('B/L',r.bl_no)}</dl>
-    <form id="issue"><label>เลขที่ใบเบิก <input class="in" name="number" type="number" min="1" max="999999999" placeholder="อัตโนมัติ · ${nextNumber}" value="${r.number||''}" ${r.office_status!=='pending'&&r.number?'readonly':''}></label>
-    <label class="voucher-slip">แนบสลิปโอนเงิน <small class="muted">รูปภาพหรือ PDF · สูงสุด 10 MB</small>
-    <input name="slip" type="file" accept="image/jpeg,image/png,image/webp,application/pdf"></label>
-    <p id="slip-status" role="status" class="muted" hidden></p>
-    <div id="slip-preview" class="slip-preview" hidden></div>
-    <div class="voucher-kv"><label>Transaction No. <input class="in" name="transaction" maxlength="120" value="${esc(r.transaction_no||'')}" ${r.office_status!=='pending'?'readonly':''}></label><label>วันที่โอนจริง <input class="in" name="transfer_date" type="date" value="${esc(r.transfer_date||'')}" ${r.office_status!=='pending'?'readonly':''}></label></div>
-    ${(r.attachments||[]).length?`<div class="slip-saved"><span class="muted">สลิปที่บันทึกแล้ว</span>${r.attachments.map((f,i)=>`<figure class="slip-thumb" data-saved="${i}"><span class="muted">กำลังโหลดตัวอย่าง…</span><figcaption><button type="button" class="btn sm" data-file="${i}">${esc(f.name)}</button></figcaption></figure>`).join('')}</div>`:''}
-    <div class="advance-actions"><button class="btn primary" type="submit">${r.number?'บันทึกการแก้ไข':'ออกใบเบิก'}</button>
-    ${r.number?'<button type="button" class="btn" data-pdf>ดาวน์โหลดใบเบิก PDF</button>':''}</div></form>
-    <section class="clearance" aria-labelledby="clear-title"><div class="desk-bar"><h2 id="clear-title">ใบเคลียร์เงินทดรอง${r.number?' เลขที่ '+r.number:''}</h2></div>
+  const ro=r.office_status!=='pending';
+  const files=r.attachments||[];
+  $('voucher').innerHTML=`<div class="bd vd">
+    <header class="vd-head"><div><h2>${r.number?'ใบเบิกเลขที่ '+r.number:'ออกใบเบิกเงินทดรองจ่าย'}</h2>
+      <span class="badge ${r.planned_only?'warn':'ok'}">${r.planned_only?'รอแนบสลิป':'บันทึกโอนแล้ว'}</span>${ro?' <span class="badge info">ส่งสำนักงานบัญชีแล้ว</span>':''}</div>
+      <div class="vd-amount"><small>เงินทดรองจ่าย</small><strong>${cash.format(r.gross)}</strong><small>บาท</small></div></header>
+    <dl class="vd-info">${kv('จ่ายให้',r.driver_name)}${kv('Job No.',r.job_no)}${kv('เลขตู้',r.container_no)}
+      ${kv('ทะเบียนหัว – หาง',r.plates)}${kv('B/L',r.bl_no)}${kv('วันที่เบิก · ผู้เบิก',fmtDate(r.issue_date)+' · '+(r.author||user.display_name||user.username))}</dl>
+    <form id="issue">
+      <section class="vd-step"><span class="vd-num">1</span><h3>ใบเบิก</h3>
+        <div class="vd-row"><label class="vd-field">เลขที่ใบเบิก<input class="in" name="number" type="number" min="1" max="999999999" placeholder="อัตโนมัติ · ${nextNumber}" value="${r.number||''}" ${ro&&r.number?'readonly':''}></label>
+        ${r.number?'<button type="button" class="btn sm" data-pdf>ดาวน์โหลดใบเบิก PDF</button>':'<span class="muted">เว้นว่างเพื่อใช้เลขรันอัตโนมัติ</span>'}</div></section>
+      <section class="vd-step"><span class="vd-num">2</span><h3>สลิปโอนเงิน</h3>
+        <div class="vd-slip"><div class="vd-slip-fields">
+          ${ro?'':`<label class="vd-drop"><input name="slip" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" hidden><span class="btn sm">${files.length?'แนบสลิปเพิ่ม':'เลือกไฟล์สลิป'}</span><small id="slip-name" class="muted">รูปภาพหรือ PDF · สูงสุด 10 MB</small></label>`}
+          <p id="slip-status" role="status" class="muted" hidden></p>
+          <div class="vd-pair"><label class="vd-field">Transaction No.<input class="in" name="transaction" maxlength="120" value="${esc(r.transaction_no||'')}" ${ro?'readonly':''}></label>
+          <label class="vd-field">วันที่โอนจริง<input class="in" name="transfer_date" type="date" value="${esc(r.transfer_date||'')}" ${ro?'readonly':''}></label></div>
+          ${ro?'':`<div class="vd-submit"><button class="btn primary" type="submit">${r.number?'บันทึกใบเบิกและสลิป':'ออกใบเบิก'}</button></div>`}
+        </div><div class="vd-slip-view"><div id="slip-preview" class="slip-preview" hidden></div>
+          ${files.length?`<div class="slip-saved">${files.map((f,i)=>`<figure class="slip-thumb" data-saved="${i}"><span class="muted">กำลังโหลด…</span><figcaption><button type="button" class="link" data-file="${i}" title="เปิดไฟล์ต้นฉบับ">${esc(f.name)}</button></figcaption></figure>`).join('')}</div>`:'<p class="vd-empty muted">ยังไม่มีสลิป</p>'}
+        </div></div></section>
+    </form>
+    <section class="clearance vd-step" aria-labelledby="clear-title"><span class="vd-num">3</span><h3 id="clear-title">ใบเคลียร์เงินทดรอง${r.number?' <small class="muted">เลขที่ '+r.number+'</small>':''}</h3>
     ${r.number&&!r.planned_only?'<form id="clear-form"><p class="muted">กำลังโหลดรายการ…</p></form>':'<p class="muted">ออกใบเบิกและแนบสลิปโอนก่อน แล้วจึงกรอกรายการเคลียร์</p>'}</section>
 </div>`;
   showSaved(r);
@@ -145,10 +155,10 @@ function renderClearance(){
     </fieldset>`).join('')}</div>
     ${clear.locked?'':'<button type="button" class="btn" data-addrow>+ เพิ่มรายการ</button>'}
     <div class="clear-sum" id="clear-sum"></div>
-    <div class="advance-actions"><label>วันที่เคลียร์ <input class="in" type="date" name="clear_date" value="${esc(clear.date)}"></label>
-      ${clear.locked?'':'<button class="btn primary" type="submit">บันทึกรายการเคลียร์</button>'}
-      <button type="button" class="btn" data-clearpdf>สร้าง PDF ใบเคลียร์</button>
-      <button type="button" class="btn" data-clearpacket>PDF ชุดเอกสาร (ใบเบิก + สลิป + ใบเคลียร์ + หลักฐาน)</button></div>`;
+    <div class="clear-actions"><label>วันที่เคลียร์ <input class="in" type="date" name="clear_date" value="${esc(clear.date)}"></label>
+      ${clear.locked?'':'<button class="btn primary" type="submit">บันทึกรายการ</button>'}
+      <button type="button" class="btn" data-clearpdf>PDF ใบเคลียร์</button>
+      <button type="button" class="btn" data-clearpacket title="ใบเบิก + สลิป + ใบเคลียร์ + หลักฐานทุกรายการ ในไฟล์เดียว">PDF ชุดเอกสาร</button></div>`;
   renderSum();
 }
 function renderSum(){
@@ -270,6 +280,8 @@ $('voucher').onchange=async e=>{
   const active=()=>form.isConnected&&form.dataset.ocrVersion===version;
   const show=(kind,text,label='')=>{status.hidden=false;status.className='slip-check '+kind;status.textContent=text;status.dataset.label=label;form.dataset.slipCheck=kind;};
   showPicked(file,$('slip-preview'),active);
+  $('slip-name').textContent=file?file.name:'รูปภาพหรือ PDF · สูงสุด 10 MB';
+  form.querySelector('.vd-empty')?.toggleAttribute('hidden',!!file);
   if(!file){form.dataset.reading='false';form.dataset.slipCheck='';button.disabled=false;status.hidden=true;return;}
   if(file.size>10485760){show('mismatch','ไฟล์เกิน 10 MB','ไฟล์เกิน 10 MB');return;}
   if(!form.elements.transaction.readOnly) { form.elements.transaction.value=''; form.elements.transfer_date.value=''; }
