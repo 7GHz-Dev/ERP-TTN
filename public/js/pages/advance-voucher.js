@@ -6,7 +6,7 @@ import { readSlip, slipPreview } from '../lib/slipOCR.js';
 import { checkSlip } from '../lib/slipText.js';
 import { showPdf } from '../lib/pdfDrawer.js';
 import { downloadAdvanceVoucher, downloadClearance, createVoucher, voucherFile } from './advance-packet.js';
-import { clearanceTotals, rowPayload, defaultReceipt, sortExpenses, ITEM_ORDER, newRow, droppedFiles, autoNote, splitVat, applyPreset, replaceNamed, settlement, idCardName, ID_CARD } from '../lib/clearance.js';
+import { clearanceTotals, rowPayload, defaultReceipt, sortExpenses, ITEM_ORDER, newRow, droppedFiles, autoNote, splitVat, applyPreset, defaultRows, isBlankRow, replaceNamed, settlement, idCardName, ID_CARD } from '../lib/clearance.js';
 import { todayBkk } from '../lib/dates.js';
 
 if (new URL(location.href).searchParams.has('stage')) location.replace('/account-clearance'+location.search);
@@ -151,42 +151,61 @@ async function loadClearance(r){
     date:latest||todayBkk(),rows:expenses.map(l=>({id:l.id,updated_at:l.updated_at,item:l.item,note:l.note,ref:l.ref||'',doc_date:l.doc_date,
       gross:String(l.gross),vat:Number(l.vat)?String(l.vat):'',vat_rate:Number(l.vat)?'7':'',disallowed:Number(l.disallowed)?String(l.disallowed):'',
       receipt_type:l.receipt_type,original:l.original,files:[...(l.attachments||[])],saved:l.attachments||[],pending:[],dirty:false}))};
-  if(!clear.rows.length&&!clear.locked)clear.rows.push(blankRow());
+  // ใบเคลียร์ใหม่: 5 แถวตามชีต (ค่าเที่ยว ค่าเข้าท่า ค่าทางด่วน ×2 ค่าคืนตู้เปล่า) · แถวที่ไม่กรอกยอดไม่ถูกบันทึก
+  if(!clear.rows.length&&!clear.locked)clear.rows=defaultRows(clear.date,r.number,r.container_no);
   renderClearance();
 }
 const opts=(list,value,blank)=>(blank?`<option value="">${blank}</option>`:'')+[...new Set([...list,...(value&&!list.includes(value)?[value]:[])])]
   .map(v=>`<option ${v===value?'selected':''}>${esc(v)}</option>`).join('');
+// ── ตารางกรอกใบเคลียร์ แบบ Excel เรียงคอลัมน์ตามชีต: Date type · Date · Ref. · รายการ · ยอดก่อนภาษี · VAT · ยอดหลังภาษี · ส่วนเกิน · Receipt type ──
+// แถวแรก = เงินทดรองจ่าย (ขั้น 1) · แถวท้าย = คืนเงิน / โอนเพิ่ม (ขั้น 3) แสดงอย่างเดียว · กรอกยอดหลังภาษี (สุทธิ) แล้วระบบคำนวณ VAT ย้อนกลับ
+const DATE_TYPE={advance:['Transfer date','xl-chip-out'],expense:['Offset by Tax receipt','xl-chip'],return:['Received date','xl-chip-in'],top_up:['Transfer date','xl-chip-out']};
+const money=(v)=>v===''||v==null||Number.isNaN(Number(v))?'':cash.format(Number(v));
+const netOf=(x)=>Number(String(x.gross||'').replace(/,/g,''));
+const beforeOf=(x)=>netOf(x)>0?netOf(x)-Number(x.vat||0):'';
+const chip=(kind)=>`<span class="xl-type ${DATE_TYPE[kind][1]}">${DATE_TYPE[kind][0]}</span>`;
+function infoRow(kind,{date,ref,item,before='',vat='',after,receipt,note=''}){
+  return `<tr class="xl-info xl-${kind}"><td class="xl-no"></td><td>${chip(kind)}</td><td class="xl-c">${date?fmtDate(date):'–'}</td><td class="xl-ref">${esc(ref||'–')}</td>
+    <td class="xl-item-ro">${esc(item)}</td><td class="xl-num">${money(before)}</td><td class="xl-num">${money(vat)}</td><td class="xl-num"><b>${money(after)}</b></td>
+    <td></td><td class="xl-c xl-note"><span class="xl-receipt">${esc(receipt)}</span></td><td colspan="2" class="muted xl-note">${note}</td></tr>`;
+}
 function renderClearance(){
   const form=$('clear-form');if(!form)return;
   const ro=clear.locked?'disabled':'';
-  form.innerHTML=`${clear.locked?'<p class="muted">ส่งสำนักงานบัญชีแล้ว แก้รายการได้ที่หน้าเคลียร์ยอด</p>':''}
-    <div class="clear-rows">${clear.rows.map((x,i)=>{
-      const files=[...x.files.map((f,j)=>['saved',j,f]),...x.pending.map((f,j)=>['new',j,f])];
-      return `<fieldset class="clear-row" data-row="${i}">
-      <span class="clear-no">${i+1}</span>
-      <div class="clear-fields">
-      <label class="clear-item"><span>รายการ${autoNote(x.item,current.container_no,x.note)?` <small class="clear-tag" title="เลขตู้ของงานนี้ แสดงในใบเคลียร์">${esc(autoNote(x.item,current.container_no,x.note))}</small>`:''}</span><select class="in" name="item" required ${ro}>${itemOptions(x.item)}</select></label>
-      <label class="clear-amt">ยอดสุทธิ (บาท)<input class="in" ${ro} name="gross" inputmode="decimal" value="${esc(x.gross)}" placeholder="0.00" required></label>
-      <label><span class="clear-lab">VAT <small class="muted" data-vatinfo>${vatInfo(x)}</small></span><select class="in" ${ro} name="vat_rate">
-        <option value="" ${x.vat_rate?'':'selected'}>ไม่มี VAT</option><option value="7" ${x.vat_rate==='7'?'selected':''}>VAT 7% (รวมในยอดสุทธิ)</option></select></label>
-      <label class="clear-receipt">ประเภทเอกสาร<select class="in" name="receipt_type" ${ro}>${opts(receiptChoices,x.receipt_type||defaultReceipt(x.item,x.vat))}</select></label>
-      <label>วันที่เอกสาร<input class="in" type="date" ${ro} name="doc_date" value="${esc(x.doc_date)}" required></label>
-      <label title="เลขที่ใบเสร็จ / ใบกำกับภาษี / ใบรับรองฯ">Ref.<input class="in" ${ro} name="ref" maxlength="120" value="${esc(x.ref||'')}" placeholder="เลขที่เอกสาร"></label>
-      <label>ส่วนเกิน (ไม่อนุมัติ)<input class="in" ${ro} name="disallowed" inputmode="decimal" value="${esc(x.disallowed)}" placeholder="0.00"></label>
-      ${clear.locked?'':`<div class="clear-tools"><label class="btn sm">+ แนบไฟล์<input type="file" name="rowfiles" multiple accept="${FILE_TYPES.join(',')}" hidden></label>
-        ${(x.receipt_type||defaultReceipt(x.item,x.vat))==='ใบรับรองแทนใบเสร็จ'||x.item==='ค่าเที่ยว'?`<button type="button" class="btn sm" data-cert>${hasNamed(x,CERT_PREFIX)?'สร้างใบรับรองฯ ใหม่ (ทับใบเดิม)':'สร้างใบรับรองแทนใบเสร็จ'}</button>`:''}
+  const r=current;
+  const rows=clear.rows.map((x,i)=>{
+    const files=[...x.files.map((f,j)=>['saved',j,f]),...x.pending.map((f,j)=>['new',j,f])];
+    const tag=autoNote(x.item,r.container_no,x.note);
+    const cert=(x.receipt_type||defaultReceipt(x.item,x.vat))==='ใบรับรองแทนใบเสร็จ'||x.item==='ค่าเที่ยว';
+    return `<tr class="xl-row${x.dirty?' dirty':''}" data-row="${i}">
+      <td class="xl-no">${i+1}</td>
+      <td>${chip('expense')}</td>
+      <td><input class="xl-in" type="date" ${ro} name="doc_date" value="${esc(x.doc_date)}" required aria-label="Date แถว ${i+1}"></td>
+      <td><input class="xl-in" ${ro} name="ref" maxlength="120" value="${esc(x.ref||'')}" placeholder="เลขที่เอกสาร" aria-label="Ref. แถว ${i+1}"></td>
+      <td class="xl-item"><select class="xl-in" name="item" required ${ro} aria-label="รายการ แถว ${i+1}">${itemOptions(x.item)}</select>${tag?`<small class="clear-tag" title="เลขตู้ของงานนี้ แสดงในใบเคลียร์">${esc(tag)}</small>`:''}</td>
+      <td class="xl-num xl-calc" data-before title="คำนวณจากยอดหลังภาษี − VAT">${money(beforeOf(x))}</td>
+      <td class="xl-vat"><select class="xl-in" ${ro} name="vat_rate" aria-label="VAT แถว ${i+1}"><option value="" ${x.vat_rate?'':'selected'}>–</option><option value="7" ${x.vat_rate==='7'?'selected':''}>7%</option></select><small data-vat>${x.vat_rate&&netOf(x)>0?money(x.vat):''}</small></td>
+      <td><input class="xl-in xl-num" ${ro} name="gross" inputmode="decimal" value="${esc(x.gross)}" placeholder="0.00" aria-label="ยอดหลังภาษี แถว ${i+1}"></td>
+      <td><input class="xl-in xl-num xl-over" ${ro} name="disallowed" inputmode="decimal" value="${esc(x.disallowed)}" placeholder="–" title="ส่วนเกิน (ไม่อนุมัติ) เช่น ทางด่วนเกิน 20" aria-label="ส่วนเกิน แถว ${i+1}"></td>
+      <td><select class="xl-in" name="receipt_type" ${ro} aria-label="Receipt type แถว ${i+1}">${opts(receiptChoices,x.receipt_type||defaultReceipt(x.item,x.vat))}</select></td>
+      <td class="xl-files">${files.map(([k,j,f])=>`<span class="xl-file${k==='new'?' new':''}"><button type="button" class="xl-thumb" data-view="${k}:${j}" data-thumb="${k}:${j}" title="${esc(f.name)}"><span>${isPdf(f,f.name)?'PDF':'…'}</span></button>${clear.locked&&k==='saved'?'':`<button type="button" class="xl-unfile" data-unfile="${k}:${j}" aria-label="นำไฟล์ ${esc(f.name)} ออก">✕</button>`}</span>`).join('')}
+        ${clear.locked?'':`<label class="xl-attach" title="แนบหลักฐาน รูปหรือ PDF">+<input type="file" name="rowfiles" multiple accept="${FILE_TYPES.join(',')}" hidden></label>`}
+        ${files.length?'':'<span class="xl-missing">ยังไม่มีไฟล์</span>'}</td>
+      <td class="xl-menu-cell">${clear.locked?'':`<details class="xl-menu"><summary aria-label="เมนูแถว ${i+1}" title="ใบรับรองฯ · สำเนาบัตร · รายการประจำ · ลบแถว">⋯</summary><div class="xl-pop">
+        ${cert?`<button type="button" class="btn sm" data-cert>${hasNamed(x,CERT_PREFIX)?'สร้างใบรับรองฯ ใหม่ (ทับใบเดิม)':'สร้างใบรับรองแทนใบเสร็จ'}</button>`:''}
         ${x.item==='ค่าเที่ยว'?idButtons():''}
-        ${x.item?'<button type="button" class="btn sm" data-topreset title="บันทึกรายการ ยอด VAT และประเภทเอกสารของแถวนี้เป็นรายการประจำ">☆ ตั้งเป็นรายการประจำ</button>':''}</div>`}
-      </div>
-      <div class="clear-files" aria-label="หลักฐานแถว ${i+1}">
-        ${files.length?`<div class="clear-thumbs">${files.map(([k,j,f])=>`<figure class="clear-thumb${k==='new'?' new':''}">
-          <button type="button" class="clear-thumb-img" data-view="${k}:${j}" data-thumb="${k}:${j}" title="ดูไฟล์ ${esc(f.name)}"><span class="muted">กำลังโหลด…</span></button>
-          <figcaption><button type="button" class="link" data-view="${k}:${j}" title="${esc(f.name)}">${esc(f.name)}</button>${clear.locked&&k==='saved'?'':`<button type="button" class="link unfile" data-unfile="${k}:${j}" aria-label="นำไฟล์ ${esc(f.name)} ออก">✕</button>`}</figcaption></figure>`).join('')}</div>`
-          :`<p class="clear-nofile">ยังไม่มีไฟล์หลักฐาน${clear.locked?'':'<br><small class="muted">กด + แนบไฟล์ (รูปหรือ PDF)</small>'}</p>`}
-      </div>
-      ${clear.locked?'':`<button type="button" class="btn sm clear-del" data-delrow aria-label="ลบแถว ${i+1}">ลบ</button>`}
-    </fieldset>`;}).join('')}</div>
-    ${clear.locked?'':'<div class="clear-add"><button type="button" class="btn" data-addrow>+ เพิ่มรายการ</button><button type="button" class="btn sm" data-presets title="รายการที่ใช้บ่อย เลือกแล้วกรอกยอด VAT และประเภทเอกสารให้">ตั้งค่ารายการประจำ</button></div>'}
+        ${x.item?'<button type="button" class="btn sm" data-topreset>☆ ตั้งเป็นรายการประจำ</button>':''}
+        <button type="button" class="btn sm danger" data-delrow>ลบแถวนี้</button></div></details>`}</td>
+    </tr>`;}).join('');
+  const others=clear.others.map(l=>infoRow(l.kind,{date:l.doc_date,ref:l.ref,item:l.kind==='return'?'ยอดคืน บริษัทฯ':'บริษัทโอนเพิ่ม',after:l.gross,receipt:'สลิปโอนเงิน',note:'ขั้น 3'})).join('');
+  form.innerHTML=`${clear.locked?'<p class="muted">ส่งสำนักงานบัญชีแล้ว แก้รายการได้ที่หน้าเคลียร์ยอด</p>':''}
+    <div class="xl-wrap"><table class="xl">
+      <colgroup><col class="c-no"><col class="c-type"><col class="c-date"><col class="c-ref"><col class="c-item"><col class="c-before"><col class="c-vat"><col class="c-net"><col class="c-over"><col class="c-receipt"><col class="c-files"><col class="c-menu"></colgroup>
+      <thead><tr><th class="xl-no">#</th><th>Date type</th><th>Date</th><th>Ref.</th><th>รายการ</th><th>ยอดก่อนภาษี</th><th class="xl-th-vat">VAT</th><th class="xl-th-net">ยอดหลังภาษี</th><th title="ส่วนเกิน (ไม่อนุมัติ)">ส่วนเกิน</th><th>Receipt type</th><th>หลักฐาน</th><th class="xl-menu-cell"></th></tr></thead>
+      <tbody>${infoRow('advance',{date:r.transfer_date,ref:r.transaction_no,item:'เงินทดรองจ่าย',before:r.gross,after:r.gross,receipt:'ใบเบิกเงินทดรอง',note:'ขั้น 1'})}${rows}${others}</tbody>
+      <tfoot><tr><td></td><td colspan="4">รวมค่าใช้จ่าย</td><td class="xl-num" data-total="before"></td><td class="xl-num" data-total="vat"></td><td class="xl-num" data-total="net"></td><td class="xl-num xl-over" data-total="over"></td><td colspan="3"></td></tr></tfoot>
+    </table></div>
+    ${clear.locked?'':'<div class="clear-add"><button type="button" class="btn sm" data-addrow>+ เพิ่มรายการ</button><button type="button" class="btn sm" data-presets title="รายการที่ใช้บ่อย เลือกแล้วกรอกยอด VAT และประเภทเอกสารให้">ตั้งค่ารายการประจำ</button><small class="muted">กรอกยอดหลังภาษี (สุทธิ) แล้วเลือก VAT · แถวที่ไม่กรอกยอดจะไม่ถูกบันทึก</small></div>'}
     <div class="clear-sum" id="clear-sum"></div>
     <div class="clear-actions"><label>วันที่เคลียร์ <input class="in" type="date" name="clear_date" value="${esc(clear.date)}"></label>
       ${clear.locked?'':'<button class="btn primary" type="submit">บันทึกรายการ</button>'}
@@ -194,6 +213,13 @@ function renderClearance(){
       <button type="button" class="btn" data-clearpacket title="ใบเบิก + สลิป + ใบเคลียร์ + หลักฐานทุกรายการ ในไฟล์เดียว">PDF ชุดเอกสาร</button></div>`;
   renderSum();
   fillThumbs();
+}
+// ยอดรวมท้ายตาราง (เฉพาะแถวที่กรอกยอด)
+function renderTotals(){
+  const live=clear.rows.filter(x=>netOf(x)>0);
+  const sum=(f)=>live.reduce((t,x)=>t+Math.round((Number(f(x))||0)*100),0)/100;
+  const set=(k,v)=>{const el=document.querySelector(`#clear-form [data-total="${k}"]`);if(el)el.textContent=v?cash.format(v):'–';};
+  set('before',sum(beforeOf));set('vat',sum(x=>x.vat_rate?x.vat:0));set('net',sum(netOf));set('over',sum(x=>String(x.disallowed||'').replace(/,/g,'')));
 }
 // ตัวอย่างหลักฐานในแต่ละแถว: รูปใช้ไฟล์เดิม · PDF แสดงหน้าแรก · เก็บไว้ใน cache (ไฟล์ที่บันทึกแล้วตาม path / ไฟล์ใหม่ตาม File)
 let thumbCache=new Map();
@@ -214,14 +240,8 @@ function fillThumbs(){
     const file=k==='new'?x.pending[Number(j)]:x.files[Number(j)];
     if(!file)continue;
     thumbOf(file,k==='saved').then(url=>{if(slot.isConnected)slot.replaceChildren(Object.assign(document.createElement('img'),{src:url,alt:file.name}));})
-      .catch(()=>{if(slot.isConnected)slot.innerHTML='<span class="muted">ดูตัวอย่างไม่ได้</span>';});
+      .catch(()=>{if(slot.isConnected)slot.innerHTML='<span>!</span>';});
   }
-}
-// ก่อน VAT / VAT จากยอดสุทธิ (ยอดที่บันทึกจริง: x.vat)
-function vatInfo(x){
-  const net=Number(String(x.gross||'').replace(/,/g,'')), vat=Number(x.vat||0);
-  if(!x.vat_rate||!(net>0))return '';
-  return `ก่อน VAT ${cash.format(net-vat)} · VAT ${cash.format(vat)}`;
 }
 // ช่องรายการ: รายการประจำ (กรอกหัวข้อให้) อยู่บนสุด แล้วจึงรายการทั้งหมด
 const presetText=(p)=>[p.item,p.gross?cash.format(p.gross)+' บาท':'',p.vat_rate?'VAT 7%':'',p.receipt_type].filter(Boolean).join(' · ');
@@ -322,6 +342,7 @@ function renderSum(){
   box.innerHTML=`<span>เงินทดรอง <b>${cash.format(current.gross)}</b></span><span>− ค่าใช้จ่าย <b>${cash.format(t.spent)}</b></span>
     ${t.disallowed?`<span>+ ส่วนเกินไม่อนุมัติ <b>${cash.format(t.disallowed)}</b></span>`:''}
     <span class="${t.balance<0?'warn':''}">= ${t.balance<0?'บริษัทต้องโอนเพิ่ม':'คนขับต้องคืน'} <b>${cash.format(Math.abs(t.balance))}</b> บาท</span>`;
+  renderTotals();
   renderSettle();
 }
 function rowInput(e){
@@ -346,7 +367,7 @@ function rowInput(e){
     return true;
   }
   if(!(field.name in x))return false;
-  x[field.name]=field.value;x.dirty=true;
+  x[field.name]=field.value;x.dirty=true;fs.classList.add('dirty');
   if(field.name==='item'){
     x.note=autoNote(x.item,current.container_no,x.note);
     // ค่าเที่ยว: Ref. = เลขที่ใบเบิก (เลขเดียวกับใบรับรองแทนใบเสร็จ)
@@ -354,10 +375,11 @@ function rowInput(e){
   }
   if(field.name==='gross'||field.name==='vat_rate'){ // ยอดสุทธิรวม VAT → คำนวณ VAT ย้อนกลับ
     x.vat=x.vat_rate?String(splitVat(x.gross,Number(x.vat_rate)).vat||''):'';
-    fs.querySelector('[data-vatinfo]').textContent=vatInfo(x);
+    fs.querySelector('[data-vat]').textContent=x.vat_rate&&netOf(x)>0?money(x.vat):'';
+    fs.querySelector('[data-before]').textContent=money(beforeOf(x));
   }
   if(field.name==='item'||field.name==='vat_rate'){ // ประเภทเอกสารตามรายการ/VAT จนกว่าจะเลือกเอง
-    if(!x.receiptManual){x.receipt_type=defaultReceipt(x.item,x.vat);fs.querySelector('[name=receipt_type]').value=x.receipt_type;}
+    if(!x.receiptManual){x.receipt_type=defaultReceipt(x.item,x.vat_rate?'1':x.vat);fs.querySelector('[name=receipt_type]').value=x.receipt_type;}
     if(field.name==='item'&&e.type==='change')renderClearance();
   }
   if(field.name==='receipt_type'){x.receiptManual=true;renderClearance();}
@@ -379,7 +401,7 @@ function showBlob(blob,name){
 async function saveClearance(){
   const r=current;
   if(clear.locked)throw Error('ส่งสำนักงานบัญชีแล้ว');
-  clear.rows=clear.rows.filter(x=>x.id||x.item||x.gross||x.pending.length);
+  clear.rows=clear.rows.filter(x=>!isBlankRow(x)); // แถวตั้งต้นที่ไม่ได้กรอกยอด ไม่บันทึก
   const payloads=clear.rows.map((x,i)=>{
     const p=rowPayload({...x,note:autoNote(x.item,r.container_no,x.note),receipt_type:x.receipt_type||defaultReceipt(x.item,x.vat)},i+1);
     if(!x.files.length&&!x.pending.length)throw Error(`แถว ${i+1}: กรุณาแนบหลักฐานอย่างน้อย 1 ไฟล์`);
@@ -418,7 +440,7 @@ async function saveClearance(){
 async function clearancePdf(packet){
   const r=current;
   if(clear.rows.some(x=>x.dirty)||clear.removed.length)await saveClearance();
-  const expenses=clear.rows.map(x=>({kind:'expense',item:x.item,note:x.note,gross:Number(x.gross),disallowed:Number(x.disallowed||0),attachments:x.files}));
+  const expenses=clear.rows.filter(x=>!isBlankRow(x)).map(x=>({kind:'expense',item:x.item,note:x.note,gross:Number(x.gross),disallowed:Number(x.disallowed||0),attachments:x.files}));
   if(!expenses.length)throw Error('กรุณากรอกรายการอย่างน้อย 1 แถว');
   await downloadClearance(r,expenses,$('clear-form').elements.clear_date.value||todayBkk(),packet?bucket:null,clear.others);
 }
@@ -614,7 +636,7 @@ $('voucher').onclick=async e=>{
   const b=e.target.closest('button');if(!b)return;
   const fs=b.closest('[data-row]'), x=fs&&clear.rows[Number(fs.dataset.row)];
   try{
-    if(b.hasAttribute('data-addrow')){clear.rows.push(blankRow());renderClearance();$('clear-form').querySelector('.clear-row:last-of-type select')?.focus();return;}
+    if(b.hasAttribute('data-addrow')){clear.rows.push(blankRow());renderClearance();[...$('clear-form').querySelectorAll('tr[data-row]')].pop()?.querySelector('[name=item]')?.focus();return;}
     if(b.hasAttribute('data-delrow')){clear.rows.splice(Number(fs.dataset.row),1);if(x.id)clear.removed.push(x);renderClearance();return;}
     if(b.dataset.unfile){const [k,j]=b.dataset.unfile.split(':');(k==='new'?x.pending:x.files).splice(Number(j),1);x.dirty=true;renderClearance();return;}
     if(b.dataset.view){await viewFile(x,b.dataset.view);return;}
@@ -644,6 +666,19 @@ $('voucher').onclick=async e=>{
     if(b.dataset.file!=null)await openStored(current.attachments[Number(b.dataset.file)]);
   }catch(err){toastError(err);}
 };
+// เมนูแถว (⋯) ในตาราง: วางแบบ fixed ไม่ถูกตัดโดยกรอบเลื่อนแนวนอน · เปิดได้ทีละอัน · คลิกนอก = ปิด · เลื่อนหน้า = ตามแถว
+const closeMenus=(keep)=>{for(const m of document.querySelectorAll('.xl-menu[open]'))if(m!==keep)m.open=false;};
+function placeMenu(d){
+  const r=d.querySelector('summary').getBoundingClientRect(), pop=d.querySelector('.xl-pop');
+  if(r.bottom<0||r.top>innerHeight){d.open=false;return;}
+  const h=pop.offsetHeight, w=pop.offsetWidth;
+  pop.style.top=(r.bottom+h+8>innerHeight?Math.max(8,r.top-h-4):r.bottom+4)+'px';
+  pop.style.left=Math.max(8,Math.min(innerWidth-w-8,r.right-w))+'px';
+}
+$('voucher').addEventListener('toggle',e=>{const d=e.target;if(d.matches?.('.xl-menu')&&d.open){closeMenus(d);placeMenu(d);}},true);
+document.addEventListener('click',e=>{if(!e.target.closest('.xl-menu'))closeMenus();});
+addEventListener('scroll',()=>{for(const d of document.querySelectorAll('.xl-menu[open]'))placeMenu(d);},true);
+addEventListener('resize',()=>closeMenus());
 $('jobs').onclick=e=>{const b=e.target.closest('[data-line]');if(!b)return;current=rows.find(r=>r.id===b.dataset.line);renderList();renderVoucher();
   if(matchMedia('(max-width:760px)').matches)$('voucher').scrollIntoView({block:'start'});};
 $('search').onsubmit=e=>{e.preventDefault();search=e.target.elements.q.value.trim().slice(0,100);page=0;load().catch(toastError);};

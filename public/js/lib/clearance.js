@@ -114,3 +114,12 @@ export function applyPreset(row, preset) {
   return { item: preset.item, gross, vat_rate: rate ? String(rate) : '', vat,
     receipt_type: preset.receipt_type || defaultReceipt(preset.item, vat), receiptManual: !!preset.receipt_type };
 }
+
+// ใบเคลียร์ใหม่: 5 แถวตามชีตตัวอย่าง (ค่าเที่ยว · ค่าเข้าท่า VAT · ค่าทางด่วน ×2 · ค่าคืนตู้เปล่า VAT) · ยังไม่กรอกยอด = ไม่บันทึก
+export const DEFAULT_ITEMS = [['ค่าเที่ยว', ''], ['ค่าเข้าท่า', '7'], ['ค่าทางด่วน', ''], ['ค่าทางด่วน', ''], ['ค่าคืนตู้เปล่า', '7']];
+export function defaultRows(date, voucherNo, container) {
+  return DEFAULT_ITEMS.map(([item, rate]) => ({ ...newRow(date), item, vat_rate: rate,
+    receipt_type: item === 'ค่าเที่ยว' ? defaultReceipt(item) : rate ? 'ใบเสร็จ/ใบกำกับภาษี' : 'ใบเสร็จรับเงิน',
+    ref: item === 'ค่าเที่ยว' && voucherNo != null ? String(voucherNo) : '', note: autoNote(item, container, ''), dirty: false }));
+}
+export const isBlankRow = (row) => !row.id && !String(row.gross ?? '').trim() && !(row.files || []).length && !(row.pending || []).length;

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { clearanceTotals, rowPayload, defaultReceipt, sortExpenses, newRow, droppedFiles, autoNote, replaceNamed, settlement, idCardName, splitVat, applyPreset } from '../../public/js/lib/clearance.js';
+import { clearanceTotals, rowPayload, defaultReceipt, sortExpenses, newRow, droppedFiles, autoNote, replaceNamed, settlement, idCardName, splitVat, applyPreset, defaultRows, isBlankRow } from '../../public/js/lib/clearance.js';
 
 // ตัวเลขจากชุดเอกสารตัวอย่าง: เบิก 5,000 · ค่าเที่ยว 2,000 · ค่าเข้าท่า 100 · ค่าทางด่วน 420 (เกิน 20) · ค่าคืนตู้เปล่า 959.50
 const rows = [
@@ -119,6 +119,35 @@ describe('autoNote (ไม่มีช่องรายละเอียดแ
   });
   it('keeps a note typed on the clearance page for other items', () => {
     expect(autoNote('ค่าทางด่วน', 'FTAU2530653', 'ค่าทางด่วนเกิน 20')).toBe('ค่าทางด่วนเกิน 20');
+  });
+});
+
+describe('defaultRows (ใบเคลียร์ใหม่เริ่มด้วย 5 แถวตามชีตตัวอย่าง)', () => {
+  const rows = defaultRows('2026-12-17', 249, 'TCNU3672072');
+  it('lists the five usual items in sheet order', () => {
+    expect(rows.map((r) => r.item)).toEqual(['ค่าเที่ยว', 'ค่าเข้าท่า', 'ค่าทางด่วน', 'ค่าทางด่วน', 'ค่าคืนตู้เปล่า']);
+  });
+  it('presets VAT 7% and tax invoices where the sheet has VAT', () => {
+    expect(rows.map((r) => r.vat_rate)).toEqual(['', '7', '', '', '7']);
+    expect(rows.map((r) => r.receipt_type)).toEqual(['ใบรับรองแทนใบเสร็จ', 'ใบเสร็จ/ใบกำกับภาษี', 'ใบเสร็จรับเงิน', 'ใบเสร็จรับเงิน', 'ใบเสร็จ/ใบกำกับภาษี']);
+  });
+  it('fills Ref. of ค่าเที่ยว with the voucher number and the container for ค่าคืนตู้เปล่า', () => {
+    expect(rows[0].ref).toBe('249');
+    expect(rows[4].note).toBe('TCNU3672072');
+  });
+  it('starts untouched: blank amount, no files, not dirty', () => {
+    expect(rows.every((r) => r.gross === '' && r.doc_date === '2026-12-17' && !r.dirty && isBlankRow(r))).toBe(true);
+  });
+});
+
+describe('isBlankRow (แถวที่ยังไม่กรอก ไม่บันทึก / ไม่พิมพ์)', () => {
+  it('a row with only an item chosen is blank', () => {
+    expect(isBlankRow({ item: 'ค่าทางด่วน', gross: '', files: [], pending: [] })).toBe(true);
+  });
+  it('an amount, a file or a saved id makes it real', () => {
+    expect(isBlankRow({ item: 'ค่าทางด่วน', gross: '140', files: [], pending: [] })).toBe(false);
+    expect(isBlankRow({ item: '', gross: '', files: [], pending: [{ name: 'a.jpg' }] })).toBe(false);
+    expect(isBlankRow({ id: 'x', gross: '', files: [], pending: [] })).toBe(false);
   });
 });
 
