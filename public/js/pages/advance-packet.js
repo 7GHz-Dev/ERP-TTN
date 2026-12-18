@@ -1,4 +1,5 @@
 // Compose vouchers locally. Only signed documents explicitly uploaded by accounting carry signatures.
+import { showPdf } from '../lib/pdfDrawer.js';
 import { esc, toastError } from '../ui.js';
 import { todayBkk, fmtDate } from '../lib/dates.js';
 import { clearanceTotals, certDefaults, COMPANY } from '../lib/clearance.js';
@@ -16,11 +17,8 @@ function dialog(title) {
   d.showModal();
   return d;
 }
-function download(blob,name) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob); a.download = name; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href),60000);
-}
+// PDF ที่สร้างแล้ว: แสดงใน Drawer ด้านขวา (มีปุ่มดาวน์โหลดใน Drawer)
+const download = (blob,name) => showPdf(blob,name);
 const defaults = (job,line) => ({
   no:line?.voucher?.number || line?.ref || '', date:line?.voucher?.issue_date || line?.doc_date || todayBkk(), author:line?.voucher?.author || '', payee:job.driver_name, plates:line?.voucher?.plates || '',
   company:'', address:'', tax:'', identity:'', position:'พนักงานขับรถ', start:job.pickup_date || todayBkk(),
@@ -223,7 +221,8 @@ export function createVoucher(job,lines,line,onFile) {
   const type=line.kind==='advance'?0:line.kind==='expense'?2:1;
   editTemplate(type,type===2 ? certFields(job,lines,line) : defaults(job,line),async(f)=>{
     const pdf=await PDFLib.PDFDocument.create();await voucher(pdf,type,f,job,lines);
-    onFile(new File([await pdf.save()],titles[type]+'-'+f.no+'.pdf',{type:'application/pdf'}));
+    const file=new File([await pdf.save()],titles[type]+'-'+f.no+'.pdf',{type:'application/pdf'});
+    onFile(file,f);showPdf(file,file.name);
   },'สร้างและแนบกับรายการ');
 }
 async function appendFile(pdf,blob) {

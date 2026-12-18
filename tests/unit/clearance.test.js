@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { clearanceTotals, rowPayload, defaultReceipt, sortExpenses, newRow, droppedFiles, autoNote, replaceNamed, settlement, idCardName } from '../../public/js/lib/clearance.js';
+import { clearanceTotals, rowPayload, defaultReceipt, sortExpenses, newRow, droppedFiles, autoNote, replaceNamed, settlement, idCardName, splitVat, applyPreset } from '../../public/js/lib/clearance.js';
 
 // ตัวเลขจากชุดเอกสารตัวอย่าง: เบิก 5,000 · ค่าเที่ยว 2,000 · ค่าเข้าท่า 100 · ค่าทางด่วน 420 (เกิน 20) · ค่าคืนตู้เปล่า 959.50
 const rows = [
@@ -51,6 +51,14 @@ describe('rowPayload', () => {
   it('keeps id, updated_at and original status of a saved line', () => {
     const p = rowPayload({ ...base, id: 'x', updated_at: 't', original: 'received' }, 1);
     expect([p.id, p.updated_at, p.original]).toEqual(['x', 't', 'received']);
+  });
+
+  it('keeps the document Ref. (receipt / tax invoice number), trimmed', () => {
+    expect(rowPayload({ ...base, ref: ' 099 / 043 ' }, 1).ref).toBe('099 / 043');
+  });
+
+  it('rejects a Ref. longer than 120 characters', () => {
+    expect(() => rowPayload({ ...base, ref: 'x'.repeat(121) }, 4)).toThrow('แถว 4: Ref. ยาวเกิน 120 ตัวอักษร');
   });
 
   it('accepts thousands separators', () => {
@@ -111,6 +119,33 @@ describe('autoNote (ไม่มีช่องรายละเอียดแ
   });
   it('keeps a note typed on the clearance page for other items', () => {
     expect(autoNote('ค่าทางด่วน', 'FTAU2530653', 'ค่าทางด่วนเกิน 20')).toBe('ค่าทางด่วนเกิน 20');
+  });
+});
+
+describe('applyPreset (เลือกรายการประจำ = กรอกหัวข้อให้)', () => {
+  const row = { item: '', gross: '', vat: '', vat_rate: '', receipt_type: '', ref: 'R1', doc_date: '2026-12-17' };
+  it('fills item, net amount, VAT 7% split and receipt type', () => {
+    expect(applyPreset(row, { item: 'ค่าเข้าท่า', gross: 100, vat_rate: 7, receipt_type: 'ใบเสร็จ/ใบกำกับภาษี' })).toEqual({
+      item: 'ค่าเข้าท่า', gross: '100', vat_rate: '7', vat: '6.54', receipt_type: 'ใบเสร็จ/ใบกำกับภาษี', receiptManual: true });
+  });
+  it('keeps the typed amount when the preset has none, and uses the default receipt type when blank', () => {
+    expect(applyPreset({ ...row, gross: '280' }, { item: 'ค่าทางด่วน', gross: null, vat_rate: 0, receipt_type: '' })).toEqual({
+      item: 'ค่าทางด่วน', gross: '280', vat_rate: '', vat: '', receipt_type: 'ใบเสร็จรับเงิน', receiptManual: false });
+  });
+});
+
+describe('splitVat (กรอกยอดสุทธิ คำนวณ VAT ย้อนกลับ)', () => {
+  it('7%: matches the sample sheet', () => {
+    expect(splitVat('100', 7)).toEqual({ vat: 6.54, before: 93.46 });
+    expect(splitVat('959.50', 7)).toEqual({ vat: 62.77, before: 896.73 });
+    expect(splitVat('1,070', 7)).toEqual({ vat: 70, before: 1000 });
+  });
+  it('no VAT: before = net', () => {
+    expect(splitVat('140', 0)).toEqual({ vat: 0, before: 140 });
+  });
+  it('blank or invalid net gives zeros', () => {
+    expect(splitVat('', 7)).toEqual({ vat: 0, before: 0 });
+    expect(splitVat('abc', 7)).toEqual({ vat: 0, before: 0 });
   });
 });
 

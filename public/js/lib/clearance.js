@@ -18,6 +18,14 @@ export function clearanceTotals(advance, rows) {
   return { spent: baht(spent), disallowed: baht(disallowed), cleared: baht(spent - disallowed), balance: baht(adv - spent + disallowed) };
 }
 
+// กรอกยอดสุทธิ (รวม VAT) → VAT = สุทธิ × rate / (100 + rate) ปัดสตางค์ · ก่อน VAT = สุทธิ − VAT
+export function splitVat(net, rate) {
+  const c = toCents(net);
+  if (!c || Number.isNaN(c)) return { vat: 0, before: 0 };
+  const vat = rate ? Math.round((c * rate) / (100 + rate)) : 0;
+  return { vat: baht(vat), before: baht(c - vat) };
+}
+
 export function defaultReceipt(item, vat) {
   if (item === 'ค่าเที่ยว') return 'ใบรับรองแทนใบเสร็จ';
   return toCents(vat) > 0 ? 'ใบเสร็จ/ใบกำกับภาษี' : 'ใบเสร็จรับเงิน';
@@ -35,7 +43,9 @@ export function rowPayload(row, n) {
   if (vat > gross) fail('VAT ต้องไม่เกินจำนวนเงิน');
   if (dis > gross) fail('ส่วนเกินต้องไม่เกินจำนวนเงิน');
   if (!row.receipt_type) fail('กรุณาเลือกประเภทเอกสาร');
-  return { kind: 'expense', id: row.id, updated_at: row.updated_at, ref: '', item, note: String(row.note || '').trim(),
+  const ref = String(row.ref || '').trim();
+  if (ref.length > 120) fail('Ref. ยาวเกิน 120 ตัวอักษร');
+  return { kind: 'expense', id: row.id, updated_at: row.updated_at, ref, item, note: String(row.note || '').trim(),
     doc_date: row.doc_date, before_tax: baht(gross - vat), vat: baht(vat), disallowed: baht(dis),
     receipt_type: row.receipt_type, original: row.original || 'waiting' };
 }
@@ -47,7 +57,7 @@ export const sortExpenses = (lines) => [...lines].sort((a, b) => rank(a.item) - 
   || String(a.doc_date).localeCompare(String(b.doc_date)) || String(a.id).localeCompare(String(b.id)));
 
 // แถวใหม่ (+ เพิ่มรายการ) · saved = ไฟล์ที่อยู่ในฐานข้อมูลแล้ว ต้องมีเสมอ ไม่งั้นบันทึกหลายแถวใหม่พร้อมกันพัง
-export const newRow = (date) => ({ item: '', note: '', doc_date: date, gross: '', vat: '', disallowed: '', receipt_type: '',
+export const newRow = (date) => ({ item: '', note: '', ref: '', doc_date: date, gross: '', vat: '', vat_rate: '', disallowed: '', receipt_type: '',
   files: [], pending: [], saved: [], dirty: true });
 
 // ไฟล์ที่เคยบันทึกแต่ผู้ใช้กดนำออก → ลบออกจาก storage หลังบันทึกสำเร็จ
@@ -94,4 +104,13 @@ const TYPE_EXT = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.we
 export function idCardName(name, type) {
   const ext = (String(name || '').match(/\.[a-z0-9]{2,5}$/i) || [])[0] || TYPE_EXT[type] || '';
   return ID_CARD + ext.toLowerCase();
+}
+
+// รายการประจำ (advance_presets): เลือกแล้วกรอก รายการ ยอดสุทธิ VAT และประเภทเอกสารให้ · ไม่มียอด = ใช้ยอดที่กรอกไว้
+export function applyPreset(row, preset) {
+  const gross = preset.gross != null && Number(preset.gross) > 0 ? String(Number(preset.gross)) : String(row.gross ?? '');
+  const rate = Number(preset.vat_rate) || 0;
+  const vat = rate ? String(splitVat(gross, rate).vat || '') : '';
+  return { item: preset.item, gross, vat_rate: rate ? String(rate) : '', vat,
+    receipt_type: preset.receipt_type || defaultReceipt(preset.item, vat), receiptManual: !!preset.receipt_type };
 }

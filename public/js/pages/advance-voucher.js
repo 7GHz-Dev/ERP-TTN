@@ -4,8 +4,9 @@ import { esc, toast, toastError, confirmDialog } from '../ui.js';
 import { fmtDate } from '../lib/dates.js';
 import { readSlip, slipPreview } from '../lib/slipOCR.js';
 import { checkSlip } from '../lib/slipText.js';
+import { showPdf } from '../lib/pdfDrawer.js';
 import { downloadAdvanceVoucher, downloadClearance, createVoucher, voucherFile } from './advance-packet.js';
-import { clearanceTotals, rowPayload, defaultReceipt, sortExpenses, ITEM_ORDER, newRow, droppedFiles, autoNote, replaceNamed, settlement, idCardName, ID_CARD } from '../lib/clearance.js';
+import { clearanceTotals, rowPayload, defaultReceipt, sortExpenses, ITEM_ORDER, newRow, droppedFiles, autoNote, splitVat, applyPreset, replaceNamed, settlement, idCardName, ID_CARD } from '../lib/clearance.js';
 import { todayBkk } from '../lib/dates.js';
 
 if (new URL(location.href).searchParams.has('stage')) location.replace('/account-clearance'+location.search);
@@ -92,7 +93,7 @@ function previewImg(blob,target,alt){
   img.onclick=()=>{lightbox.querySelector('img').src=url;lightbox.showModal();};
   target.replaceChildren(img);
 }
-function clearPreviews(){previewUrls.forEach(u=>URL.revokeObjectURL(u));previewUrls=[];}
+function clearPreviews(){previewUrls.forEach(u=>URL.revokeObjectURL(u));previewUrls=[];thumbCache=new Map();}
 async function showSaved(r){
   clearPreviews();
   for(const fig of document.querySelectorAll('[data-saved]')){
@@ -124,6 +125,10 @@ const choicesReady=sb.from('advance_choices').select('*').order('label').then(re
   const receipts=list.filter(v=>v.category==='receipt').map(v=>v.label).filter(v=>!['ใบเบิกเงินทดรอง','สลิปโอนเงิน'].includes(v));
   if(receipts.length)receiptChoices=receipts;
 }).catch(()=>{});
+// รายการประจำ (advance_presets) · โหลดไม่ได้ = ไม่แสดง
+let presets=[];
+const loadPresets=()=>sb.from('advance_presets').select('*').order('label').then(res=>{presets=res.error?[]:res.data;}).catch(()=>{presets=[];});
+const presetsReady=loadPresets();
 const blankRow=()=>newRow(clear.date||todayBkk());
 // เลขบัตร / สำเนาบัตรประชาชน พขร. (driver_identity · เฉพาะบัญชี Fleet และผู้ดูแลระบบ) · ไม่มีข้อมูล = ไม่แสดงปุ่มใช้สำเนาเดิม
 async function loadIdentity(r){
@@ -135,7 +140,7 @@ async function loadIdentity(r){
   }catch{return null;}
 }
 async function loadClearance(r){
-  await choicesReady;
+  await Promise.all([choicesReady,presetsReady]);
   const [result,ident]=await Promise.all([sb.from('company_advance_lines').select('id,kind,item,note,ref,doc_date,gross,vat,disallowed,receipt_type,original,attachments,office_status,updated_at')
     .eq('job_id',r.job_id).neq('kind','advance'),loadIdentity(r)]);
   const lines=checked(result);
@@ -143,8 +148,8 @@ async function loadClearance(r){
   const expenses=sortExpenses(lines.filter(l=>l.kind==='expense'));
   const latest=expenses.map(l=>l.doc_date).sort().pop();
   clear={ident,removed:[],others:lines.filter(l=>l.kind!=='expense').sort((a,b)=>String(a.doc_date).localeCompare(String(b.doc_date))),locked:r.office_status!=='pending'||lines.some(l=>l.office_status!=='pending'),
-    date:latest||todayBkk(),rows:expenses.map(l=>({id:l.id,updated_at:l.updated_at,item:l.item,note:l.note,doc_date:l.doc_date,
-      gross:String(l.gross),vat:Number(l.vat)?String(l.vat):'',disallowed:Number(l.disallowed)?String(l.disallowed):'',
+    date:latest||todayBkk(),rows:expenses.map(l=>({id:l.id,updated_at:l.updated_at,item:l.item,note:l.note,ref:l.ref||'',doc_date:l.doc_date,
+      gross:String(l.gross),vat:Number(l.vat)?String(l.vat):'',vat_rate:Number(l.vat)?'7':'',disallowed:Number(l.disallowed)?String(l.disallowed):'',
       receipt_type:l.receipt_type,original:l.original,files:[...(l.attachments||[])],saved:l.attachments||[],pending:[],dirty:false}))};
   if(!clear.rows.length&&!clear.locked)clear.rows.push(blankRow());
   renderClearance();
@@ -157,29 +162,121 @@ function renderClearance(){
   form.innerHTML=`${clear.locked?'<p class="muted">ส่งสำนักงานบัญชีแล้ว แก้รายการได้ที่หน้าเคลียร์ยอด</p>':''}
     <div class="clear-rows">${clear.rows.map((x,i)=>`<fieldset class="clear-row" data-row="${i}">
       <span class="clear-no">${i+1}</span>
-      <label class="clear-item"><span>รายการ${autoNote(x.item,current.container_no,x.note)?` <small class="clear-tag" title="เลขตู้ของงานนี้ แสดงในใบเคลียร์">${esc(autoNote(x.item,current.container_no,x.note))}</small>`:''}</span><select class="in" name="item" required ${ro}>${opts(itemChoices,x.item,'เลือกรายการ')}</select></label>
-      <label class="clear-amt">จำนวนเงิน (บาท)<input class="in" ${ro} name="gross" inputmode="decimal" value="${esc(x.gross)}" placeholder="0.00" required></label>
+      <label class="clear-item"><span>รายการ${autoNote(x.item,current.container_no,x.note)?` <small class="clear-tag" title="เลขตู้ของงานนี้ แสดงในใบเคลียร์">${esc(autoNote(x.item,current.container_no,x.note))}</small>`:''}</span><select class="in" name="item" required ${ro}>${itemOptions(x.item)}</select></label>
+      <label class="clear-amt">ยอดสุทธิ (บาท)<input class="in" ${ro} name="gross" inputmode="decimal" value="${esc(x.gross)}" placeholder="0.00" required></label>
       <label>ประเภทเอกสาร<select class="in" name="receipt_type" ${ro}>${opts(receiptChoices,x.receipt_type||defaultReceipt(x.item,x.vat))}</select></label>
       ${clear.locked?'':`<button type="button" class="btn sm clear-del" data-delrow aria-label="ลบแถว ${i+1}">ลบ</button>`}
       <label>วันที่เอกสาร<input class="in" type="date" ${ro} name="doc_date" value="${esc(x.doc_date)}" required></label>
-      <label>VAT<input class="in" ${ro} name="vat" inputmode="decimal" value="${esc(x.vat)}" placeholder="0.00"></label>
+      <label title="เลขที่ใบเสร็จ / ใบกำกับภาษี / ใบรับรองฯ">Ref.<input class="in" ${ro} name="ref" maxlength="120" value="${esc(x.ref||'')}" placeholder="เลขที่เอกสาร"></label>
+      <label><span class="clear-lab">VAT <small class="muted" data-vatinfo>${vatInfo(x)}</small></span><select class="in" ${ro} name="vat_rate">
+        <option value="" ${x.vat_rate?'':'selected'}>ไม่มี VAT</option><option value="7" ${x.vat_rate==='7'?'selected':''}>VAT 7% (รวมในยอดสุทธิ)</option></select></label>
       <label>ส่วนเกิน (ไม่อนุมัติ)<input class="in" ${ro} name="disallowed" inputmode="decimal" value="${esc(x.disallowed)}" placeholder="0.00"></label>
       <div class="clear-files"><span class="muted">หลักฐาน</span>
-        ${x.files.map((f,j)=>`<span class="clear-file"><button type="button" class="link" data-view="saved:${j}">${esc(f.name)}</button>${clear.locked?'':`<button type="button" class="link" data-unfile="saved:${j}" aria-label="นำไฟล์ออก">✕</button>`}</span>`).join('')}
-        ${x.pending.map((f,j)=>`<span class="clear-file new"><button type="button" class="link" data-view="new:${j}">${esc(f.name)}</button><button type="button" class="link" data-unfile="new:${j}" aria-label="นำไฟล์ออก">✕</button></span>`).join('')}
+        ${x.files.length+x.pending.length?`<div class="clear-thumbs">${[...x.files.map((f,j)=>['saved',j,f]),...x.pending.map((f,j)=>['new',j,f])].map(([k,j,f])=>`<figure class="clear-thumb${k==='new'?' new':''}">
+          <button type="button" class="clear-thumb-img" data-view="${k}:${j}" data-thumb="${k}:${j}" title="ดูไฟล์ ${esc(f.name)}"><span class="muted">กำลังโหลด…</span></button>
+          <figcaption><button type="button" class="link" data-view="${k}:${j}" title="${esc(f.name)}">${esc(f.name)}</button>${clear.locked&&k==='saved'?'':`<button type="button" class="link unfile" data-unfile="${k}:${j}" aria-label="นำไฟล์ ${esc(f.name)} ออก">✕</button>`}</figcaption></figure>`).join('')}</div>`:''}
         ${clear.locked?'':`<label class="btn sm">+ แนบไฟล์<input type="file" name="rowfiles" multiple accept="${FILE_TYPES.join(',')}" hidden></label>
         ${(x.receipt_type||defaultReceipt(x.item,x.vat))==='ใบรับรองแทนใบเสร็จ'||x.item==='ค่าเที่ยว'?`<button type="button" class="btn sm" data-cert>${hasNamed(x,CERT_PREFIX)?'สร้างใบรับรองฯ ใหม่ (ทับใบเดิม)':'สร้างใบรับรองแทนใบเสร็จ'}</button>`:''}
-        ${x.item==='ค่าเที่ยว'?idButtons():''}`}
+        ${x.item==='ค่าเที่ยว'?idButtons():''}
+        ${x.item?'<button type="button" class="btn sm" data-topreset title="บันทึกรายการ ยอด VAT และประเภทเอกสารของแถวนี้เป็นรายการประจำ">☆ ตั้งเป็นรายการประจำ</button>':''}`}
         ${x.files.length+x.pending.length?'':'<span class="advance-alert">ยังไม่มีไฟล์</span>'}</div>
     </fieldset>`).join('')}</div>
-    ${clear.locked?'':'<button type="button" class="btn" data-addrow>+ เพิ่มรายการ</button>'}
+    ${clear.locked?'':'<div class="clear-add"><button type="button" class="btn" data-addrow>+ เพิ่มรายการ</button><button type="button" class="btn sm" data-presets title="รายการที่ใช้บ่อย เลือกแล้วกรอกยอด VAT และประเภทเอกสารให้">ตั้งค่ารายการประจำ</button></div>'}
     <div class="clear-sum" id="clear-sum"></div>
     <div class="clear-actions"><label>วันที่เคลียร์ <input class="in" type="date" name="clear_date" value="${esc(clear.date)}"></label>
       ${clear.locked?'':'<button class="btn primary" type="submit">บันทึกรายการ</button>'}
       <button type="button" class="btn" data-clearpdf>PDF ใบเคลียร์</button>
       <button type="button" class="btn" data-clearpacket title="ใบเบิก + สลิป + ใบเคลียร์ + หลักฐานทุกรายการ ในไฟล์เดียว">PDF ชุดเอกสาร</button></div>`;
   renderSum();
+  fillThumbs();
 }
+// ตัวอย่างหลักฐานในแต่ละแถว: รูปใช้ไฟล์เดิม · PDF แสดงหน้าแรก · เก็บไว้ใน cache (ไฟล์ที่บันทึกแล้วตาม path / ไฟล์ใหม่ตาม File)
+let thumbCache=new Map();
+const isPdf=(blob,name)=>blob.type==='application/pdf'||/\.pdf$/i.test(String(name||''));
+function thumbOf(file,saved){
+  const key=saved?file.path:file;
+  if(!thumbCache.has(key))thumbCache.set(key,(async()=>{
+    let blob=file;
+    if(saved){const {data,error}=await bucket.download(file.path);if(error)throw error;blob=data;}
+    const img=await slipPreview(isPdf(blob,file.name)?new Blob([blob],{type:'application/pdf'}):blob);
+    const url=URL.createObjectURL(img);previewUrls.push(url);return url;
+  })());
+  return thumbCache.get(key);
+}
+function fillThumbs(){
+  for(const slot of document.querySelectorAll('#clear-form [data-thumb]')){
+    const x=clear.rows[Number(slot.closest('[data-row]').dataset.row)], [k,j]=slot.dataset.thumb.split(':');
+    const file=k==='new'?x.pending[Number(j)]:x.files[Number(j)];
+    if(!file)continue;
+    thumbOf(file,k==='saved').then(url=>{if(slot.isConnected)slot.replaceChildren(Object.assign(document.createElement('img'),{src:url,alt:file.name}));})
+      .catch(()=>{if(slot.isConnected)slot.innerHTML='<span class="muted">ดูตัวอย่างไม่ได้</span>';});
+  }
+}
+// ก่อน VAT / VAT จากยอดสุทธิ (ยอดที่บันทึกจริง: x.vat)
+function vatInfo(x){
+  const net=Number(String(x.gross||'').replace(/,/g,'')), vat=Number(x.vat||0);
+  if(!x.vat_rate||!(net>0))return '';
+  return `ก่อน VAT ${cash.format(net-vat)} · VAT ${cash.format(vat)}`;
+}
+// ช่องรายการ: รายการประจำ (กรอกหัวข้อให้) อยู่บนสุด แล้วจึงรายการทั้งหมด
+const presetText=(p)=>[p.item,p.gross?cash.format(p.gross)+' บาท':'',p.vat_rate?'VAT 7%':'',p.receipt_type].filter(Boolean).join(' · ');
+function itemOptions(value){
+  const items=opts(itemChoices,value);
+  if(!presets.length)return '<option value="">เลือกรายการ</option>'+items;
+  return `<option value="">เลือกรายการ</option><optgroup label="รายการประจำ (กรอกให้อัตโนมัติ)">${presets.map(p=>`<option value="preset:${esc(p.id)}">★ ${esc(p.label)}${p.gross?' · '+cash.format(p.gross):''}</option>`).join('')}</optgroup>
+    <optgroup label="รายการทั้งหมด">${items}</optgroup>`;
+}
+// ตั้งค่ารายการประจำ: เพิ่ม / แก้ไข / ลบ · prefill = ค่าจากแถวที่กด "ตั้งเป็นรายการประจำ"
+const presetDialog=Object.assign(document.createElement('dialog'),{className:'advance-dialog preset-dialog'});
+document.body.append(presetDialog);
+let presetEdit=null;
+function renderPresets(){
+  const p=presetEdit||{};
+  presetDialog.innerHTML=`<div class="advance-dialog-heading"><div><h2>ตั้งค่ารายการประจำ</h2><p class="muted">เลือกในช่อง "รายการ" ของใบเคลียร์ แล้วระบบกรอกยอดสุทธิ VAT และประเภทเอกสารให้</p></div><button type="button" class="btn" data-close>ปิด</button></div>
+  <div class="advance-dialog-body">
+    ${presets.length?`<ul class="preset-list">${presets.map(v=>`<li><div><strong>${esc(v.label)}</strong><small class="muted">${esc(presetText(v))}</small></div>
+      <span><button type="button" class="btn sm" data-pedit="${esc(v.id)}">แก้ไข</button> <button type="button" class="btn sm" data-pdel="${esc(v.id)}">ลบ</button></span></li>`).join('')}</ul>`:'<p class="muted">ยังไม่มีรายการประจำ</p>'}
+    <form class="advance-fields" id="preset-form"><h3 class="advance-span">${p.id?'แก้ไขรายการประจำ':'เพิ่มรายการประจำ'}</h3>
+      <label class="advance-span">ชื่อที่แสดง<input class="in" name="label" required maxlength="120" value="${esc(p.label||'')}" placeholder="เช่น ค่าเข้าท่า LCB"></label>
+      <label>รายการ<select class="in" name="item" required>${opts(itemChoices,p.item||'','เลือกรายการ')}</select></label>
+      <label>ยอดสุทธิ (บาท) <small class="muted">เว้นว่างได้</small><input class="in" name="gross" inputmode="decimal" value="${p.gross!=null?esc(String(p.gross)):''}" placeholder="0.00"></label>
+      <label>VAT<select class="in" name="vat_rate"><option value="0">ไม่มี VAT</option><option value="7" ${Number(p.vat_rate)===7?'selected':''}>VAT 7% (รวมในยอดสุทธิ)</option></select></label>
+      <label>ประเภทเอกสาร<select class="in" name="receipt_type">${opts(receiptChoices,p.receipt_type||'','อัตโนมัติตามรายการ / VAT')}</select></label>
+      <div class="advance-span clear-actions">${p.id?'<button type="button" class="btn" data-pnew>ยกเลิกแก้ไข</button>':''}<button class="btn primary">${p.id?'บันทึกการแก้ไข':'เพิ่มรายการประจำ'}</button></div>
+    </form></div>`;
+}
+function openPresets(prefill=null){presetEdit=prefill;renderPresets();if(!presetDialog.open)presetDialog.showModal();}
+async function refreshPresets(){await loadPresets();renderPresets();if($('clear-form'))renderClearance();}
+presetDialog.onclick=async e=>{
+  const b=e.target.closest('button');
+  if(e.target===presetDialog||b?.hasAttribute('data-close'))return presetDialog.close();
+  if(!b)return;
+  try{
+    if(b.hasAttribute('data-pnew')){presetEdit=null;return renderPresets();}
+    if(b.dataset.pedit){presetEdit=presets.find(v=>v.id===b.dataset.pedit);return renderPresets();}
+    if(b.dataset.pdel){
+      const v=presets.find(x=>x.id===b.dataset.pdel);
+      if(!await confirmDialog('ลบรายการประจำ "'+v.label+'"?'))return;
+      checked(await sb.from('advance_presets').delete().eq('id',v.id));
+      if(presetEdit?.id===v.id)presetEdit=null;
+      await refreshPresets();toast('ลบรายการประจำแล้ว','ok');
+    }
+  }catch(err){toastError(err);}
+};
+presetDialog.onsubmit=async e=>{
+  e.preventDefault();
+  // elements.item เป็นเมธอดของ HTMLFormControlsCollection ต้องใช้ namedItem('item')
+  const f=e.target.elements, raw=f.gross.value.trim().replace(/,/g,'');
+  try{
+    if(raw&&!(/^\d+(\.\d{1,2})?$/.test(raw)&&Number(raw)>0))throw Error('ยอดสุทธิต้องเป็นตัวเลขมากกว่า 0 (ทศนิยมไม่เกิน 2 ตำแหน่ง) หรือเว้นว่าง');
+    const rec={label:f.label.value.trim(),item:f.namedItem('item').value,gross:raw?Number(raw):null,vat_rate:Number(f.vat_rate.value),receipt_type:f.receipt_type.value,updated_at:new Date().toISOString()};
+    if(!rec.label||!rec.item)throw Error('กรุณากรอกชื่อและเลือกรายการ');
+    if(presetEdit?.id)checked(await sb.from('advance_presets').update(rec).eq('id',presetEdit.id));
+    else checked(await sb.from('advance_presets').insert(rec));
+    const edited=!!presetEdit?.id;presetEdit=null;
+    await refreshPresets();toast(edited?'บันทึกรายการประจำแล้ว':'เพิ่มรายการประจำแล้ว','ok');
+  }catch(err){toastError(/duplicate|unique/i.test(err.message)?Error('มีชื่อรายการประจำนี้แล้ว'):err);}
+};
 const hasNamed=(x,prefix)=>[...x.files,...x.pending].some(f=>named(f,prefix));
 // ค่าเที่ยว: หลักฐานคือสำเนาบัตรประชาชน · ใช้ไฟล์ที่เก็บในข้อมูล พขร. หรืออัปใหม่ (เก็บเข้าข้อมูล พขร. ด้วย)
 function idButtons(){
@@ -231,10 +328,30 @@ function rowInput(e){
     else{x.pending.push(...field.files);x.dirty=true;renderClearance();}
     return true;
   }
+  if(field.name==='item'&&field.value.startsWith('preset:')){
+    const p=presets.find(v=>v.id===field.value.slice(7));
+    if(!p){field.value=x.item;return true;}
+    Object.assign(x,applyPreset(x,p),{dirty:true});
+    x.note=autoNote(x.item,current.container_no,x.note);
+    if(x.item==='ค่าเที่ยว'&&!String(x.ref||'').trim()&&current.number)x.ref=String(current.number);
+    renderClearance();
+    // หลังวาดใหม่: ไปช่องถัดไปที่ยังต้องกรอก
+    const row=$('clear-form').querySelector(`[data-row="${fs.dataset.row}"]`);
+    row?.querySelector(x.gross?'[name=ref]':'[name=gross]')?.focus();
+    return true;
+  }
   if(!(field.name in x))return false;
   x[field.name]=field.value;x.dirty=true;
-  if(field.name==='item')x.note=autoNote(x.item,current.container_no,x.note);
-  if(field.name==='item'||field.name==='vat'){ // ประเภทเอกสารตามรายการ/VAT จนกว่าจะเลือกเอง
+  if(field.name==='item'){
+    x.note=autoNote(x.item,current.container_no,x.note);
+    // ค่าเที่ยว: Ref. = เลขที่ใบเบิก (เลขเดียวกับใบรับรองแทนใบเสร็จ)
+    if(x.item==='ค่าเที่ยว'&&!String(x.ref||'').trim()&&current.number){x.ref=String(current.number);fs.querySelector('[name=ref]').value=x.ref;}
+  }
+  if(field.name==='gross'||field.name==='vat_rate'){ // ยอดสุทธิรวม VAT → คำนวณ VAT ย้อนกลับ
+    x.vat=x.vat_rate?String(splitVat(x.gross,Number(x.vat_rate)).vat||''):'';
+    fs.querySelector('[data-vatinfo]').textContent=vatInfo(x);
+  }
+  if(field.name==='item'||field.name==='vat_rate'){ // ประเภทเอกสารตามรายการ/VAT จนกว่าจะเลือกเอง
     if(!x.receiptManual){x.receipt_type=defaultReceipt(x.item,x.vat);fs.querySelector('[name=receipt_type]').value=x.receipt_type;}
     if(field.name==='item'&&e.type==='change')renderClearance();
   }
@@ -246,8 +363,12 @@ async function viewFile(x,key){
   let blob;
   if(kind==='new')blob=x.pending[Number(j)];
   else{const {data,error}=await bucket.download(x.files[Number(j)].path);if(error)throw error;blob=data;}
-  const img=await slipPreview(blob.type?blob:new Blob([blob],{type:'application/pdf'}));
-  const url=URL.createObjectURL(img);previewUrls.push(url);
+  showBlob(blob,(kind==='new'?x.pending:x.files)[Number(j)].name);
+}
+// ไฟล์ PDF → Drawer ด้านขวา · รูป → lightbox
+function showBlob(blob,name){
+  if(isPdf(blob,name))return showPdf(blob,name);
+  const url=URL.createObjectURL(blob);previewUrls.push(url);
   lightbox.querySelector('img').src=url;lightbox.showModal();
 }
 async function saveClearance(){
@@ -273,6 +394,7 @@ async function saveClearance(){
         const path=r.job_id+'/'+crypto.randomUUID();
         checked(await bucket.upload(path,file,{contentType:file.type}));
         uploaded.push({path,name:file.name});
+        if(thumbCache.has(file))thumbCache.set(path,thumbCache.get(file)); // ใช้ตัวอย่างเดิม ไม่ต้องโหลดไฟล์ใหม่
       }
       const id=await rpc('company_advance_save',{p_job:r.job_id,p_line:{...payloads[i],attachments:[...x.files,...uploaded]}});
       // แถวนี้อยู่ในฐานข้อมูลแล้ว: จำ id/updated_at ไว้ ถ้าแถวถัดไปพัง กดบันทึกใหม่จะไม่เพิ่มแถวซ้ำ
@@ -356,9 +478,8 @@ async function removeOther(l){
   await loadClearance(r);toast('ลบรายการแล้ว','ok');
 }
 async function openStored(f){
-  const tab=window.open('about:blank','_blank');if(tab)tab.opener=null;
-  try{const url=checked(await bucket.createSignedUrl(f.path,300)).signedUrl;if(tab)tab.location.replace(url);else location.assign(url);}
-  catch(err){tab?.close();throw err;}
+  const {data,error}=await bucket.download(f.path);if(error)throw error;
+  showBlob(data,f.name);
 }
 // ขั้น 1: สร้าง PDF ใบเบิก (ออกเลขที่ถ้ายังไม่มี) เก็บเป็นไฟล์ของรายการเงินทดรอง · กดซ้ำ = ทับใบเดิม
 async function makeVoucher(form){
@@ -378,6 +499,7 @@ async function makeVoucher(form){
   catch(e){await bucket.remove([path]);throw e;}
   if(removed?.length)await bucket.remove(removed.map(f=>f.path));
   await load(r.id);
+  showPdf(file,file.name);
   toast(removed?.length?'สร้างใบเบิกใหม่ทับใบเดิมแล้ว':'สร้างใบเบิกเงินทดรองแล้ว','ok');
 }
 async function save(form){
@@ -480,11 +602,17 @@ $('voucher').onclick=async e=>{
     if(b.hasAttribute('data-cert')){
       // เลขประจำตัวประชาชนจากข้อมูล พขร. · สร้างใหม่ = ทับใบรับรองฯ เดิมของแถว
       createVoucher({...current,national_id:clear.ident?.national_id||''},[],{kind:'expense',item:x.item,gross:x.gross,doc_date:x.doc_date},
-        file=>{x.files=x.files.filter(f=>!named(f,CERT_PREFIX));x.pending=replaceNamed(x.pending,CERT_PREFIX,file);x.dirty=true;renderClearance();
+        (file,f)=>{x.files=x.files.filter(v=>!named(v,CERT_PREFIX));x.pending=replaceNamed(x.pending,CERT_PREFIX,file);x.dirty=true;
+          if(!String(x.ref||'').trim()&&f?.no)x.ref=String(f.no);renderClearance();
           toast('แนบใบรับรองแทนใบเสร็จกับแถว '+(Number(fs.dataset.row)+1)+' แล้ว กดบันทึกเพื่อเก็บ','ok');});
       return;
     }
     if(b.hasAttribute('data-idcard')){await useStoredIdCard(x);return;}
+    if(b.hasAttribute('data-presets')){openPresets();return;}
+    if(b.hasAttribute('data-topreset')){
+      openPresets({label:x.item,item:x.item,gross:Number(String(x.gross).replace(/,/g,''))||null,vat_rate:Number(x.vat_rate)||0,receipt_type:x.receipt_type||''});
+      return;
+    }
     if(b.hasAttribute('data-mkvoucher')){await busy(()=>makeVoucher(b.form));return;}
     if(b.dataset.delother!=null){await busy(()=>removeOther(clear.others[Number(b.dataset.delother)]));return;}
     if(b.dataset.otherfile){const [i,j]=b.dataset.otherfile.split(':').map(Number);await openStored(clear.others[i].attachments[j]);return;}

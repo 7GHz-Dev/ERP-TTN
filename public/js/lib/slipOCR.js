@@ -37,6 +37,14 @@ async function pdfInput(file) {
   }
 }
 
+// ทุกหน้าของ PDF เป็นรูป JPEG ทีละหน้า (Drawer ตัวอย่าง PDF) · stop() = true เลิกวาดหน้าที่เหลือ
+export async function eachPdfPage(blob, onPage, { maxSide = 1700, stop = () => false } = {}) {
+  const doc = await openPdf(blob);
+  try {
+    for (let n = 1; n <= doc.numPages && !stop(); n += 1) onPage(await renderPage(await doc.getPage(n), maxSide), n, doc.numPages);
+  } finally { await doc.destroy(); }
+}
+
 // รูปตัวอย่างสลิปไว้แสดงบนหน้าจอ: รูปใช้ไฟล์เดิม · PDF วาดหน้าแรกเป็น JPEG
 export async function slipPreview(blob) {
   if (blob.type !== 'application/pdf') return blob;
