@@ -3,8 +3,9 @@
 // ไม่บังหน้า: เปิดแบบไม่ modal หน้าเว็บหดเหลือฝั่งซ้าย ยังกรอกช่องต่าง ๆ ได้ขณะดูไฟล์ (body.pdf-drawer-open)
 // ยกเว้นเปิดจากหน้าต่างที่ modal อยู่ (เช่น จัดลำดับเอกสาร) ต้องเปิดแบบ modal ไม่งั้นกดอะไรไม่ได้ · Esc ปิด
 import { eachPdfPage } from './slipOCR.js';
+import { stepZoom } from './zoom.js';
 
-let drawer, url, pageUrls = [], ticket = 0, title = '';
+let drawer, url, pageUrls = [], ticket = 0, title = '', zoom = 1;
 
 function release() {
   if (url) URL.revokeObjectURL(url);
@@ -35,6 +36,20 @@ function printPages() {
   document.body.append(frame);
 }
 
+// ย่อ / ขยาย: 1 = พอดีความกว้าง · คงตำแหน่งที่ดูอยู่ (สัดส่วนการเลื่อน)
+function setZoom(z) {
+  const pages = drawer.querySelector('.pdf-drawer-pages');
+  const fx = pages.scrollWidth > pages.clientWidth ? pages.scrollLeft / (pages.scrollWidth - pages.clientWidth) : 0.5;
+  const fy = pages.scrollHeight ? pages.scrollTop / pages.scrollHeight : 0;
+  zoom = z;
+  pages.style.setProperty('--zoom', z);
+  drawer.querySelector('[data-zoom-fit]').textContent = Math.round(z * 100) + '%';
+  drawer.querySelector('[data-zoom-out]').disabled = stepZoom(z, -1) === z;
+  drawer.querySelector('[data-zoom-in]').disabled = stepZoom(z, 1) === z;
+  pages.scrollTop = fy * pages.scrollHeight;
+  pages.scrollLeft = fx * Math.max(0, pages.scrollWidth - pages.clientWidth);
+}
+
 function build() {
   drawer = document.createElement('dialog');
   drawer.className = 'pdf-drawer';
@@ -44,11 +59,27 @@ function build() {
     <a class="btn sm" data-download>ดาวน์โหลด</a>
     <a class="btn sm" data-tab target="_blank" rel="noopener">เปิดแท็บใหม่</a>
     <button type="button" class="btn sm" data-close aria-label="ปิด">ปิด ✕</button></span></header>
-    <div class="pdf-drawer-pages" tabindex="0"></div>`;
+    <div class="pdf-drawer-pages" tabindex="0"></div>
+    <div class="pdf-drawer-zoom" role="group" aria-label="ย่อ / ขยาย">
+      <button type="button" data-zoom-out aria-label="ย่อ" title="ย่อ (Ctrl + เลื่อนลง)">−</button>
+      <button type="button" data-zoom-fit title="พอดีความกว้าง">100%</button>
+      <button type="button" data-zoom-in aria-label="ขยาย" title="ขยาย (Ctrl + เลื่อนขึ้น)">+</button></div>`;
   drawer.addEventListener('click', (e) => {
     if (e.target === drawer || e.target.closest('[data-close]')) drawer.close();
     if (e.target.closest('[data-print]')) printPages();
+    if (e.target.closest('[data-zoom-in]')) setZoom(stepZoom(zoom, 1));
+    if (e.target.closest('[data-zoom-out]')) setZoom(stepZoom(zoom, -1));
+    if (e.target.closest('[data-zoom-fit]')) setZoom(1);
   });
+  // Ctrl / ⌘ + ล้อเมาส์ หรือ pinch บน trackpad = ย่อ / ขยาย
+  let wheelAt = 0;
+  drawer.querySelector('.pdf-drawer-pages').addEventListener('wheel', (e) => {
+    if (!e.ctrlKey && !e.metaKey) return;
+    e.preventDefault();
+    if (Date.now() - wheelAt < 120 || !e.deltaY) return;
+    wheelAt = Date.now();
+    setZoom(stepZoom(zoom, e.deltaY < 0 ? 1 : -1));
+  }, { passive: false });
   // เหตุการณ์ close มาทีหลัง: ถ้าเปิด PDF ใหม่ไปแล้วไม่ต้องล้าง
   drawer.addEventListener('close', () => {
     if (drawer.open) return;
@@ -78,6 +109,7 @@ export function showPdf(blob, name) {
   print.disabled = true;
   const pages = drawer.querySelector('.pdf-drawer-pages');
   pages.innerHTML = '<p class="pdf-drawer-msg">กำลังเตรียมตัวอย่าง…</p>';
+  setZoom(1);
   const overModal = [...document.querySelectorAll('dialog[open]')].some((d) => d !== drawer && d.matches(':modal'));
   if (drawer.open && drawer.matches(':modal') !== overModal) drawer.close();
   if (!drawer.open) {

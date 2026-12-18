@@ -257,9 +257,15 @@ dialog.pdf-drawer::backdrop { background: rgba(15,23,42,.35); }
 .pdf-drawer-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--head-bg); }
 .pdf-drawer-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
 .pdf-drawer-actions { display: flex; gap: 6px; flex-shrink: 0; }
-.pdf-drawer-pages { flex: 1; overflow: auto; display: grid; align-content: start; gap: 14px; padding: 16px; background: #525659; }
-.pdf-drawer-pages img { width: 100%; height: auto; background: white; box-shadow: 0 2px 10px rgba(0,0,0,.35); }
-.pdf-drawer-msg { margin: 24px auto; color: #E2E8F0; font-size: 14px; }
+.pdf-drawer-pages { flex: 1; overflow: auto; display: block; padding: 16px 16px 64px; background: #525659; }
+.pdf-drawer-pages img { display: block; width: calc(100% * var(--zoom, 1)); max-width: none; height: auto; margin: 0 auto 14px; background: white; box-shadow: 0 2px 10px rgba(0,0,0,.35); }
+/* ย่อ / ขยาย ลอยด้านล่าง */
+.pdf-drawer-zoom { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 99px; background: rgba(15,23,42,.82); box-shadow: 0 4px 14px rgba(0,0,0,.3); }
+.pdf-drawer-zoom button { min-width: 34px; height: 30px; padding: 0 8px; border: 0; border-radius: 99px; background: transparent; color: #fff; font: inherit; font-size: 15px; cursor: pointer; }
+.pdf-drawer-zoom [data-zoom-fit] { min-width: 58px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.pdf-drawer-zoom button:hover:not(:disabled) { background: rgba(255,255,255,.16); }
+.pdf-drawer-zoom button:disabled { opacity: .35; cursor: default; }
+.pdf-drawer-msg { margin: 24px auto; color: #E2E8F0; font-size: 14px; text-align: center; }
 /* เปิดแบบไม่ modal: หน้าเว็บหดเหลือฝั่งซ้าย กรอกข้อมูลได้ขณะดูไฟล์ · จอแคบ Drawer เต็มจอ */
 @media (min-width: 900px) { body.pdf-drawer-open { padding-right: var(--pdf-w); } }
 @media (max-width: 899px) { :root { --pdf-w: 100vw; } }
