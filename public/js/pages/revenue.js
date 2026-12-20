@@ -2,7 +2,7 @@
 import { initPage } from '../shell.js';
 import { sb, rpc } from '../sb.js';
 import { esc, toast, toastError, fmtMoney } from '../ui.js';
-import { lineAmounts, sumAmounts, unitPriceFromBasis, num, rateOf, rateOptions, VAT_RATES, WHT_RATES } from '../lib/money.js';
+import { lineAmounts, sumAmounts, unitPriceFromBasis, num, moneyInputText, rateOf, rateOptions, VAT_RATES, WHT_RATES } from '../lib/money.js';
 import { matchProfile, profileWhyNot } from '../lib/profileMatch.js';
 import { shipperOf } from '../lib/jobs.js';
 import { fmtDate } from '../lib/dates.js';
@@ -73,7 +73,7 @@ function renderLines() {
       </div>
       <div class="form-grid">
         <div class="field"><label for="l${i}-basis">ราคาที่กรอกเป็นแบบ</label><select id="l${i}-basis" data-f="basis">${BASIS.map(([v, t]) => `<option value="${v}"${v === l.basis ? ' selected' : ''}>${t}</option>`).join('')}</select></div>
-        <div class="field"><label for="l${i}-amount">ราคา</label><input id="l${i}-amount" data-f="amount" inputmode="decimal" value="${esc(l.amount)}"></div>
+        <div class="field"><label for="l${i}-amount">ราคา</label><input id="l${i}-amount" data-f="amount" inputmode="decimal" data-money value="${esc(moneyInputText(l.amount))}"></div>
         <div class="field"><label for="l${i}-vat_rate">VAT</label><select id="l${i}-vat_rate" data-f="vat_rate">${rateOptions(VAT_RATES, l.vat_rate)}</select></div>
         <div class="field"><label for="l${i}-wht_rate">หัก ณ ที่จ่าย</label><select id="l${i}-wht_rate" data-f="wht_rate">${rateOptions(WHT_RATES, l.wht_rate)}</select></div>
       </div>

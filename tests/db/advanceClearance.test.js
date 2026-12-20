@@ -44,6 +44,13 @@ describe('advance clearance evidence + voucher date', () => {
     expect(qual).toContain('advance_clearance');
   });
 
+  it('allows one page-order entry per scanned page (up to 500)', async () => {
+    const [{ d }] = await sql(`select pg_get_constraintdef(oid) d from pg_constraint where conname = 'advance_clearance_page_order_check'`);
+    expect(d).toContain('<= 500');
+    const [{ f }] = await sql(`select pg_get_functiondef('public.advance_clearance_save(uuid,jsonb,jsonb)'::regprocedure) f`);
+    expect(f).toContain('jsonb_array_length(p_order) > 500');
+  });
+
   it('only accounting changes the voucher date of an existing voucher', async () => {
     expect((await sale.rpc('advance_set_voucher_date', { p_line: NOPE, p_date: '2026-12-18' })).error?.message).toBe('ไม่มีสิทธิ์แก้ใบเบิก');
     expect((await account.rpc('advance_set_voucher_date', { p_line: NOPE, p_date: '2026-12-18' })).error?.message).toBe('ไม่พบใบเบิก');

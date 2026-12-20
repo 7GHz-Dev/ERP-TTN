@@ -331,15 +331,30 @@ export async function buildPacket(row,entries,{expenses,date,cert,bucket}) {
   const lines=[adv,...expenses.map((l)=>({...l,kind:'expense'}))];
   const job={bl_no:row.bl_no,container_no:row.container_no};
   const f={no:row.number,date,author:row.author,payee:row.driver_name,plates:row.plates};
+  const docs=new Map(); // ไฟล์ที่โหลดแล้ว (แยกหน้าจากไฟล์เดียวกันหลายครั้ง โหลดครั้งเดียว)
   for(const e of entries){
     if(e.kind==='voucher'){
       const stored=adv.attachments.find((x)=>x.name.startsWith(titles[0]+'-'));
       if(stored) await addStored(pdf,bucket,stored); else await voucher(pdf,0,{...f,date:row.issue_date},job,lines);
     } else if(e.kind==='clearance') await voucher(pdf,1,f,job,lines);
     else if(e.kind==='cert'){ if(cert) await voucher(pdf,2,cert,job,lines); }
+    else if(e.kind==='page') await addPage(pdf,bucket,e.file,e.page,docs);
     else await addStored(pdf,bucket,e.file);
   }
   return new Blob([await pdf.save()],{type:'application/pdf'});
+}
+// หน้าเดียวจากไฟล์ที่เก็บไว้ (page 1..n) · page 0 หรือรูป = ทั้งไฟล์
+async function addPage(pdf,bucket,file,page,docs) {
+  if(!docs.has(file.path)) docs.set(file.path,(async()=>{
+    const {data,error}=await bucket.download(file.path);if(error)throw error;
+    const pdfFile=data.type.includes('pdf')||(await data.slice(0,5).text())==='%PDF-';
+    return {data,src:pdfFile?await PDFLib.PDFDocument.load(await data.arrayBuffer(),{ignoreEncryption:true}):null};
+  })());
+  try{
+    const {data,src}=await docs.get(file.path);
+    if(src&&page>0){const [p]=await pdf.copyPages(src,[page-1]);pdf.addPage(p);}
+    else await appendFile(pdf,data);
+  }catch{throw new Error('รวมไฟล์ไม่ได้ กรุณาตรวจไฟล์ '+file.name+(page?' หน้า '+page:''));}
 }
 // ข้อมูลใบรับรองแทนใบเสร็จ: ตั้งต้นจากใบเบิก + แถวค่าเที่ยว + เลขบัตร พขร. · แก้ได้ (ใช้กับไฟล์รวม / ปริ้นใบปะหน้า)
 export const certFor=(row,line)=>certDefaults(row,line);

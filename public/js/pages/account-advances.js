@@ -1,4 +1,5 @@
 import { openPacket, createVoucher } from './advance-packet.js';
+import { moneyInputText } from '../lib/money.js';
 import { initPage } from '../shell.js';
 import { sb, rpc } from '../sb.js';
 import { esc, toast, toastError, confirmDialog } from '../ui.js';
@@ -222,9 +223,9 @@ function openEditor(l) {
         ${expense ? field('ประเภทค่าใช้จ่าย', select('item', plainOptions(expenseTypes,l.item,true),'required')) : ''}
         ${field(expense ? 'วันที่เอกสาร' : l.kind === 'return' ? 'วันที่รับเงินคืน' : 'วันที่โอน', input('doc_date',l.doc_date || todayBkk(),'type="date" required'))}
         ${field('Ref. / เลขอ้างอิง', input('ref',l.ref,`maxlength="200" ${expense ? '' : 'required'}`))}
-        ${field(expense ? 'ยอดก่อนภาษี (บาท)' : 'ยอดโอน (บาท)', input('before_tax',l.before_tax ?? guess,'inputmode="decimal" required'))}
-        ${expense ? field('VAT (บาท)', input('vat',l.vat ?? '', 'inputmode="decimal"')) : ''}
-        ${expense ? field('ยอดที่ไม่ใช้เคลียร์ (บาท)', input('disallowed',l.disallowed ?? '', 'inputmode="decimal"')) : ''}
+        ${field(expense ? 'ยอดก่อนภาษี (บาท)' : 'ยอดโอน (บาท)', input('before_tax',moneyInputText(l.before_tax ?? guess),'inputmode="decimal" data-money required'))}
+        ${expense ? field('VAT (บาท)', input('vat',moneyInputText(l.vat), 'inputmode="decimal" data-money')) : ''}
+        ${expense ? field('ยอดที่ไม่ใช้เคลียร์ (บาท)', input('disallowed',moneyInputText(l.disallowed), 'inputmode="decimal" data-money')) : ''}
         ${field('ประเภทเอกสาร',select('receipt_type',plainOptions(receiptTypes,l.receipt_type || defaultReceipt,true),expense ? 'required' : ''))}
         ${expense ? '<div><span>ยอดหลังภาษี / ยอดใช้เคลียร์</span><br><strong id="advance-calc"></strong></div>' : ''}
         ${field('หมายเหตุ', `<textarea class="in" name="note" rows="2" maxlength="500">${esc(l.note)}</textarea>`, true)}

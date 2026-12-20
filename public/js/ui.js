@@ -1,5 +1,13 @@
 // ตัวช่วยหน้าจอ: escape, สร้าง element, แจ้งเตือน, กล่องยืนยัน
 export { fmtMoney } from './lib/money.js';
+import { moneyInputText } from './lib/money.js';
+// ช่องกรอกเงิน (data-money) ทุกหน้า: ออกจากช่องแล้วแสดงเป็น 1,234.50 · แจ้งหน้าเว็บด้วย input event ให้ค่าที่เก็บตรงกับที่แสดง
+document.addEventListener('focusout', (e) => {
+  const t = e.target;
+  if (!(t instanceof HTMLInputElement) || !t.hasAttribute('data-money') || t.readOnly || t.disabled) return;
+  const v = moneyInputText(t.value);
+  if (v !== t.value) { t.value = v; t.dispatchEvent(new Event('input', { bubbles: true })); }
+});
 
 const MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => MAP[c]);

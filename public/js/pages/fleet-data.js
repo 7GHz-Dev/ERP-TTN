@@ -6,6 +6,7 @@ import { initPage, hasRole } from '../shell.js';
 import { sb, rpc } from '../sb.js';
 import { esc, toast, toastError, confirmDialog } from '../ui.js';
 import { bahtText, parseBaht } from '../lib/planCost.js';
+import { moneyInputText } from '../lib/money.js';
 import { platePartsOf } from '../lib/planText.js';
 import { readFleetBook, exportUrl, splitPlate } from '../lib/fleetSheet.js';
 import { WORKING_EMPLOYMENT } from '../lib/freeTrucks.js';
@@ -133,7 +134,7 @@ const tableCard = (t) => `
     </div>
     ${t.key === 'drivers' && companyDefault != null ? `<form id="company-freight" class="bd row">
       <label for="default-freight">เงินทดรองจ่ายรถบริษัท (บาท/ตู้)</label>
-      <input class="in" id="default-freight" name="amount" inputmode="decimal" required value="${bahtText(companyDefault)}"${canManage ? '' : ' readonly'}>
+      <input class="in" id="default-freight" name="amount" inputmode="decimal" required value="${moneyInputText(companyDefault)}"${canManage ? '' : ' readonly'}>
       ${canManage ? '<button type="submit" class="btn sm">บันทึกค่าเริ่มต้น</button>' : ''}
     </form>` : ''}
     <form id="editor" class="bd" autocomplete="off" hidden></form>
@@ -357,7 +358,7 @@ panel.addEventListener('submit', async (e) => {
       if (!parsed.ok || parsed.amount == null) throw new Error(parsed.error || 'กรุณากรอกเงินทดรองจ่ายรถบริษัท');
       const result = check(await sb.from('company_freight_settings').update({ amount: parsed.amount }).eq('singleton', true).select('amount').single());
       companyDefault = result.data.amount;
-      input.value = bahtText(companyDefault);
+      input.value = moneyInputText(companyDefault);
       toast('บันทึกเงินทดรองจ่ายรถบริษัทแล้ว', 'ok');
     } else await save(e.target);
   } catch (err) { toastError(err); }

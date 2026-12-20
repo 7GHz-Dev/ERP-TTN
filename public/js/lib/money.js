@@ -44,3 +44,12 @@ export function unitPriceFromBasis(basis, amount, vat_rate, wht_rate) {
 export function fmtMoney(n) {
   return num(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
+
+// ช่องกรอกเงินทุกหน้า: แสดงเป็น 1,234.50 (มี , และทศนิยม 2 ตำแหน่ง) · ว่าง = ว่าง
+// ข้อความที่ไม่ใช่ยอดเงินถูกต้อง (เช่น ทศนิยมเกิน 2 ตำแหน่ง) คงไว้ ให้การตรวจตอนบันทึกแจ้งเตือน
+export function moneyInputText(v) {
+  const s = String(v ?? '').trim();
+  const t = s.replace(/,/g, '');
+  if (!/^(\d+(\.\d{0,2})?|\.\d{1,2})$/.test(t)) return s;
+  return fmtMoney(Number(t));
+}

@@ -66,3 +66,20 @@ describe('VAT / WHT rates with "ไม่มี"', () => {
     expect(lineAmounts({ unit: 1, unit_price: 1000, vat_rate: null, wht_rate: '' })).toEqual(lineAmounts({ unit: 1, unit_price: 1000, vat_rate: 0, wht_rate: 0 }));
   });
 });
+
+import { moneyInputText } from '../../public/js/lib/money.js';
+describe('moneyInputText', () => {
+  it('shows thousands separators and 2 decimals', () => {
+    expect(moneyInputText('2000')).toBe('2,000.00');
+    expect(moneyInputText(1234.5)).toBe('1,234.50');
+    expect(moneyInputText('1,234.5')).toBe('1,234.50');
+    expect(moneyInputText('0')).toBe('0.00');
+    expect(moneyInputText('12.')).toBe('12.00');
+  });
+  it('keeps blanks blank and leaves invalid text for validation to flag', () => {
+    expect(moneyInputText('')).toBe('');
+    expect(moneyInputText(null)).toBe('');
+    expect(moneyInputText('1.005')).toBe('1.005');
+    expect(moneyInputText('abc')).toBe('abc');
+  });
+});

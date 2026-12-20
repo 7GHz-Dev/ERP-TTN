@@ -145,10 +145,16 @@ export function moveItem(list, from, to) {
   return out;
 }
 
-// ข้อความสรุปยอดคืน / โอนเพิ่ม สำหรับคัดลอกส่งต่อ
+// ยอดที่คนขับต้องคืน / บริษัทต้องโอนเพิ่ม (แสดงชิดซ้าย และเป็นข้อความที่ปุ่มคัดลอกใช้)
 const fmt = (n) => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-export function sumText({ number, container, gross, totals: t }) {
-  return [`ใบเคลียร์เลขที่ ${number}`, container ? `ตู้ ${container}` : '',
-    `เงินทดรอง ${fmt(gross)} − ค่าใช้จ่าย ${fmt(t.spent)}${t.disallowed ? ` + ส่วนเกินไม่อนุมัติ ${fmt(t.disallowed)}` : ''} = ${t.balance < 0 ? 'บริษัทต้องโอนเพิ่ม' : 'คนขับต้องคืน'} ${fmt(Math.abs(t.balance))} บาท`]
-    .filter(Boolean).join(' · ');
+export function dueText({ balance }) {
+  const c = Math.round(Number(balance || 0) * 100);
+  if (!c) return 'เคลียร์พอดี ไม่มีเงินคืน';
+  return `${c < 0 ? 'บริษัทต้องโอนเพิ่ม' : 'คนขับต้องคืน'} ${fmt(Math.abs(c) / 100)} บาท`;
+}
+
+// แยกไฟล์ (สแกนใบเสร็จ / สลิป) เป็นหน้า ๆ สำหรับจัดเรียง · count 0 = อ่านไฟล์ไม่ได้ ใช้ทั้งไฟล์เป็นหนึ่งรายการ
+export function fileItems(file, count, label) {
+  const one = (page) => ({ key: `f:${file.path}#${page}`, kind: 'page', file, page, pages: count, label });
+  return count > 0 ? Array.from({ length: count }, (_, i) => one(i + 1)) : [one(0)];
 }

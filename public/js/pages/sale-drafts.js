@@ -4,7 +4,7 @@
 // "ตรวจแล้ว" = งาน TR ขึ้น Transport plan ทันที · งานที่ Fleet ยกเลิกแพลนตามคำขอของ ERP KOLA กลับมาที่นี่ให้กด "รับทราบ · ยกเลิกงาน" (หรือกดจากป๊อปอัป sale-cancel-popup.js)
 import { sb, rpc } from '../sb.js';
 import { esc, toast, toastError, fmtMoney, confirmDialog } from '../ui.js';
-import { lineAmounts, sumAmounts, num, rateOf, rateOptions, VAT_RATES, WHT_RATES } from '../lib/money.js';
+import { lineAmounts, sumAmounts, num, moneyInputText, rateOf, rateOptions, VAT_RATES, WHT_RATES } from '../lib/money.js';
 import { matchProfile, profileWhyNot } from '../lib/profileMatch.js';
 import { fmtDate } from '../lib/dates.js';
 import { rateText, inEffectiveRange } from '../lib/invoiceDraft.js';
@@ -319,7 +319,7 @@ export async function mount(root, ctx) {
         <td><select class="in" aria-label="Revenue Type" data-f="revenue_type"${dis}>${typeOpts}</select></td>
         <td><div class="row" style="gap: 4px; flex-wrap: nowrap"><input class="in" style="width: 64px; text-align: right" aria-label="Unit" data-f="unit" inputmode="decimal" value="${esc(l.unit)}"${dis}>
           <select class="in" aria-label="หน่วย" data-f="unit_label"${dis}>${[...new Set([l.unit_label || units[0], ...units])].map((u) => `<option${u === (l.unit_label || units[0]) ? ' selected' : ''}>${esc(u)}</option>`).join('')}</select></div></td>
-        <td class="num"><input class="in" style="width: 120px; text-align: right" aria-label="Unit Price" data-f="unit_price" inputmode="decimal" value="${esc(l.unit_price)}"${dis}></td>
+        <td class="num"><input class="in" style="width: 120px; text-align: right" aria-label="Unit Price" data-f="unit_price" inputmode="decimal" data-money value="${esc(moneyInputText(l.unit_price))}"${dis}></td>
         <td>${sel(VAT_RATES, l.vat_rate, 'VAT')}</td><td>${sel(WHT_RATES, l.wht_rate, 'WHT')}</td>
         ${['excl', 'vat', 'incl', 'wht', 'net'].map((k) => `<td class="num" data-amt="${k}">${fmtMoney(a[k])}</td>`).join('')}
         <td><button class="btn sm danger" type="button" data-del aria-label="ลบรายการ ${i + 1}"${dis}>×</button></td></tr>`;

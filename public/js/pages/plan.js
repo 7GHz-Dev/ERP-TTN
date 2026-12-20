@@ -11,6 +11,7 @@ import { todayBkk, addDays, fmtDate, nextWorkDay } from '../lib/dates.js';
 import { readyCompanyDrivers } from '../lib/freeTrucks.js';
 import { platePartsOf, platesOf, shipmeText, driverText, disburseText, companyDisburseText } from '../lib/planText.js';
 import { parseBaht, partnerFreight, netTransfer, advanceOf, bahtText } from '../lib/planCost.js';
+import { moneyInputText } from '../lib/money.js';
 import { shipperOf } from '../lib/jobs.js'; // Shipper ที่ ERP KOLA ส่งมา · งานที่เปิดเองที่ TTN ไม่มี
 import { hasRole } from '../lib/roles.js';
 import { rateLabel } from '../lib/money.js';
@@ -133,7 +134,7 @@ async function mountPlan() {
     cell.outerHTML = weightCell(x);
   }
   const costTitle = (c) => (c?.by_name ? ` title="กรอกโดย ${esc(c.by_name)} · ${esc(whenText(c.at))}"` : '');
-  const moneyText = (v) => (v == null ? '' : bahtText(v));
+  const moneyText = (v) => (v == null ? '' : moneyInputText(v));
   const costAmount = (x, field) => field === 'advance' ? advanceOf(x.job_costs, companyDefault) : partnerFreight(x.job_costs);
   function costContent(x) {
     const driver = driverById(assign.get(x.id));

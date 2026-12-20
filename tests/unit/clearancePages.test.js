@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { orderPages, orderKeys, moveItem, sumText } from '../../public/js/lib/clearance.js';
+import { orderPages, orderKeys, moveItem, dueText, fileItems } from '../../public/js/lib/clearance.js';
 
 const items = [{ key: 'voucher' }, { key: 'clearance' }, { key: 'cert' }, { key: 'ev:j/1' }, { key: 'ev:j/2' }];
 const keys = (list) => list.map((v) => (v.on ? '' : '!') + v.key);
@@ -34,13 +34,24 @@ describe('moveItem', () => {
   });
 });
 
-describe('sumText', () => {
-  it('states what the driver returns', () => {
-    expect(sumText({ number: 249, container: 'TEST1234567', gross: 5000, totals: { spent: 3479.5, disallowed: 20, balance: 1540.5 } }))
-      .toBe('ใบเคลียร์เลขที่ 249 · ตู้ TEST1234567 · เงินทดรอง 5,000.00 − ค่าใช้จ่าย 3,479.50 + ส่วนเกินไม่อนุมัติ 20.00 = คนขับต้องคืน 1,540.50 บาท');
+describe('dueText', () => {
+  it('copies only what the driver returns', () => {
+    expect(dueText({ balance: 1540.5 })).toBe('คนขับต้องคืน 1,540.50 บาท');
   });
-  it('states a company top-up without an excess part', () => {
-    expect(sumText({ number: 7, container: '', gross: 1000, totals: { spent: 1200, disallowed: 0, balance: -200 } }))
-      .toBe('ใบเคลียร์เลขที่ 7 · เงินทดรอง 1,000.00 − ค่าใช้จ่าย 1,200.00 = บริษัทต้องโอนเพิ่ม 200.00 บาท');
+  it('states a company top-up', () => {
+    expect(dueText({ balance: -200 })).toBe('บริษัทต้องโอนเพิ่ม 200.00 บาท');
+  });
+  it('says when nothing is left to settle', () => {
+    expect(dueText({ balance: 0 })).toBe('เคลียร์พอดี ไม่มีเงินคืน');
+  });
+});
+
+describe('fileItems', () => {
+  const scan = { path: 'j/scan', name: 'scan.pdf' };
+  it('splits a file into one item per page with a page key', () => {
+    expect(fileItems(scan, 3, 'สแกน 1')).toEqual([1, 2, 3].map((n) => ({ key: `f:j/scan#${n}`, kind: 'page', file: scan, page: n, pages: 3, label: 'สแกน 1' })));
+  });
+  it('keeps a file it could not read as one whole-file item', () => {
+    expect(fileItems(scan, 0, 'สแกน 1')).toEqual([{ key: 'f:j/scan#0', kind: 'page', file: scan, page: 0, pages: 0, label: 'สแกน 1' }]);
   });
 });
