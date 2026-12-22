@@ -1,6 +1,6 @@
 // ข้อความคัดลอกจากหน้า Transport plan: ส่ง SHIPME (ทั้ง BL) และส่งให้ พขร. รายคน · ทะเบียนหัวลาก - หาง
 import { describe, it, expect } from 'vitest';
-import { platePartsOf, platesOf, shipmeText, driverText, disburseText, companyDisburseText } from '../../public/js/lib/planText.js';
+import { platePartsOf, platesOf, placeName, shipmeText, driverText, disburseText, companyDisburseText } from '../../public/js/lib/planText.js';
 
 const company = (over = {}) => ({
   kind: 'company', name: 'TEST พขร หนึ่ง', phone: '081-000-0001',
@@ -40,6 +40,33 @@ it('separates tractor and trailer without splitting plate numbers', () => {
   expect(platePartsOf(partner())).toEqual(['71-0003 นนทบุรี', '71-0004 นนทบุรี']);
   expect(platePartsOf(partner({ plate_text: '71-0003' }))).toEqual(['71-0003']);
   expect(platePartsOf(company())).toEqual(['70-0001 ตาก', '70-0002 ตาก']);
+});
+
+// ข้อความคัดลอกใช้ชื่อสถานที่แทนรหัส (ตั้งค่า → สถานที่) · 22 ธ.ค. 69
+const places = { MSFZ: 'แม่สอดฟรีโซน', LCH: 'ท่าเรือแหลมฉบัง', SIAMCSP: 'SIAM COMERCIAL' };
+describe('placeName', () => {
+  it('uses the place name for a code, case ignored', () => {
+    expect(placeName('MSFZ', places)).toBe('แม่สอดฟรีโซน');
+    expect(placeName(' lch ', places)).toBe('ท่าเรือแหลมฉบัง');
+  });
+  it('replaces a code in brackets and keeps the rest', () => {
+    expect(placeName('2853 (SiamCSP)', places)).toBe('2853 SIAM COMERCIAL');
+  });
+  it('keeps values that are not a known code', () => {
+    expect(placeName('A2', places)).toBe('A2');
+    expect(placeName('2853 (OTHER)', places)).toBe('2853 (OTHER)');
+    expect(placeName('MSFZ', undefined)).toBe('MSFZ');
+    expect(placeName(null, places)).toBe('');
+  });
+});
+
+it('copies place names instead of codes', () => {
+  const ship = shipmeText({ ...group([{ container_no: 'TSTU0000001', driver: null }]), port: '2853 (SiamCSP)' }, { places });
+  expect(ship).toContain('PORT : 2853 SIAM COMERCIAL\nปลายทาง : แม่สอดฟรีโซน');
+  const text = driverText({ destination: 'MSFZ', description: 'Used car', pod: '2853 (SiamCSP)' }, partner(), { places });
+  expect(text).toContain('ประเภทงาน : แม่สอดฟรีโซน - รถยนต์เก่า');
+  expect(text).toContain('ต้นทางปล่อยตู้ : 2853 SIAM COMERCIAL');
+  expect(text).toContain('ปลายทาง : แม่สอดฟรีโซน');
 });
 
 describe('shipmeText', () => {

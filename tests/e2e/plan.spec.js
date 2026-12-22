@@ -102,14 +102,14 @@ test('after the plan is saved, the BL copies as one SHIPME message and each cont
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const [c] = await sql(`${DRIVER_SQL} where d.code = 'C01'`);
   const [p] = await sql(`${DRIVER_SQL} where d.kind = 'partner' and d.active and d.plate_text is not null and d.phone is not null order by d.code limit 1`);
-  await sql(`update public.jobs set pod = 'TEST PORT' where id = any($1)`, [jobs.map((j) => j.id)]);
+  await sql(`update public.jobs set pod = '2853 (SiamCSP)' where id = any($1)`, [jobs.map((j) => j.id)]);
   const planner = await asRole('planner');
   ok(await planner.rpc('plan_save', { p_date: DAY, p_rows: [
     { job_id: jobs[0].id, driver_id: c.id, plan_service_type: 'Import Cons' },
     { job_id: jobs[1].id, driver_id: p.id, plan_service_type: 'Import Cons' },
   ] }));
   const boxes = await sql(`select id, container_no from public.jobs where id = any($1) order by job_no`, [jobs.map((j) => j.id)]);
-  const head = ['ชุด 2 ตู้', `BL : TESTBL${tag}`, 'PORT : TEST PORT', 'ปลายทาง : MSFZ'];
+  const head = ['ชุด 2 ตู้', `BL : TESTBL${tag}`, 'PORT : 2853 SIAM COMERCIAL', 'ปลายทาง : แม่สอดฟรีโซน'];
   const block = (box, d, plate) => [`เลขตู้ : ${box}`, `ชื่อ พขร : ${d.name.trim()}`, `ทะเบียน : ${plate}`, `โทรศัพท์ : ${d.phone.trim()}`];
   // Windows เก็บตัวขึ้นบรรทัดใน clipboard เป็น CRLF
   const clip = async () => (await page.evaluate(() => navigator.clipboard.readText())).split(String.fromCharCode(13)).join('');
@@ -128,7 +128,7 @@ test('after the plan is saved, the BL copies as one SHIPME message and each cont
   await expect(page.locator('.toast.ok', { hasText: `คัดลอกข้อความของ ${p.name.trim()} แล้ว` })).toBeVisible();
   const driverMessage = await clip();
   expect(driverMessage).toContain(lines('วันที่รับงาน 10/06/2099', `BL : TESTBL${tag}`, `เลขตู้ : ${boxes[1].container_no}`));
-  expect(driverMessage).toContain('ต้นทางปล่อยตู้ : TEST PORT');
+  expect(driverMessage).toContain('ต้นทางปล่อยตู้ : 2853 SIAM COMERCIAL');
   expect(driverMessage).toContain(lines(`ชื่อพขร. : ${p.name.trim()}`, `ทะเบียน : ${p.plate_text.trim()}`, `โทรศัพท์ : ${p.phone.trim()}`));
 
   // แก้คนขับแล้วยังไม่บันทึก = คัดลอกไม่ได้จนกว่าจะบันทึก

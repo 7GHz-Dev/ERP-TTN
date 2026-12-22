@@ -25,7 +25,15 @@ export function platePartsOf(driver) {
   return [plate(driver.heads), plate(Array.isArray(t) ? t[0] : t)].filter(Boolean);
 }
 
-const heading = (g) => [`ชุด ${g.rows.length} ตู้`, `BL : ${orDash(g.bl)}`, `PORT : ${orDash(g.port)}`, `ปลายทาง : ${orDash(g.destination)}`];
+// ชื่อสถานที่แทนรหัส (ตั้งค่า → สถานที่) · places = { รหัสตัวใหญ่: ชื่อ }
+// ทั้งค่าเป็นรหัส → ชื่อ · รหัสในวงเล็บ เช่น "2853 (SiamCSP)" → "2853 SIAM COMERCIAL" · ไม่รู้จัก = คงเดิม
+export function placeName(value, places) {
+  const text = clean(value);
+  const name = (code) => clean(places?.[code.trim().toUpperCase()]);
+  return name(text) || text.replace(/\(([^()]+)\)/gu, (whole, code) => name(code) || whole);
+}
+
+const heading = (g, places) => [`ชุด ${g.rows.length} ตู้`, `BL : ${orDash(g.bl)}`, `PORT : ${orDash(placeName(g.port, places))}`, `ปลายทาง : ${orDash(placeName(g.destination, places))}`];
 const block = (r) => [
   `เลขตู้ : ${orDash(r.container_no)}`,
   `ชื่อ พขร : ${orDash(r.driver?.name)}`,
@@ -33,8 +41,8 @@ const block = (r) => [
   `โทรศัพท์ : ${orDash(r.driver?.phone)}`,
 ];
 
-export function shipmeText(group) {
-  return [...heading(group), ...group.rows.flatMap((r, i) => ['', `${i + 1}.`, ...block(r)])].join('\n');
+export function shipmeText(group, { places } = {}) {
+  return [...heading(group, places), ...group.rows.flatMap((r, i) => ['', `${i + 1}.`, ...block(r)])].join('\n');
 }
 
 const THAI_DESCRIPTION = new Map([
@@ -54,9 +62,10 @@ function shippingDisplayName(value, names) {
   }).filter(Boolean).join(', ');
 }
 
-export function driverText(job, driver, { freight, backup, shippingNames } = {}) {
+export function driverText(job, driver, { freight, backup, shippingNames, places } = {}) {
   const description = clean(job.description);
-  const category = [clean(job.destination), THAI_DESCRIPTION.get(description.toLowerCase()) || description].filter(Boolean).join(' - ');
+  const destination = placeName(job.destination, places);
+  const category = [destination, THAI_DESCRIPTION.get(description.toLowerCase()) || description].filter(Boolean).join(' - ');
   const shipping = job.plan_shipping_contacts;
   const backupName = clean(backup?.backup_name);
   const backupContact = [backupName && `(${backupName})`, clean(backup?.backup_phone)].filter(Boolean).join(' ');
@@ -66,10 +75,10 @@ export function driverText(job, driver, { freight, backup, shippingNames } = {})
     `เลขตู้ : ${orDash(job.container_no)}`,
     `ประเภทงาน : ${orDash(category)}`,
     `น้ำหนักรวมตู้คอนเทนเนอร์ : ${formatNumber(job.job_weights?.kg)}`,
-    `ต้นทางปล่อยตู้ : ${orDash(job.pod || job.origin)}`,
+    `ต้นทางปล่อยตู้ : ${orDash(placeName(job.pod || job.origin, places))}`,
     `ชิปปิ้งต้นทาง : ${orDash(shippingDisplayName(shipping?.name || job.shipping_agent, shippingNames))}`,
     `เบอร์ติดต่อชิปปิ้ง : ${orDash(shipping?.phone)}`,
-    `ปลายทาง : ${orDash(job.destination)}`,
+    `ปลายทาง : ${orDash(destination)}`,
     `ค่าบริการ : ${formatNumber(freight)}`,
     `ชื่อพขร. : ${orDash(driver?.name)}`,
     `ทะเบียน : ${platesOf(driver) || '-'}`,

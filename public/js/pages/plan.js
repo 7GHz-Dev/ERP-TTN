@@ -594,8 +594,14 @@ async function mountPlan() {
     if (!g) return;
     const tg = textGroup(g);
     const missing = tg.rows.filter((r) => !r.driver).length;
-    await copyText(shipmeText(tg));
+    await copyText(shipmeText(tg, { places: await placeNames() }));
     toast(`คัดลอกข้อความส่ง SHIPME แล้ว · ${key} · ${tg.rows.length} ตู้${missing ? ` · ยังไม่มีคนขับ ${missing} ตู้` : ''}`, 'ok');
+  }
+  // รหัสสถานที่ → ชื่อ (ตั้งค่า → สถานที่) ใช้ในข้อความคัดลอก · อ่านใหม่ทุกครั้งที่คัดลอก
+  async function placeNames() {
+    const { data, error } = await sb.from('lookups').select('code, label').eq('kind', 'place').not('code', 'is', null);
+    if (error) throw error;
+    return Object.fromEntries(data.map((p) => [p.code.trim().toUpperCase(), p.label]));
   }
   async function driverMessageSettings() {
     const { data, error } = await sb.from('plan_driver_message_settings').select(MESSAGE_SETTINGS_FIELDS).eq('singleton', true).single();
@@ -694,16 +700,17 @@ async function mountPlan() {
     const current = jobs.find((x) => x.id === jobId);
     if (!current?.driver_id || !saved(current)) return;
     await Promise.all(messageWrites);
-    const [{ data: job, error }, settings] = await Promise.all([
+    const [{ data: job, error }, settings, places] = await Promise.all([
       sb.from('jobs').select(`id, effective_date, bl_no, container_no, description, destination, origin, pod, shipping_agent,
         driver_id, driver:drivers!driver_id(${DRIVER_FIELDS}), job_weights(kg), job_costs(freight, extra), ${SHIPPING_FIELDS}`)
         .eq('id', jobId).in('status', IN_PLAN).maybeSingle(),
       driverMessageSettings(),
+      placeNames(),
     ]);
     if (error) throw error;
     if (!job?.driver || job.driver_id !== assign.get(jobId)) throw new Error('คนขับในแพลนมีการเปลี่ยนแปลง');
     const freight = job.driver.kind === 'partner' ? partnerFreight(job.job_costs) : null;
-    await copyText(driverText(job, job.driver, { freight, backup: settings, shippingNames: settings.shipping_names }));
+    await copyText(driverText(job, job.driver, { freight, backup: settings, shippingNames: settings.shipping_names, places }));
     toast(`คัดลอกข้อความของ ${job.driver.name.trim()} แล้ว · ${job.container_no || ''}`, 'ok');
   }
 
