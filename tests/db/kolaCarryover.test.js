@@ -53,9 +53,13 @@ describe('kola carry-over', () => {
 
   it('a carry-over moves the BL off a confirmed day onto another confirmed day, drops the driver and keeps the old day confirmed', async () => {
     await setDay(DAY2, 'confirmed');
-    const c = carry(1, DAY1);
+    const c = carry(1, DAY1, { log: [{ from: DAY1, to: DAY2, reason: 'รถไม่พอ' }] });
     expect(await round([move([row(1, DAY2), row(2, DAY2), row(3, DAY2)], DAY2, { carry: c })])).toBe('อัปเดต 3 · ตกค้างย้ายวัน 3');
     for (const k of [1, 2, 3]) expect(await job(k)).toMatchObject({ d: DAY2, status: 'checked', driver_id: null, kola_carry: c });
+    // แถวทึบของวันเดิมใน Transport plan หาจาก log (public/js/pages/plan.js)
+    const left = await sql(`select count(*)::int n from public.jobs where source_ref = any($1) and kola_carry @> $2::jsonb`,
+      [[1, 2, 3].map(ref), JSON.stringify({ log: [{ from: DAY1 }] })]);
+    expect(left[0].n).toBe(3);
     expect(await dayStatus(DAY1)).toBe('confirmed');
   });
 
