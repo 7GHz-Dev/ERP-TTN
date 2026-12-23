@@ -43,14 +43,14 @@ it('separates tractor and trailer without splitting plate numbers', () => {
 });
 
 // ข้อความคัดลอกใช้ชื่อสถานที่แทนรหัส (ตั้งค่า → สถานที่) · 22 ธ.ค. 69
-const places = { MSFZ: 'แม่สอดฟรีโซน', LCH: 'ท่าเรือแหลมฉบัง', SIAMCSP: 'SIAM COMERCIAL' };
+const places = { MSFZ: 'แม่สอดฟรีโซน', LCH: 'ท่าเรือแหลมฉบัง', SIAMCSP: 'SIAM COMMERCIAL' };
 describe('placeName', () => {
   it('uses the place name for a code, case ignored', () => {
     expect(placeName('MSFZ', places)).toBe('แม่สอดฟรีโซน');
     expect(placeName(' lch ', places)).toBe('ท่าเรือแหลมฉบัง');
   });
   it('replaces a code in brackets and keeps the rest', () => {
-    expect(placeName('2853 (SiamCSP)', places)).toBe('2853 SIAM COMERCIAL');
+    expect(placeName('2853 (SiamCSP)', places)).toBe('2853 SIAM COMMERCIAL');
   });
   it('keeps values that are not a known code', () => {
     expect(placeName('A2', places)).toBe('A2');
@@ -62,10 +62,10 @@ describe('placeName', () => {
 
 it('copies place names instead of codes', () => {
   const ship = shipmeText({ ...group([{ container_no: 'TSTU0000001', driver: null }]), port: '2853 (SiamCSP)' }, { places });
-  expect(ship).toContain('PORT : 2853 SIAM COMERCIAL\nปลายทาง : แม่สอดฟรีโซน');
+  expect(ship).toContain('PORT : 2853 SIAM COMMERCIAL\nปลายทาง : แม่สอดฟรีโซน');
   const text = driverText({ destination: 'MSFZ', description: 'Used car', pod: '2853 (SiamCSP)' }, partner(), { places });
   expect(text).toContain('ประเภทงาน : แม่สอดฟรีโซน - รถยนต์เก่า');
-  expect(text).toContain('ต้นทางปล่อยตู้ : 2853 SIAM COMERCIAL');
+  expect(text).toContain('ต้นทางปล่อยตู้ : 2853 SIAM COMMERCIAL');
   expect(text).toContain('ปลายทาง : แม่สอดฟรีโซน');
 });
 

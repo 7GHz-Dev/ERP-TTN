@@ -26,7 +26,7 @@ export function platePartsOf(driver) {
 }
 
 // ชื่อสถานที่แทนรหัส (ตั้งค่า → สถานที่) · places = { รหัสตัวใหญ่: ชื่อ }
-// ทั้งค่าเป็นรหัส → ชื่อ · รหัสในวงเล็บ เช่น "2853 (SiamCSP)" → "2853 SIAM COMERCIAL" · ไม่รู้จัก = คงเดิม
+// ทั้งค่าเป็นรหัส → ชื่อ · รหัสในวงเล็บ เช่น "2853 (SiamCSP)" → "2853 SIAM COMMERCIAL" · ไม่รู้จัก = คงเดิม
 export function placeName(value, places) {
   const text = clean(value);
   const name = (code) => clean(places?.[code.trim().toUpperCase()]);
