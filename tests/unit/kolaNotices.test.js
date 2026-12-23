@@ -127,3 +127,9 @@ describe('จำนวนตู้ในแจ้งเตือน', () => {
     expect(core.sumText(none)).toBe('ขอยกเลิก 1 BL');
   });
 });
+
+it('a carry-over says so first in the change text; its undo too', () => {
+  const move = (carry) => ({ action: 'move', bl: 'A1', fields: { port: ['C3', 'B1'], carry } });
+  expect(core.changeText(move(['', 'ตกค้างครั้งที่ 1 · รถไม่พอ']))).toBe('ตกค้างครั้งที่ 1 · รถไม่พอ · ท่า C3 → B1');
+  expect(core.changeText(move(['ตกค้างครั้งที่ 1 · รถไม่พอ', '']))).toBe('ยกเลิกตกค้าง · ท่า C3 → B1');
+});

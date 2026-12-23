@@ -42,6 +42,14 @@ export const shipperOf = (job) => String(job.source_data?.shipper || job.source_
 export const PLAN_CANCEL_LABEL = { requested: 'KOLA ขอยกเลิกแพลน · รอ Fleet', fleet_done: 'Fleet ยกเลิกแพลนแล้ว · รอ Sale รับทราบ' };
 export const WAIT_FLEET_NOTE = 'ERP KOLA ขอยกเลิกแพลนของงานนี้ · ต้องให้ Fleet กดยกเลิกที่ Transport plan ก่อน แล้ว Sale จึงกดรับทราบได้';
 
+// ตู้ตกค้าง: ERP KOLA ย้ายทั้ง BL มาวันนี้เพราะลากไม่ทันวันเดิม (jobs.kola_carry = { count, first, from, reason } · null / count 0 = ไม่ตกค้าง)
+export function carryText(job) {
+  const c = job.kola_carry;
+  if (!c || !(Number(c.count) > 0)) return '';
+  const dm = (iso) => (/^\d{4}-\d{2}-\d{2}/.test(iso || '') ? `${Number(iso.slice(8, 10))}/${Number(iso.slice(5, 7))}` : '–');
+  return [Number(c.count) > 1 ? `ตกค้างครั้งที่ ${Number(c.count)} · ตั้งแต่ ${dm(c.first)}` : `ตกค้างจาก ${dm(c.from)}`, c.reason].filter(Boolean).join(' · ');
+}
+
 // เทียบข้อความค้นหาแบบไม่สนตัวพิมพ์ ช่องว่าง ขีด จุด (แบบเดียวกับช่องค้นหาคนขับใน Transport plan)
 export const searchKey = (s) => String(s ?? '').toLowerCase().replace(/[\s.,\-]/g, '');
 

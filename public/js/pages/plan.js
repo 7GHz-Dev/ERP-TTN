@@ -12,7 +12,7 @@ import { readyCompanyDrivers } from '../lib/freeTrucks.js';
 import { platePartsOf, platesOf, shipmeText, driverText, disburseText, companyDisburseText } from '../lib/planText.js';
 import { parseBaht, partnerFreight, netTransfer, advanceOf, bahtText } from '../lib/planCost.js';
 import { moneyInputText } from '../lib/money.js';
-import { shipperOf } from '../lib/jobs.js'; // Shipper ที่ ERP KOLA ส่งมา · งานที่เปิดเองที่ TTN ไม่มี
+import { shipperOf, carryText } from '../lib/jobs.js'; // Shipper ที่ ERP KOLA ส่งมา · งานที่เปิดเองที่ TTN ไม่มี
 import { hasRole } from '../lib/roles.js';
 import { rateLabel } from '../lib/money.js';
 import { accountSummary, openAccountPicker } from '../plan-account-picker.js';
@@ -405,7 +405,10 @@ async function mountPlan() {
       const canCopy = g.list.every(saved) && g.list.some((x) => x.driver_id);
       // Shipper ที่ KOLA ส่งมา อยู่ในแถว BL หน้า PIC (งานที่เปิดเองไม่มี = ไม่แสดง)
       const shippers = [...new Set(g.list.map(shipperOf).filter(Boolean))].join(', ');
+      // ตู้ตกค้างที่ KOLA ย้ายมาจากวันก่อน (ตู้ที่รับไปแล้วไม่ย้าย จึงอาจมีป้ายบางตู้)
+      const carried = [...new Set(g.list.map(carryText).filter(Boolean))];
       return `<tr class="grp" data-bl="${esc(g.k)}"><td><span class="group-label">${esc(g.k)} · ${esc(f.customer || '')}${shippers ? ` · ${esc(shippers)}` : ''} · PIC ${esc(f.pic || '–')} · ${g.list.length} ตู้</span>
+          ${carried.map((t) => `<span class="badge warn">${esc(t)}</span>`).join(' ')}
           <button class="btn sm" type="button" data-copy-bl="${esc(g.k)}"${canCopy ? '' : ' disabled title="จับคู่คนขับและบันทึกแพลนก่อน แล้วจึงคัดลอก"'}>คัดลอกส่ง SHIPME</button></td></tr>` +
         g.list.map((x, i) => {
           const dId = assign.get(x.id);

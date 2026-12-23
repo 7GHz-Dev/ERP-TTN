@@ -19,6 +19,7 @@ function roundOpText(op) {
   const out = [op.action === 'move' ? `จาก ${dm(op.fromDate)} → ${dm(op.transportDate)}` : `${op.action === 'remove' ? 'เดิมลาก' : 'ลาก'} ${dm(op.transportDate)}`];
   if (op.action !== 'remove') out.push(`${(op.rows || []).length} ตู้`);
   if (op.prevBl) out.push(`เลข BL เดิม ${op.prevBl}`);
+  if (op.fields?.carry) out.push(op.fields.carry[1] || 'ยกเลิกตกค้าง');   // ตู้ตกค้าง (ลากไม่ทันวันเดิม)
   for (const [k, v] of Object.entries(op.fields || {})) {
     if (!ROUND_FIELD[k] || k === 'bl') continue;
     out.push(k === 'containers' ? `ตู้ ${v[0] ? v[0].split(', ').length : 0} → ${v[1] ? v[1].split(', ').length : 0}`

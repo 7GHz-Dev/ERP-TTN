@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { missingFields, parsePastedContainers, boxesFromRows, STATUS_LABEL, REQUEST_LABEL, requestLabel, inDraftStage, inJobsTab, groupSummary } from '../../public/js/lib/jobs.js';
+import { missingFields, parsePastedContainers, boxesFromRows, carryText, STATUS_LABEL, REQUEST_LABEL, requestLabel, inDraftStage, inJobsTab, groupSummary } from '../../public/js/lib/jobs.js';
 
 const full = {
   kind: 'TR', customer: 'KOLA SHIPPING', service_type: 'Import Cons', description: 'Used car', bl_no: 'OOLU2300001100',
@@ -111,5 +111,18 @@ describe('groupSummary', () => {
   });
   it('falls back to the customer name KOLA sent when there is no shipper field', () => {
     expect(groupSummary([box({ source_data: { customer_raw: 'RAW CO.' } })]).shippers).toEqual(['RAW CO.']);
+  });
+});
+
+describe('carryText — ตู้ตกค้างจากหน้ากลางของ ERP KOLA', () => {
+  const carry = (over) => ({ kola_carry: { count: 1, first: '2026-12-23', from: '2026-12-23', reason: 'รถไม่พอ', ...over } });
+  it('names the day it was left from, or how many times and since when', () => {
+    expect(carryText(carry())).toBe('ตกค้างจาก 23/12 · รถไม่พอ');
+    expect(carryText(carry({ count: 2, first: '2026-12-21' }))).toBe('ตกค้างครั้งที่ 2 · ตั้งแต่ 21/12 · รถไม่พอ');
+  });
+  it('is empty for a job that is not carried over', () => {
+    expect(carryText({ kola_carry: null })).toBe('');
+    expect(carryText(carry({ count: 0 }))).toBe('');
+    expect(carryText({})).toBe('');
   });
 });
