@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { missingFields, parsePastedContainers, boxesFromRows, carryText, STATUS_LABEL, REQUEST_LABEL, requestLabel, inDraftStage, inJobsTab, groupSummary } from '../../public/js/lib/jobs.js';
+import { missingFields, parsePastedContainers, boxesFromRows, carryText, carriedOut, STATUS_LABEL, REQUEST_LABEL, requestLabel, inDraftStage, inJobsTab, groupSummary } from '../../public/js/lib/jobs.js';
 
 const full = {
   kind: 'TR', customer: 'KOLA SHIPPING', service_type: 'Import Cons', description: 'Used car', bl_no: 'OOLU2300001100',
@@ -111,6 +111,25 @@ describe('groupSummary', () => {
   });
   it('falls back to the customer name KOLA sent when there is no shipper field', () => {
     expect(groupSummary([box({ source_data: { customer_raw: 'RAW CO.' } })]).shippers).toEqual(['RAW CO.']);
+  });
+});
+
+describe('carriedOut — แถวทึบของวันเดิมใน Transport plan', () => {
+  const job = (id, bl, effective_date, log) => ({ id, bl_no: bl, customer: 'ABC', effective_date, kola_carry: { count: log.length, log } });
+  const hop = (from, to, reason = 'ตรวจปล่อยไม่สำเร็จ') => ({ from, to, reason });
+  it('groups the boxes that left this day by BL, with the next haul date and reason', () => {
+    const list = [job(1, 'BL1', '2026-12-24', [hop('2026-12-23', '2026-12-24')]), job(2, 'BL1', '2026-12-24', [hop('2026-12-23', '2026-12-24')])];
+    expect(carriedOut(list, '2026-12-23')).toEqual([{ bl: 'BL1', customer: 'ABC', boxes: 2, text: 'ตกค้าง → ลากอีกที 24/12 · ตรวจปล่อยไม่สำเร็จ' }]);
+  });
+  it('names the hop of the shown day when a BL was left behind twice', () => {
+    const twice = [job(1, 'BL1', '2026-12-25', [hop('2026-12-23', '2026-12-24'), hop('2026-12-24', '2026-12-25', 'คิวท่าเรือ')])];
+    expect(carriedOut(twice, '2026-12-23')[0].text).toBe('ตกค้าง → ลากอีกที 24/12 · ตรวจปล่อยไม่สำเร็จ');
+    expect(carriedOut(twice, '2026-12-24')[0].text).toBe('ตกค้าง → ลากอีกที 25/12 · คิวท่าเรือ');
+  });
+  it('skips jobs that are on this day, or never left it', () => {
+    expect(carriedOut([job(1, 'BL1', '2026-12-23', [hop('2026-12-23', '2026-12-24')])], '2026-12-23')).toEqual([]);
+    expect(carriedOut([job(1, 'BL1', '2026-12-24', [hop('2026-12-22', '2026-12-24')])], '2026-12-23')).toEqual([]);
+    expect(carriedOut([{ id: 1, bl_no: 'BL1', effective_date: '2026-12-24', kola_carry: { count: 1, from: '2026-12-23' } }, { id: 2 }], '2026-12-23')).toEqual([]);
   });
 });
 

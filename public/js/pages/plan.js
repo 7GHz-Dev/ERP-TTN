@@ -12,7 +12,7 @@ import { readyCompanyDrivers } from '../lib/freeTrucks.js';
 import { platePartsOf, platesOf, shipmeText, driverText, disburseText, companyDisburseText } from '../lib/planText.js';
 import { parseBaht, partnerFreight, netTransfer, advanceOf, bahtText } from '../lib/planCost.js';
 import { moneyInputText } from '../lib/money.js';
-import { shipperOf, carryText } from '../lib/jobs.js'; // Shipper ที่ ERP KOLA ส่งมา · งานที่เปิดเองที่ TTN ไม่มี
+import { shipperOf, carryText, carriedOut } from '../lib/jobs.js'; // Shipper ที่ ERP KOLA ส่งมา · งานที่เปิดเองที่ TTN ไม่มี
 import { hasRole } from '../lib/roles.js';
 import { rateLabel } from '../lib/money.js';
 import { accountSummary, openAccountPicker } from '../plan-account-picker.js';
@@ -59,6 +59,7 @@ async function mountPlan() {
     // Column choices still work for the current page if browser storage is unavailable.
   }
   let jobs = [];
+  let leftRows = []; // BL ที่ตกค้างออกจากวันนี้ไปแล้ว (แถวทึบ)
   let waitReason;
   let loadId = 0;
   let blJobs = new Map(); // bl_no → ตู้ทั้งหมดของ BL KOLA (หารน้ำหนักตามเอกสาร)
@@ -248,7 +249,7 @@ async function mountPlan() {
     const date = day;
     const from = addDays(date, -1);
     const to = addDays(date, 3);
-    const [j, pd, near, pds, dv, un, rr, settings, pc] = await Promise.all([
+    const [j, pd, near, pds, dv, un, rr, settings, pc, co] = await Promise.all([
       sb.from('jobs').select(`*, job_weights(kg, by_name, at), ${PAYMENT_FIELDS}, ${SHIPPING_FIELDS}`).eq('kind', 'TR').in('status', IN_PLAN).eq('effective_date', date).order('bl_no').order('job_no'),
       sb.from('plan_days').select('*').eq('plan_date', date).maybeSingle(),
       sb.from('jobs').select('driver_id, effective_date').eq('kind', 'TR').in('status', IN_PLAN).not('driver_id', 'is', null)
@@ -259,9 +260,12 @@ async function mountPlan() {
       sb.from('driver_rosters').select('day').gte('day', date).lte('day', addDays(date, 2)),
       canReadCost ? sb.from('company_freight_settings').select('amount').single() : { data: null },
       sb.from('jobs').select('effective_date').eq('kind', 'TR').eq('plan_cancel', 'requested'),
+      // ตู้ที่ตกค้างออกจากวันนี้ไปแล้ว (แถวทึบท้ายตาราง — ไม่นับในแพลนของวันนี้)
+      sb.from('jobs').select('id, bl_no, customer, effective_date, kola_carry').eq('kind', 'TR').neq('status', 'cancelled')
+        .neq('effective_date', date).contains('kola_carry', { log: [{ from: date }] }).order('bl_no'),
     ]);
     if (id !== loadId) return;
-    const err = [j, pd, near, pds, dv, un, rr, pc, settings].find((r) => r.error);
+    const err = [j, pd, near, pds, dv, un, rr, pc, co, settings].find((r) => r.error);
     if (err) return toastError(err.error);
     const reason = j.data.length ? null : await waitingFor(date);
     if (id !== loadId) return;
@@ -276,6 +280,7 @@ async function mountPlan() {
       for (const x of sib.data) siblingsByBl.set(x.bl_no, [...(siblingsByBl.get(x.bl_no) || []), x]);
     }
     jobs = j.data;
+    leftRows = carriedOut(co.data, date);
     blJobs = siblingsByBl;
     waitReason = reason;
     companyDefault = settings.data?.amount;
@@ -436,12 +441,14 @@ async function mountPlan() {
         }).join('');
     }).join('');
     contactObserver.disconnect();
-    $('#rows').innerHTML = rows || (waitReason ? `<tr><td data-empty-plan class="plan-empty">
+    // แถวทึบ: BL ที่ตกค้างไปลากวันอื่น — ไม่มีลำดับ ไม่นับยอด
+    const left = leftRows.map((r) => `<tr class="grp left-behind"><td><span class="group-label">${esc(r.bl)} · ${esc(r.customer)} · ${r.boxes} ตู้</span>
+      <b>${esc(r.text)}</b></td></tr>`).join('');
+    $('#rows').innerHTML = (rows || (waitReason ? `<tr><td data-empty-plan class="plan-empty">
       <div class="plan-wait" role="status">
         <strong>${esc(waitReason[0])}</strong>
         <span class="muted">วันรับตู้ ${fmtDate(day)} · ${esc(waitReason[1])}</span>
-      </div></td></tr>` : '');
-
+      </div></td></tr>` : '')) + left;
 
     applyColumns();
     for (const contact of root.querySelectorAll('.picked-contact')) contactObserver.observe(contact);

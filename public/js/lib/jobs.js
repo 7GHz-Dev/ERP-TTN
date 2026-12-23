@@ -42,12 +42,26 @@ export const shipperOf = (job) => String(job.source_data?.shipper || job.source_
 export const PLAN_CANCEL_LABEL = { requested: 'KOLA ขอยกเลิกแพลน · รอ Fleet', fleet_done: 'Fleet ยกเลิกแพลนแล้ว · รอ Sale รับทราบ' };
 export const WAIT_FLEET_NOTE = 'ERP KOLA ขอยกเลิกแพลนของงานนี้ · ต้องให้ Fleet กดยกเลิกที่ Transport plan ก่อน แล้ว Sale จึงกดรับทราบได้';
 
-// ตู้ตกค้าง: ERP KOLA ย้ายทั้ง BL มาวันนี้เพราะลากไม่ทันวันเดิม (jobs.kola_carry = { count, first, from, reason } · null / count 0 = ไม่ตกค้าง)
+// ตู้ตกค้าง: ย้ายทั้ง BL มาวันนี้เพราะตรวจปล่อย / ลากไม่สำเร็จในวันเดิม — ERP SHIPME เป็นคนกด ส่งมาทาง ERP KOLA
+// (jobs.kola_carry = { count, first, from, reason, log: [{ from, to, reason }] } · null / count 0 = ไม่ตกค้าง)
+const dayMonth = (iso) => (/^\d{4}-\d{2}-\d{2}/.test(iso || '') ? `${Number(iso.slice(8, 10))}/${Number(iso.slice(5, 7))}` : '–');
 export function carryText(job) {
   const c = job.kola_carry;
   if (!c || !(Number(c.count) > 0)) return '';
-  const dm = (iso) => (/^\d{4}-\d{2}-\d{2}/.test(iso || '') ? `${Number(iso.slice(8, 10))}/${Number(iso.slice(5, 7))}` : '–');
-  return [Number(c.count) > 1 ? `ตกค้างครั้งที่ ${Number(c.count)} · ตั้งแต่ ${dm(c.first)}` : `ตกค้างจาก ${dm(c.from)}`, c.reason].filter(Boolean).join(' · ');
+  return [Number(c.count) > 1 ? `ตกค้างครั้งที่ ${Number(c.count)} · ตั้งแต่ ${dayMonth(c.first)}` : `ตกค้างจาก ${dayMonth(c.from)}`, c.reason].filter(Boolean).join(' · ');
+}
+
+// แถวทึบของวันเดิม: งานที่ตกค้างออกจากวันที่ date ไปแล้ว รวมเป็น BL ละแถว
+export function carriedOut(list, date) {
+  const byBl = new Map();
+  for (const j of list) {
+    const hop = (Array.isArray(j.kola_carry?.log) ? j.kola_carry.log : []).filter((h) => h?.from === date).pop();
+    if (!hop || j.effective_date === date) continue;
+    const row = byBl.get(j.bl_no) || { bl: j.bl_no, customer: j.customer || '', boxes: 0, text: ['ตกค้าง → ลากอีกที ' + dayMonth(hop.to), hop.reason].filter(Boolean).join(' · ') };
+    row.boxes += 1;
+    byBl.set(j.bl_no, row);
+  }
+  return [...byBl.values()];
 }
 
 // เทียบข้อความค้นหาแบบไม่สนตัวพิมพ์ ช่องว่าง ขีด จุด (แบบเดียวกับช่องค้นหาคนขับใน Transport plan)
