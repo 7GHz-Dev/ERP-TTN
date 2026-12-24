@@ -431,3 +431,21 @@ test('a bad amount is refused and the box goes back; Fleet Officer sees the amou
   await expect(officer.getByRole('button', { name: 'คัดลอกตั้งเบิกรถร่วม' })).toHaveCount(0);
   await ctx.close();
 });
+
+test('each row links to its terminal site to check the actual weight, copying the container number', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await context.route(/lcit\.com|hutchisonports/, (r) => r.fulfill({ body: 'terminal' })); // ไม่ออกเว็บท่าเรือจริงตอนทดสอบ
+  await sql(`update public.jobs set pod = 'B5' where id = $1`, [jobs[0].id]);
+  await sql(`update public.jobs set pod = 'C1C2' where id = $1`, [jobs[1].id]);
+  const boxes = await sql(`select id, container_no from public.jobs where id = any($1) order by job_no`, [jobs.map((j) => j.id)]);
+  await loginAs(page, 'readiness');
+  await page.goto(`/plan?date=${DAY}`);
+
+  const lcit = page.locator(`tr[data-job="${jobs[0].id}"]`).getByRole('link', { name: /เช็คน้ำหนักจริง .* LCIT/ });
+  await expect(lcit).toHaveAttribute('href', `https://www.lcit.com/searchContainer?cntr_no=${boxes[0].container_no}`);
+  const hpt = page.locator(`tr[data-job="${jobs[1].id}"]`).getByRole('link', { name: /Hutchison/ });
+  const [tab] = await Promise.all([context.waitForEvent('page'), hpt.click()]);
+  await expect(page.locator('.toast.ok', { hasText: `คัดลอกเลขตู้ ${boxes[1].container_no} แล้ว (วางในช่องค้นหา)` })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(boxes[1].container_no);
+  expect(tab.url()).toContain('hutchisonports.co.th');
+});

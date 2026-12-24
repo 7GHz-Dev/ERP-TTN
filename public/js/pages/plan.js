@@ -17,6 +17,7 @@ import { hasRole } from '../lib/roles.js';
 import { rateLabel } from '../lib/money.js';
 import { accountSummary, openAccountPicker } from '../plan-account-picker.js';
 import { parseKg, docWeight } from '../lib/weight.js';
+import { weightCheckLink } from '../lib/terminalLinks.js';
 
 const { user } = await initPage({ page: 'plan' });
 // สะกิด ERP KOLA ตอนเปิดหน้า: KOLA ส่งชื่อ / เบอร์ชิปปิ้งจาก ERP SHIPME มาเติม plan_shipping_contacts (ขึ้นจอเองทาง realtime · ค่าที่แก้เองไม่ถูกทับ · 17 ธ.ค. 69)
@@ -126,6 +127,15 @@ async function mountPlan() {
   const weightCell = (x) => (canWeigh
     ? `<input class="in wt" data-weight="${x.id}" inputmode="decimal" aria-label="น้ำหนักจริง ${esc(x.job_no)}" value="${esc(kgText(x.job_weights?.kg))}"${weightTitle(x.job_weights)}>`
     : `<span data-weight-text${weightTitle(x.job_weights)}>${fmtNum(x.job_weights?.kg)}</span>`);
+  // ปุ่มเช็คน้ำหนักจริงที่เว็บท่าเรือตามเลขท่าเรือ (lib/terminalLinks.js) · กดแล้วเปิดแท็บใหม่ + คัดลอกเลขตู้ / BL ไว้วาง
+  const checkLinkCell = (x) => {
+    const link = weightCheckLink(x);
+    if (!link) return '';
+    const what = link.by === 'bl' ? 'BL' : 'เลขตู้';
+    const hint = link.prefilled ? `ค้น${what}ให้แล้ว` : `คัดลอก${what}ไว้วางในช่องค้นหา`;
+    return `<a class="btn sm wt-check" href="${esc(link.url)}" target="_blank" rel="noopener noreferrer" data-check-weight="${x.id}"
+      title="เปิดเว็บ ${esc(link.name)} · ${hint}" aria-label="เช็คน้ำหนักจริง ${esc(x.job_no)} ที่เว็บ ${esc(link.name)}">เช็ค ↗</a>`;
+  };
   function patchWeight(jobId, w) {
     const x = jobs.find((j) => j.id === jobId);
     if (!x) return;
@@ -427,7 +437,7 @@ async function mountPlan() {
                 ${canEdit ? `<button class="btn sm danger" type="button" data-plan-cancel="${x.id}">ยกเลิกแพลน</button>` : ''}</div>` : ''}</td>
             <td>${esc(st || '–')}</td><td>${esc(x.description || '–')}</td>
             <td>${fmtDate(x.eta)}</td><td>${fmtDate(x.effective_date)}</td>
-            <td class="num">${docWeightCell(x)}</td><td class="num">${weightCell(x)}</td>
+            <td class="num">${docWeightCell(x)}</td><td class="num"><div class="wt-box">${weightCell(x)}${checkLinkCell(x)}</div></td>
             <td>${esc(x.shipping_line || '')}</td><td>${esc(x.origin || '')}</td><td>${esc(x.pod || '')}</td><td>${esc(x.destination || '')}</td>
             <td class="drv"><div class="cb">
               <input class="in" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="dd" aria-label="คนขับ ${esc(x.job_no)}"
@@ -775,6 +785,16 @@ async function mountPlan() {
   const rowsPayload = () => jobs.map((x) => ({ job_id: x.id, driver_id: assign.get(x.id) || '', plan_service_type: svc.get(x.id) || '' }));
 
   root.addEventListener('click', async (e) => {
+    const check = e.target.closest('a[data-check-weight]');
+    if (check) {
+      const x = jobs.find((j) => j.id === check.dataset.checkWeight);
+      const link = x && weightCheckLink(x);
+      if (!link?.copy) return;
+      const what = link.by === 'bl' ? 'BL' : 'เลขตู้';
+      return copyText(link.copy)   // ไม่กันการเปิดลิงก์ · คัดลอกระหว่างที่หน้านี้ยังโฟกัสอยู่
+        .then(() => toast(`เปิดเว็บ ${link.name} · คัดลอก${what} ${link.copy} แล้ว${link.prefilled ? '' : ' (วางในช่องค้นหา)'}`, 'ok'))
+        .catch(() => toast(`เปิดเว็บ ${link.name} · ${what} ${link.copy}`, 'ok'));
+    }
     const t = e.target.closest('button, [data-chip]');
     if (!t) return;
     if (t.dataset.chip) return changeDay(t.dataset.chip);
