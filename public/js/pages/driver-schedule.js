@@ -4,6 +4,7 @@
 //   วันที่ยืนยันแล้วแก้ตรงไม่ได้: "ขอแก้ไข" → Senior / Manager อนุมัติที่การแจ้งเตือนสีแดง (js/driver-requests.js) แล้วสถานะเปลี่ยนทันที
 //   ยืนยันแล้ว คนว่าง (อัตโนมัติ / ว่างงาน) ขึ้น "พร้อมรับงาน" และเป็นรถบริษัทกลุ่มเดียวที่แพลนวันนั้นเลือกได้ · ตั้ง "รอยืนยัน" = ยังไม่พร้อม แม้ยืนยันแล้ว
 //   มีงาน / ไม่ว่าง คำนวณสดจากแพลนที่ Senior บันทึก (lib/driverDay.js) เปลี่ยนไม่ได้
+//   ตู้ตกค้าง: พขร. ตามตู้ไปวันใหม่เอง (2026122401) — ช่องวันใหม่ขึ้น "มีงาน" พร้อมป้าย ตกค้าง · วันเดิมคำนวณใหม่จากแพลน
 //   วันอาทิตย์เป็นวันหยุด: ช่องทึบ "วันหยุด" ตั้งสถานะ / ยืนยันไม่ได้ (ถ้ามีงาน / ลา ในวันนั้นยังแสดงตามจริง)
 //   Senior จัด พขร. ในแพลนวัน D แล้ว วัน D+1 ขึ้น "ไม่ว่าง" ทันที (ไม่ต้องรอยืนยันแพลน) · วันที่ผ่านมาแล้วอ่านอย่างเดียว
 // มุมมอง "สถานะงานวันนี้": อัปเดตสถานะตู้ 6 แบบ + รูปหน้างาน (บังคับ) · ประวัติทุกครั้ง
@@ -15,6 +16,7 @@ import { WORKING_EMPLOYMENT } from '../lib/freeTrucks.js';
 import { dayState, DAY_STATUS, JOB_STEPS, nextJobStep, JOB_ASK, isFinal, hasNote, noteMissing, shownStatus as shown } from '../lib/driverDay.js';
 import { shrinkPhoto } from '../lib/photo.js';
 import { platesOf } from '../lib/planText.js';
+import { carryText } from '../lib/jobs.js';
 import { hasRole } from '../lib/roles.js';
 
 const IN_PLAN = ['checked', 'sent'];   // ตู้ที่อยู่ใน Transport plan (เหมือน plan.js)
@@ -36,7 +38,11 @@ const ddmm = (iso) => fmtDate(iso).slice(0, 5);
 // ข้อความ + สีของช่องในตาราง / ป้ายใน pop-up
 const OFF_LOOK = { ลางาน: { cls: 'lv', badge: 'purple' }, ซ่อมรถ: { cls: 'rp', badge: 'warn' }, อื่นๆ: { cls: 'ot', badge: '' } };
 function look(s, iso, today) {
-  if (s.kind === 'job') return { cls: 'jb', badge: 'info', text: 'มีงาน', why: `มีงานในแพลน · ${[...new Set(s.jobs.map((j) => j.bl_no || j.job_no))].join(', ')}` };
+  if (s.kind === 'job') {
+    const carried = [...new Set(s.jobs.map(carryText).filter(Boolean))].join(', ');
+    return { cls: carried ? 'jb co' : 'jb', badge: 'info', text: carried ? 'มีงาน · ตกค้าง' : 'มีงาน',
+      why: [`มีงานในแพลน · ${[...new Set(s.jobs.map((j) => j.bl_no || j.job_no))].join(', ')}`, carried].filter(Boolean).join(' · ') };
+  }
   if (s.kind === 'trip') return { cls: 'jb2', badge: 'err', text: 'ไม่ว่าง', why: s.date < iso ? `ต่อเที่ยวจากวันรับตู้ ${ddmm(s.date)}` : `มีงานรับตู้ ${ddmm(s.date)}` };
   if (s.kind === 'off' && s.status === 'รอยืนยัน') return { cls: 'wait', badge: 'warn', text: 'รอยืนยัน', why: 'ตั้งรอยืนยัน · ยังไม่พร้อม รับตู้ไม่ได้' };
   if (s.kind === 'off') return { ...(OFF_LOOK[s.status] || OFF_LOOK['ซ่อมรถ']), text: s.status, why: s.note || '' };
@@ -85,7 +91,7 @@ export function mount(root, { user }) {
     const [dv, jb, st, ro, rq] = await Promise.all([
       sb.from('drivers').select('*, heads(plate, province, trailers(plate, province))').eq('kind', 'company').in('employment', WORKING_EMPLOYMENT)
         .eq('active', true).order('code'),
-      sb.from('jobs').select('driver_id, effective_date, bl_no, job_no').eq('kind', 'TR').in('status', IN_PLAN).not('driver_id', 'is', null)
+      sb.from('jobs').select('driver_id, effective_date, bl_no, job_no, kola_carry').eq('kind', 'TR').in('status', IN_PLAN).not('driver_id', 'is', null)
         .gte('effective_date', from).lte('effective_date', to),
       sb.from('driver_day_status').select('driver_id, day, status, note').gte('day', from).lte('day', to),
       sb.from('driver_rosters').select('day, sent_at, by_name').gte('day', from).lte('day', to),
@@ -149,7 +155,7 @@ export function mount(root, { user }) {
               : 'ดูอย่างเดียว · ฝ่าย Fleet ตั้งสถานะและยืนยันรายชื่อ'}</p></div></div>
           <div class="bd fd-legend" style="padding-top: 0">
             <span><i class="c ok">พร้อมรับงาน</i>ยืนยันแล้ว เลือกในแพลนได้</span><span><i class="c free">ว่างงาน</i><i class="c wait">รอยืนยัน</i>ยังเลือกไม่ได้</span>
-            <span><i class="c lv">ลางาน</i></span><span><i class="c rp">ซ่อมรถ</i></span><span><i class="c ot">อื่นๆ</i></span><span><i class="c jb">มีงาน</i>วันรับตู้</span><span><i class="c jb2">ไม่ว่าง</i>ต่อเที่ยว</span><span><i class="c sun">วันหยุด</i>วันอาทิตย์</span>
+            <span><i class="c lv">ลางาน</i></span><span><i class="c rp">ซ่อมรถ</i></span><span><i class="c ot">อื่นๆ</i></span><span><i class="c jb">มีงาน</i>วันรับตู้</span><span><i class="c jb co">มีงาน · ตกค้าง</i>ย้ายมาจากวันก่อน</span><span><i class="c jb2">ไม่ว่าง</i>ต่อเที่ยว</span><span><i class="c sun">วันหยุด</i>วันอาทิตย์</span>
             <span><i class="req-dot"></i>รออนุมัติขอแก้ไข</span></div>
           <div class="tbl-wrap"><table class="dgrid" aria-label="ตารางสถานะ พขร. บริษัท ${DAYS} วัน">
             <thead id="g-head"></thead><tbody id="g-rows"></tbody><tfoot id="g-foot"></tfoot></table></div>
@@ -364,7 +370,7 @@ export function mount(root, { user }) {
   // ---------- สถานะงานวันนี้ ----------
   async function loadToday(my) {
     const jb = await sb.from('jobs')
-      .select('id, job_no, container_no, bl_no, customer, effective_date, driver_id, drivers(code, name, kind, heads(plate, province, trailers(plate, province)))')
+      .select('id, job_no, container_no, bl_no, customer, effective_date, kola_carry, driver_id, drivers(code, name, kind, heads(plate, province, trailers(plate, province)))')
       .eq('kind', 'TR').in('status', IN_PLAN).not('driver_id', 'is', null).eq('effective_date', day);
     if (my !== seq) return;
     if (jb.error) return toastError(jb.error);
@@ -413,7 +419,7 @@ export function mount(root, { user }) {
               ${j.logs.length ? `<button class="btn sm" type="button" data-hist="${j.id}">ดูรูป</button>` : ''}</div></td>
             <td><div class="mono">${esc(j.job_no)}</div><div class="mono muted">${esc(j.container_no || '')}</div></td>
             <td>${esc(j.bl_no || '–')}<div class="muted">${esc(j.customer || '')}</div></td>
-            <td class="nw">${whenLabel(j.effective_date)}</td>
+            <td class="nw">${whenLabel(j.effective_date)}${carryText(j) ? `<div><span class="badge warn">${esc(carryText(j))}</span></div>` : ''}</td>
             <td><span class="mono nw">${esc(platesOf(j.drivers) || '–')}</span></td>
           </tr>`;
         }).join('') || `<tr><td colspan="7" class="empty">ไม่มีตู้ของ พขร. รถบริษัทในแพลนวันที่ ${fmtDate(day)}</td></tr>`}</tbody></table></div>
