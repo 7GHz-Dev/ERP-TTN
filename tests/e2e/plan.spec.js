@@ -448,4 +448,9 @@ test('each row links to its terminal site to check the actual weight, copying th
   await expect(page.locator('.toast.ok', { hasText: `คัดลอกเลขตู้ ${boxes[1].container_no} แล้ว (วางในช่องค้นหา)` })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(boxes[1].container_no);
   expect(tab.url()).toContain('hutchisonports.co.th');
+  // เปิดเป็นหน้าต่าง popup · กดแถวอื่น = หน้าต่างเดิมเปลี่ยนไปเว็บท่าใหม่ ไม่เพิ่มหน้าต่าง
+  expect(await tab.evaluate(() => window.name)).toBe('ttn-weight-check');
+  await page.locator(`tr[data-job="${jobs[0].id}"]`).getByRole('link', { name: /LCIT/ }).click();
+  await expect(tab).toHaveURL(/lcit\.com/);
+  expect(context.pages()).toHaveLength(2);
 });

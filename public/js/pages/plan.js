@@ -127,7 +127,7 @@ async function mountPlan() {
   const weightCell = (x) => (canWeigh
     ? `<input class="in wt" data-weight="${x.id}" inputmode="decimal" aria-label="น้ำหนักจริง ${esc(x.job_no)}" value="${esc(kgText(x.job_weights?.kg))}"${weightTitle(x.job_weights)}>`
     : `<span data-weight-text${weightTitle(x.job_weights)}>${fmtNum(x.job_weights?.kg)}</span>`);
-  // ปุ่มเช็คน้ำหนักจริงที่เว็บท่าเรือตามเลขท่าเรือ (lib/terminalLinks.js) · กดแล้วเปิดแท็บใหม่ + คัดลอกเลขตู้ / BL ไว้วาง
+  // ปุ่มเช็คน้ำหนักจริงที่เว็บท่าเรือตามเลขท่าเรือ (lib/terminalLinks.js) · กดแล้วเปิดหน้าต่าง popup + คัดลอกเลขตู้ / BL ไว้วาง
   const checkLinkCell = (x) => {
     const link = weightCheckLink(x);
     if (!link) return '';
@@ -136,6 +136,18 @@ async function mountPlan() {
     return `<a class="btn sm wt-check" href="${esc(link.url)}" target="_blank" rel="noopener noreferrer" data-check-weight="${x.id}"
       title="เปิดเว็บ ${esc(link.name)} · ${hint}" aria-label="เช็คน้ำหนักจริง ${esc(x.job_no)} ที่เว็บ ${esc(link.name)}">เช็ค ↗</a>`;
   };
+  // หน้าต่าง popup ชิดขวาของจอ (ไม่เปิดแท็บใหม่) · เว็บ https ใช้หน้าต่างเดียวซ้ำทุกครั้งที่กด
+  // เว็บ http (SIAM COMMERCIAL) อาจถูกแก้ระหว่างทาง → เปิดแบบ noopener (สั่งหน้า ERP ไม่ได้) เป็นหน้าต่างแยก · popup ถูกบล็อก = เปิดแท็บแทน
+  function openWeightWindow(href) {
+    const width = Math.min(1100, Math.round(screen.availWidth * 0.6));
+    const height = Math.round(screen.availHeight * 0.85);
+    const left = Math.max(0, (screen.availLeft ?? 0) + screen.availWidth - width);
+    const top = (screen.availTop ?? 0) + Math.round((screen.availHeight - height) / 2);
+    const features = `popup=yes,width=${width},height=${height},left=${left},top=${top}`;
+    if (!href.startsWith('https:')) { window.open(href, '_blank', `${features},noopener`); return; }
+    const w = window.open(href, 'ttn-weight-check', features);
+    if (w) w.focus(); else window.open(href, '_blank', 'noopener');
+  }
   function patchWeight(jobId, w) {
     const x = jobs.find((j) => j.id === jobId);
     if (!x) return;
@@ -790,8 +802,13 @@ async function mountPlan() {
       const x = jobs.find((j) => j.id === check.dataset.checkWeight);
       const link = x && weightCheckLink(x);
       if (!link?.copy) return;
+      if (!link) return;
+      e.preventDefault();
       const what = link.by === 'bl' ? 'BL' : 'เลขตู้';
-      return copyText(link.copy)   // ไม่กันการเปิดลิงก์ · คัดลอกระหว่างที่หน้านี้ยังโฟกัสอยู่
+      const copied = link.copy ? copyText(link.copy) : null; // คัดลอกก่อนเปิดหน้าต่าง ตอนหน้านี้ยังโฟกัสอยู่
+      openWeightWindow(link.url);
+      if (!copied) return;
+      return copied
         .then(() => toast(`เปิดเว็บ ${link.name} · คัดลอก${what} ${link.copy} แล้ว${link.prefilled ? '' : ' (วางในช่องค้นหา)'}`, 'ok'))
         .catch(() => toast(`เปิดเว็บ ${link.name} · ${what} ${link.copy}`, 'ok'));
     }
