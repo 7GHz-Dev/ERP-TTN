@@ -91,6 +91,7 @@ describe('kola_receive_plan', () => {
     const [a] = await sql(`select id from public.jobs where source_ref = $1`, [`TEST-${tag}-1`]);
     const [b] = await sql(`select id from public.jobs where source_ref = $1`, [`TEST-${tag}-2`]);
     await sql(`update public.jobs set status = 'cancelled' where id = $1`, [a.id]);
+    await sql(`update public.jobs set status = 'checked' where id = $1`, [b.id]); // อยู่ในแพลนแล้ว · งานรอข้อมูล / Draft ไม่ล็อก (2026122501)
     await sql(`insert into public.plan_days (plan_date, status, confirmed_at) values ('2026-12-20', 'confirmed', now())
                on conflict (plan_date) do update set status = 'confirmed'`);
     const r = await call([row(1, { plan_date: '2026-12-24', bl_no: 'TESTBLNEW' }), row(2, { plan_date: '2026-12-24' })]);
