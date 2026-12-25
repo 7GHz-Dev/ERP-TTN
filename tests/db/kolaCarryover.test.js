@@ -177,6 +177,20 @@ describe('kola carry-over', () => {
     expect(await job(3)).toMatchObject({ d: DAY2, status: 'cancelled' });
   });
 
+  // 25 ธ.ค. 69: KOLA ยกเลิก BL แล้วส่งกลับมาวันใหม่ ระหว่างนั้นแพลนวันเดิมยืนยันไปแล้ว → งานเปิดกลับแต่ค้างวันเดิม
+  // งานที่ยังไม่อยู่ในแพลน (ยังไม่ตรวจ Draft) ไม่ถูกล็อกด้วยแพลนที่ยืนยันแล้ว → ใช้วันที่ KOLA ส่งมา
+  it('a job not yet in the plan takes the new date even if its old day is confirmed (re-added after KOLA cancelled it, or still a draft)', async () => {
+    const BL2 = `${BL}X`;
+    const add = (rows, day) => ({ ...move(rows, day), bl: BL2, action: 'add', fromDate: '' });
+    expect(await round([add([row(7, DAY1, { bl_no: BL2 }), row(8, DAY1, { bl_no: BL2 })], DAY1)])).toBe('งานใหม่ 2');
+    await sql(`update public.jobs set status = 'checked' where source_ref = $1`, [ref(8)]);
+    expect(await dayStatus(DAY1)).toBe('confirmed');
+    expect(await round([{ ...add([], DAY1), action: 'remove', rows: [] }])).toMatch(/ยกเลิก 1/);
+    expect(await round([add([row(7, DAY3, { bl_no: BL2 }), row(8, DAY3, { bl_no: BL2 })], DAY3)])).toMatch(/^อัปเดต 1 · เปิดงานกลับ 1 · ไม่เปลี่ยนวัน 1 /);
+    expect(await job(7)).toMatchObject({ d: DAY3, status: 'draft' });
+    expect(await job(8)).toMatchObject({ d: DAY1, status: 'checked' }); // อยู่ในแพลนที่ยืนยันแล้ว = คงวันเดิม (กติกาเดิม)
+  });
+
   it('a BL added again starts without the label', async () => {
     await setDay(DAY3, 'draft');
     await round([{ ...move([row(1, DAY3), row(2, DAY3)], DAY3), action: 'add', fromDate: '' }]);
