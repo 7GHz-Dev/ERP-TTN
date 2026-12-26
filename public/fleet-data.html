@@ -114,6 +114,19 @@ dialog.ds-dlg::backdrop { background: rgba(11, 27, 51, .45); }
 #dlg-prev > div { display: grid; gap: 6px; justify-items: start; }
 .ds-photo-actions { position: sticky; bottom: 0; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px 12px; margin: 0 -20px; padding: 10px 20px; border-top: 1px solid var(--line); background: var(--card); }
 .ds-dlg .btn.orange { justify-content: center; height: 40px; }
+  dialog.hol-dlg { width: min(480px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); border: 0; border-radius: 14px; padding: 18px 20px 20px; overflow: auto; box-shadow: 0 16px 48px rgba(17, 24, 39, .28); }
+  dialog.hol-dlg::backdrop { background: rgba(11, 27, 51, .45); }
+  .hol-head { display: flex; align-items: center; justify-content: space-between; }
+  .hol-dlg h2 { margin: 0; font-size: 18px; }
+  .hol-dlg h3 { margin: 18px 0 4px; font-size: 14px; }
+  .hol-dlg p { margin: 6px 0 14px; font-size: 13px; }
+  .hol-dlg form { display: grid; gap: 12px; }
+  .hol-dlg form [role="alert"] { margin: 0; color: var(--err); }
+  .hol-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .hol-list { list-style: none; margin: 0; padding: 0; }
+  .hol-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+  .hol-list li > div { display: grid; }
+  .hol-list b { font-weight: 600; font-variant-numeric: tabular-nums; }
 </style>
 </head>
 <body>

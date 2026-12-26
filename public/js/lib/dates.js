@@ -46,8 +46,26 @@ export function isoFromThai(text) {
   return valid(y, +m[2], +m[1]);
 }
 
-// วันทำงานถัดไป: วันพรุ่งนี้ · ตรงวันอาทิตย์ (วันหยุด) ข้ามไปวันจันทร์ — หน้า Transport plan เปิดมาที่วันนี้ (ผู้ใช้กำหนด 14 ธ.ค. 69)
-export function nextWorkDay(iso) {
-  const d = addDays(iso, 1);
-  return new Date(`${d}T00:00:00Z`).getUTCDay() === 0 ? addDays(d, 1) : d;
+// วันหยุด: วันอาทิตย์ + วันที่ตั้งเองที่ จัดการ พขร. (ตรงกับ public.is_holiday) · holidays = Map(วันที่ → { off, name }) เฉพาะวันที่ต่างจากปกติ
+// off = false คือวันอาทิตย์ที่เปิดทำงาน
+export function isHoliday(iso, holidays) {
+  return holidays?.get(iso)?.off ?? toUtc(iso).getUTCDay() === 0;
+}
+
+// วันทำงานถัดไป: วันพรุ่งนี้ ข้ามวันหยุดทุกวัน — หน้า Transport plan เปิดมาที่วันนี้ (ผู้ใช้กำหนด 14 ธ.ค. 69)
+export function nextWorkDay(iso, holidays) {
+  let d = addDays(iso, 1);
+  while (isHoliday(d, holidays)) d = addDays(d, 1);
+  return d;
+}
+
+// วันติดกันที่ชื่อเดียวกัน = ช่วงเดียว (เก่า → ใหม่)
+export function holidayRanges(rows) {
+  const out = [];
+  for (const r of [...rows].sort((a, b) => a.day.localeCompare(b.day))) {
+    const last = out.at(-1);
+    if (last && last.off === r.off && last.name === r.name && addDays(last.to, 1) === r.day) last.to = r.day;
+    else out.push({ from: r.day, to: r.day, name: r.name, off: r.off });
+  }
+  return out;
 }

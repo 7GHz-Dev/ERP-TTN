@@ -7,7 +7,8 @@ import { initPage } from '../shell.js';
 import { KOLA_POKE_URL } from '../config.js';
 import { sb, rpc } from '../sb.js';
 import { esc, el, toast, toastError, confirmDialog, copyText } from '../ui.js';
-import { todayBkk, addDays, fmtDate, nextWorkDay } from '../lib/dates.js';
+import { todayBkk, addDays, fmtDate, nextWorkDay, isHoliday } from '../lib/dates.js';
+import { loadHolidays } from '../holidays.js';
 import { readyCompanyDrivers } from '../lib/freeTrucks.js';
 import { platePartsOf, platesOf, shipmeText, driverText, disburseText, companyDisburseText } from '../lib/planText.js';
 import { parseBaht, partnerFreight, netTransfer, advanceOf, bahtText } from '../lib/planCost.js';
@@ -45,7 +46,8 @@ const whenText = (ts) => new Date(ts).toLocaleString('th-TH', { timeZone: 'Asia/
 await mountPlan();
 
 async function mountPlan() {
-  let day = /^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get('date') || '') ? url.searchParams.get('date') : nextWorkDay(todayBkk()); // เปิดมาที่วันทำงานถัดไป (ข้ามวันอาทิตย์)
+  let holidays = await loadHolidays();
+  let day = /^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get('date') || '') ? url.searchParams.get('date') : nextWorkDay(todayBkk(), holidays); // เปิดมาที่วันทำงานถัดไป (ข้ามวันหยุด)
   if (url.searchParams.get('tab') === 'payments') {
     url.searchParams.delete('tab');
     history.replaceState(null, '', url);
@@ -271,7 +273,7 @@ async function mountPlan() {
     const date = day;
     const from = addDays(date, -1);
     const to = addDays(date, 3);
-    const [j, pd, near, pds, dv, un, rr, settings, pc, co] = await Promise.all([
+    const [j, pd, near, pds, dv, un, rr, settings, pc, co, hd] = await Promise.all([
       sb.from('jobs').select(`*, job_weights(kg, by_name, at), ${PAYMENT_FIELDS}, ${SHIPPING_FIELDS}`).eq('kind', 'TR').in('status', IN_PLAN).eq('effective_date', date).order('bl_no').order('job_no'),
       sb.from('plan_days').select('*').eq('plan_date', date).maybeSingle(),
       sb.from('jobs').select('driver_id, effective_date').eq('kind', 'TR').in('status', IN_PLAN).not('driver_id', 'is', null)
@@ -285,6 +287,7 @@ async function mountPlan() {
       // ตู้ที่ตกค้างออกจากวันนี้ไปแล้ว (แถวทึบท้ายตาราง — ไม่นับในแพลนของวันนี้)
       sb.from('jobs').select('id, bl_no, customer, effective_date, kola_carry').eq('kind', 'TR').neq('status', 'cancelled')
         .neq('effective_date', date).contains('kola_carry', { log: [{ from: date }] }).order('bl_no'),
+      loadHolidays(),
     ]);
     if (id !== loadId) return;
     const err = [j, pd, near, pds, dv, un, rr, pc, co, settings].find((r) => r.error);
@@ -301,6 +304,7 @@ async function mountPlan() {
       if (sib.error) return toastError(sib.error);
       for (const x of sib.data) siblingsByBl.set(x.bl_no, [...(siblingsByBl.get(x.bl_no) || []), x]);
     }
+    holidays = hd;
     jobs = j.data;
     leftRows = carriedOut(co.data, date);
     blJobs = siblingsByBl;
@@ -414,7 +418,7 @@ async function mountPlan() {
     const t = todayBkk();
     const name = (d) => (d === t ? 'วันนี้' : d === addDays(t, 1) ? 'พรุ่งนี้' : d === addDays(t, 2) ? 'มะรืน' : `${dow(d)} ${fmtDate(d).slice(0, 5)}`);
     $('#chips').innerHTML = [0, 1, 2].map((i) => addDays(day, i)).map((d) =>
-      `<button type="button" class="chip" data-chip="${d}" aria-pressed="${d === day}">${name(d)} · ${sentOn(d) ? `รถว่าง <b>${freeOn(d).length}</b> คัน` : 'รอ Officer'}</button>`).join('');
+      `<button type="button" class="chip" data-chip="${d}" aria-pressed="${d === day}">${name(d)} · ${sentOn(d) ? `รถว่าง <b>${freeOn(d).length}</b> คัน` : isHoliday(d, holidays) ? 'วันหยุด' : 'รอ Officer'}</button>`).join('');
 
     // คำขอยกเลิกแพลนจาก ERP KOLA ที่ยังค้าง (ทุกวัน) — กดวันที่เพื่อไปดู
     $('#cancel-notice').innerHTML = cancelDays.length ? `<div class="banner err row" style="margin-bottom: 10px"><b>ERP KOLA ขอยกเลิกแพลน</b>
@@ -925,6 +929,7 @@ async function mountPlan() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'drivers' }, onChange)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'driver_day_status' }, onChange)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'driver_rosters' }, onChange)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'company_holidays' }, onChange)
     // น้ำหนักจริงที่คนอื่นกรอก: แก้เฉพาะช่องนั้น ไม่รีเฟรชทั้งหน้า ไม่ขึ้นแถบเตือน (คนขับที่เลือกค้างไว้ไม่หาย)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'job_weights' }, (p) => {
       const id = p.new?.job_id || p.old?.job_id;
