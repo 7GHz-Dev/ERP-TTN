@@ -113,7 +113,7 @@ test('one long table over all confirmed days; Senior adds, copies, edits and can
   await expect(r2.getByRole('button')).toHaveCount(0);
   await expect(page.locator('#sum')).toContainText('ครั้งที่ 2 ขึ้นไป 0');
   await row(near).locator('[data-gross] [data-tip="2"]').hover();
-  await expect(page.getByRole('tooltip')).toContainText('ยกเลิก :');
+  await expect(page.getByRole('tooltip')).toContainText(/ยกเลิก \d{2}\/\d{2}\/\d{4} · /);
 });
 
 test('hovering a container shows its details; hovering claim 1 splits the fare when it has additions', async ({ page }) => {
@@ -142,7 +142,7 @@ test('hovering a container shows its details; hovering claim 1 splits the fare w
   await expect(tip).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(tip).toBeHidden();
-  await expect(row(near).locator('[data-gross] [data-tip]')).toHaveCount(0); // ไม่มีเพิ่มเติม = ไม่มีกรอบ
+  await expect(row(near).locator('[data-gross] [data-tip="1"]')).toHaveCount(0); // ไม่มีเพิ่มเติม = ไม่มีกรอบ
   ok(await pl.rpc('plan_set_cost', { p_job: far.id, p_field: 'overnight', p_amount: null }));
 });
 

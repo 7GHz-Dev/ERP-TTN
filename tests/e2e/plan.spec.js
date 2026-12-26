@@ -157,7 +157,7 @@ test('the BL row shows the Shipper KOLA sent before PIC; Service Type is shown, 
   await expect(all.locator('td.seq')).toHaveText(Array.from({ length: n }, (_, i) => String(i + 1)));
   const bls = await page.locator('#rows tr.grp').count();
   await expect(page.locator('#sum')).toHaveText(`รวม ${n} ตู้ · ${bls} BL`);
-  await expect(page.locator('[data-svc], tr[data-job] select:not([data-rate])')).toHaveCount(0);
+  await expect(page.locator('[data-svc], tr[data-job] select:not([data-rate]):not([data-add-extra])')).toHaveCount(0);
   await expect(page.locator(`[data-bl="TESTBL${tag}"] > td`).first()).toHaveAttribute('colspan', String(await heads.count()));
 });
 
@@ -412,6 +412,7 @@ test('Senior adds น้ำหนักเกิน and ค่าค้างค
   const [p] = await sql(PAYEE_SQL);
   await planWith(c, p);
   await sql('delete from public.job_costs where job_id = $1', [jobs[1].id]);
+  await sql('delete from public.plan_payment_terms where job_id = $1', [jobs[1].id]); // เทสต์ก่อนหน้าเลือกหัก 3% ไว้ที่ตู้นี้
   await loginAs(page, 'planner');
   await page.goto(`/plan?date=${DAY}`);
   const row = page.locator(`tr[data-job="${jobs[1].id}"]`);
