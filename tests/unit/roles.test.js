@@ -43,15 +43,15 @@ describe('role names and home pages', () => {
 
 // ใครเปิดหน้าไหนได้ (ผู้ใช้กำหนด 14 ธ.ค. 69 · ตาราง "บทบาทแก้อะไรได้บ้าง" ช่อง — = เปิดไม่ได้ ไม่มีในเมนู)
 describe('canOpen', () => {
-  const open = (role) => ['sale', 'account', 'plan', 'fleet-data', 'revenue', 'settings'].filter((p) => canOpen(role, p));
+  const open = (role) => ['sale', 'account', 'plan', 'all-jobs', 'fleet-data', 'revenue', 'settings'].filter((p) => canOpen(role, p));
   it('follows the role table', () => {
-    expect(open('admin')).toEqual(['sale', 'account', 'plan', 'fleet-data', 'revenue', 'settings']);
+    expect(open('admin')).toEqual(['sale', 'account', 'plan', 'all-jobs', 'fleet-data', 'revenue', 'settings']);
     expect(open('sale_kola')).toEqual(['sale', 'plan', 'revenue']);
     expect(open('sale')).toEqual(['sale', 'plan', 'revenue']);
-    expect(open('account')).toEqual(['sale', 'account', 'plan', 'fleet-data', 'revenue']);
-    expect(open('manager')).toEqual(['sale', 'account', 'plan', 'fleet-data', 'revenue']);
-    expect(open('planner')).toEqual(['plan', 'fleet-data']);
-    expect(open('readiness')).toEqual(['plan', 'fleet-data']);
+    expect(open('account')).toEqual(['sale', 'account', 'plan', 'all-jobs', 'fleet-data', 'revenue']);
+    expect(open('manager')).toEqual(['sale', 'account', 'plan', 'all-jobs', 'fleet-data', 'revenue']);
+    expect(open('planner')).toEqual(['plan', 'all-jobs', 'fleet-data']);
+    expect(open('readiness')).toEqual(['plan', 'all-jobs', 'fleet-data']);
   });
   it('every role can open its own home page', () => {
     for (const r of ALL_ROLES) expect(canOpen(r, homeFor(r).slice(1)), r).toBe(true);
@@ -59,6 +59,6 @@ describe('canOpen', () => {
   it('unknown page or no role opens nothing', () => {
     expect(canOpen('admin', 'nope')).toBe(false);
     expect(canOpen(null, 'plan')).toBe(false);
-    expect(Object.keys(PAGE_ROLES)).toEqual(['sale', 'account', 'plan', 'fleet-data', 'revenue', 'settings']);
+    expect(Object.keys(PAGE_ROLES)).toEqual(['sale', 'account', 'plan', 'all-jobs', 'fleet-data', 'revenue', 'settings']);
   });
 });

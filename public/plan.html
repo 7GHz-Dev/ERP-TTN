@@ -7,6 +7,7 @@
 <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="/css/app.css">
+<link rel="stylesheet" href="/css/account-picker.css">
 <style>
   .datebar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .chip { border: 1px solid var(--line, #d8dee8); background: #fff; border-radius: 999px; padding: 6px 12px; cursor: pointer; font: inherit; font-size: 13px; }
@@ -60,24 +61,6 @@
   .transport-table { min-width: 2110px; }
   #root .transport-table.custom-columns { min-width: 0; }
   .transport-table [data-column="payee"] { min-width: 240px; }
-  .acct-summary small, .acct-current > div > small { display: block; color: var(--muted); font-size: 12px; }
-  .acct-summary { display: block; min-width: 0; overflow-wrap: anywhere; }
-  .acct-summary strong { display: block; font-weight: 600; }
-  [data-payee-cell] .acct-number { white-space: nowrap; }
-  #rows .btn.acct-select { display: inline-flex; align-items: center; justify-content: space-between; gap: 10px; max-width: 260px; white-space: normal; text-align: left; height: auto; min-height: 30px; padding: 5px 9px; }
-  .acct-caret { color: var(--muted); }
-  .acct-current { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding-bottom: 12px; margin-bottom: 10px; border-bottom: 1px solid var(--line); }
-  .acct-current > div > small { margin-bottom: 4px; }
-  .acct-pop { position: fixed; inset: auto; margin: 0; padding: 12px; width: min(360px, calc(100vw - 16px)); max-height: 90vh; overflow: auto;
-    border: 1px solid var(--line); border-radius: 10px; background: white; box-shadow: 0 8px 24px #0002; }
-  .acct-pop .in { width: 100%; }
-  .acct-pop form:not([hidden]), .acct-pop label { display: grid; gap: 6px; }
-  .acct-pop form:not([hidden]) { gap: 12px; }
-  .acct-list { max-height: 235px; overflow: auto; margin: 6px 0; }
-  .acct-list button { display: block; text-align: left; width: 100%; padding: 8px; background: white; border: 0; border-radius: 6px; cursor: pointer; font: inherit; }
-  .acct-list button:hover, .acct-list button:focus-visible { background: var(--primary-soft); }
-  .acct-list small { display: block; color: var(--muted); }
-  .acct-error { color: var(--err); }
   .in.money { width: 104px; text-align: right; }
   .picked { display: flex; gap: 6px; align-items: center; margin-top: 4px; font-size: 12px; color: #4B5563; }
   .plan-driver-actions { display: grid; justify-items: end; gap: 4px; }

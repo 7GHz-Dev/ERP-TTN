@@ -2,6 +2,7 @@
 //   shipmeText  ทั้ง BL ทุกตู้ เรียงเลข 1. 2. 3. — ส่งให้ SHIPME
 //   driverText  รายละเอียดรับงานและผู้ติดต่อสำหรับ พขร. รายตู้
 //   disburseText  ตั้งเบิกค่าลากตู้รถร่วมของวันนั้น พร้อมบัญชีผู้รับเงินและยอดโอน (หลังหัก ณ ที่จ่าย)
+//   extraDisburseText  ตั้งเบิกเพิ่มเติม รอบ 2 ขึ้นไป รายตู้ (หน้า งานทั้งหมด)
 // group = { bl, port, destination, rows: [{ container_no, driver }] } · driver = แถว drivers พร้อม heads(plate, province, trailers(plate, province))
 import { bahtText, thaiDate } from './planCost.js';
 import { fmtDate } from './dates.js';
@@ -108,6 +109,20 @@ export function disburseText(day, rows) {
     ...bankLines(r.payee),
     `ยอดโอน : ${bahtText(r.net)} บาท`,
   ])].join('\n');
+}
+
+// วันที่ในหัวข้อ = วันที่ตั้งเบิกรอบนั้น · date = วันรับตู้
+export function extraDisburseText({ no, requested_on, bl, container_no, date, driver, item, payee, net }) {
+  return [`เบิกชำระค่าบริการลากตู้เพิ่มเติม รอบที่ ${no} วันที่ ${thaiDate(requested_on)}`, 'ดังนี้',
+    `BL : ${orDash(bl)}`,
+    `เลขตู้ : ${orDash(container_no)}`,
+    `วันที่รับตู้ : ${thaiDate(date)}`,
+    `ชื่อพขร : ${orDash(driver?.name)}`,
+    `ทะเบียน : ${platesOf(driver) || '-'}`,
+    `รายการ : ${orDash(item)}`,
+    ...bankLines(payee),
+    `ยอดโอน : ${bahtText(net)} บาท`,
+  ].join('\n');
 }
 
 export function companyDisburseText(day, rows) {

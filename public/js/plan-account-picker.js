@@ -27,7 +27,9 @@ async function savedAccounts() {
   }
 }
 
-export function openAccountPicker(anchor, { partnerAccounts, currentAccount, defaultAccount, select }) {
+// select(change, account): change = รูปที่ plan_set_payment รับ · account = บัญชีที่เลือก (null = ไม่เลือก)
+// host: ใส่หน้าต่าง <dialog> ที่เปิดอยู่ ถ้าเรียกจากในนั้น (นอก dialog แบบ modal กดไม่ได้)
+export function openAccountPicker(anchor, { partnerAccounts, currentAccount, defaultAccount, select, host = document.body, defaultLabel = 'ใช้บัญชีตามคนขับ' }) {
   const pop = document.createElement('div');
   pop.className = 'acct-pop';
   pop.popover = 'auto';
@@ -44,7 +46,7 @@ export function openAccountPicker(anchor, { partnerAccounts, currentAccount, def
     <div class="row"><button type="submit" class="btn primary">บันทึกและเลือก</button>
     <button type="button" class="btn" data-back>กลับ</button></div></form>
     <p class="acct-error" role="alert" hidden></p>`;
-  document.body.append(pop);
+  host.append(pop);
   const search = pop.querySelector('[type=search]');
   const list = pop.querySelector('.acct-list');
   const form = pop.querySelector('form');
@@ -61,17 +63,17 @@ export function openAccountPicker(anchor, { partnerAccounts, currentAccount, def
     const q = compact(search.value);
     const matches = choices.map((a, i) => ({ a, i })).filter(({ a }) =>
       fields.some(([key]) => compact(a[key]).includes(q)));
-    list.innerHTML = `${!q && (defaultAccount || currentAccount) ? `<button type="button" data-default>${defaultAccount ? 'ใช้บัญชีตามคนขับ' : 'ยกเลิกการเลือกบัญชี'}${defaultAccount ? accountSummary(defaultAccount) : ''}</button>` : ''}
+    list.innerHTML = `${!q && (defaultAccount || currentAccount) ? `<button type="button" data-default>${defaultAccount ? esc(defaultLabel) : 'ยกเลิกการเลือกบัญชี'}${defaultAccount ? accountSummary(defaultAccount) : ''}</button>` : ''}
       ${matches.map(({ a, i }) => `<button type="button" data-index="${i}">${accountSummary(a)}</button>`).join('')}
       ${matches.length ? '' : '<p class="muted">ไม่พบบัญชีรับเงิน</p>'}`;
     place();
   };
-  const choose = async (change) => {
+  const choose = async (change, account) => {
     if (busy) return;
     busy = true;
     pop.setAttribute('aria-busy', 'true');
     try {
-      await select(change);
+      await select(change, account);
       pop.hidePopover();
     } catch (e) {
       result.hidden = false;
@@ -100,15 +102,16 @@ export function openAccountPicker(anchor, { partnerAccounts, currentAccount, def
     if (button.hasAttribute('data-new')) return toggleForm('new');
     if (button.hasAttribute('data-edit')) return toggleForm('edit');
     if (button.hasAttribute('data-back')) return toggleForm(false);
-    if (button.hasAttribute('data-default')) return choose({ field: 'driver_default' });
+    if (button.hasAttribute('data-default')) return choose({ field: 'driver_default' }, defaultAccount || null);
     if (button.dataset.index != null) {
       const a = choices[Number(button.dataset.index)];
-      return choose(a.id ? { field: 'account', id: a.id } : { field: 'partner_account', id: a.driver_id });
+      return choose(a.id ? { field: 'account', id: a.id } : { field: 'partner_account', id: a.driver_id }, a);
     }
   });
   form.addEventListener('submit', (e) => {
     e.preventDefault();
-    choose({ field: 'new_account', ...Object.fromEntries(new FormData(form)) });
+    const account = Object.fromEntries(new FormData(form));
+    choose({ field: 'new_account', ...account }, account);
   });
   pop.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {

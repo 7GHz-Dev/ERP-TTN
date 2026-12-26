@@ -32,6 +32,22 @@ export function confirmDialog(msg) {
   return Promise.resolve(window.confirm(msg));
 }
 
+// คัดลอกข้อความลงคลิปบอร์ด · เบราว์เซอร์ไม่ให้คัดลอก = โยน error
+export async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    // เบราว์เซอร์ที่ไม่ให้ใช้ clipboard API: คัดลอกผ่านช่องข้อความชั่วคราว
+    const ta = el('<textarea style="position: fixed; opacity: 0"></textarea>');
+    ta.value = text;
+    document.body.append(ta);
+    ta.select();
+    const done = document.execCommand('copy');
+    ta.remove();
+    if (!done) throw new Error('เบราว์เซอร์ไม่อนุญาตให้คัดลอก');
+  }
+}
+
 // ผูกแท็บ: ปุ่ม [role=tab][data-tab] + แผง [data-panel]
 export function bindTabs(root, onChange) {
   const tabs = [...root.querySelectorAll('[role="tab"]')];

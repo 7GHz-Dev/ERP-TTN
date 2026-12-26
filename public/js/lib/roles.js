@@ -26,6 +26,7 @@ export const PAGE_ROLES = {
   sale: ['admin', 'sale_kola', 'sale', 'account', 'manager'],
   account: ['admin', 'account', 'manager'],
   plan: ALL_ROLES,
+  'all-jobs': ['admin', 'account', 'manager', 'planner', 'readiness'], // มีค่าขนส่ง Sale ไม่เห็น
   'fleet-data': ['admin', 'account', 'manager', 'planner', 'readiness'],
   revenue: ['admin', 'sale_kola', 'sale', 'account', 'manager'],
   settings: ['admin'],

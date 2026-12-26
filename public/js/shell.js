@@ -15,6 +15,7 @@ const NAV = [
   { key: 'account', href: '/account', label: 'บัญชี', icon: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6' },
   { key: 'plan', href: '/plan', label: 'Transport plan',
     icon: 'M3 6h11v10H3zM14 9h4l3 3v4h-7M5.2 17.5a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0-3.6 0M15.2 17.5a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0-3.6 0' },
+  { key: 'all-jobs', href: '/all-jobs', label: 'งานทั้งหมด', rail: ['งาน', 'ทั้งหมด'], icon: 'M4 5h16v14H4zM4 10h16M4 14.5h16M9 10v9' },
   { key: 'fleet-data', href: '/fleet-data', label: 'จัดการ พขร.',
     icon: 'M5.5 8a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 4.5a3.5 3.5 0 0 1 0 7M21 20c0-2.6-1.6-4.8-4-5.6' },
   { key: 'revenue', href: '/revenue', label: 'รูปแบบรายได้', rail: ['รูปแบบ', 'รายได้'], icon: 'M20 12l-8 8-9-9V3h8zM6 7.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0' },

@@ -1,6 +1,6 @@
 // ข้อความคัดลอกจากหน้า Transport plan: ส่ง SHIPME (ทั้ง BL) และส่งให้ พขร. รายคน · ทะเบียนหัวลาก - หาง
 import { describe, it, expect } from 'vitest';
-import { platePartsOf, platesOf, placeName, shipmeText, driverText, disburseText, companyDisburseText } from '../../public/js/lib/planText.js';
+import { platePartsOf, platesOf, placeName, shipmeText, driverText, disburseText, companyDisburseText, extraDisburseText } from '../../public/js/lib/planText.js';
 
 const company = (over = {}) => ({
   kind: 'company', name: 'TEST พขร หนึ่ง', phone: '081-000-0001',
@@ -182,4 +182,23 @@ it('includes the company net disbursement without legacy account details', () =>
   expect(text).not.toMatch(/บัญชีธนาคาร|เลขบัญชี|ชื่อบัญชี/);
   expect(text).toContain('ยอดโอน : 4,850 บาท');
   expect(text).not.toContain('Taxpayer');
+});
+
+describe('extraDisburseText (ตั้งเบิกรอบ 2 ขึ้นไป · รถร่วม · ผู้ใช้กำหนด 26 ธ.ค. 69)', () => {
+  const row = {
+    no: 2, requested_on: '2026-12-26', date: '2026-12-25', bl: 'TESTBL-1', container_no: 'TSTU0000001', driver: partner(), item: 'ค่าคืนตู้',
+    payee: { bank: 'TEST ธนาคาร', account_no: '000-0-00000-0', account_name: 'TEST รถร่วม สอง' }, net: 1485,
+  };
+  it('names the round, the pick-up date and what the money is for', () => {
+    expect(extraDisburseText(row)).toBe([
+      'เบิกชำระค่าบริการลากตู้เพิ่มเติม รอบที่ 2 วันที่ 26/12/2569', 'ดังนี้',
+      'BL : TESTBL-1', 'เลขตู้ : TSTU0000001', 'วันที่รับตู้ : 25/12/2569', 'ชื่อพขร : TEST รถร่วม สอง', 'ทะเบียน : 71-0003 นนทบุรี - 71-0004 นนทบุรี',
+      'รายการ : ค่าคืนตู้', 'บัญชีธนาคาร : TEST ธนาคาร', 'เลขบัญชี : 000-0-00000-0', 'ชื่อบัญชี : TEST รถร่วม สอง', 'ยอดโอน : 1,485 บาท',
+    ].join('\n'));
+  });
+  it('shows - for what is not recorded', () => {
+    const text = extraDisburseText({ ...row, bl: null, driver: { name: 'TEST', plate_text: null } });
+    expect(text).toContain('BL : -');
+    expect(text).toContain('ทะเบียน : -');
+  });
 });

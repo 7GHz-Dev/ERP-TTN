@@ -6,7 +6,7 @@
 import { initPage } from '../shell.js';
 import { KOLA_POKE_URL } from '../config.js';
 import { sb, rpc } from '../sb.js';
-import { esc, el, toast, toastError, confirmDialog } from '../ui.js';
+import { esc, el, toast, toastError, confirmDialog, copyText } from '../ui.js';
 import { todayBkk, addDays, fmtDate, nextWorkDay } from '../lib/dates.js';
 import { readyCompanyDrivers } from '../lib/freeTrucks.js';
 import { platePartsOf, platesOf, shipmeText, driverText, disburseText, companyDisburseText } from '../lib/planText.js';
@@ -607,20 +607,6 @@ async function mountPlan() {
   });
 
   // ----- คัดลอกข้อความ -----
-  async function copyText(text) {
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      // เบราว์เซอร์ที่ไม่ให้ใช้ clipboard API: คัดลอกผ่านช่องข้อความชั่วคราว
-      const ta = el('<textarea style="position: fixed; opacity: 0"></textarea>');
-      ta.value = text;
-      document.body.append(ta);
-      ta.select();
-      const done = document.execCommand('copy');
-      ta.remove();
-      if (!done) throw new Error('เบราว์เซอร์ไม่อนุญาตให้คัดลอก');
-    }
-  }
   async function copyBl(key) {
     const g = groupsOf().find((y) => y.k === key);
     if (!g) return;

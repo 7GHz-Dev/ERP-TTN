@@ -100,7 +100,7 @@ test('roles only see and open the pages the role table allows', async ({ page })
   const nav = page.getByRole('navigation', { name: 'เมนูหลัก' }).getByRole('link');
   await loginAs(page, 'planner');
   await page.goto('/plan');
-  await expect(nav).toHaveText(['Transport plan', 'จัดการ พขร.']);
+  await expect(nav).toHaveText(['Transport plan', 'งานทั้งหมด', 'จัดการ พขร.']);
   for (const p of ['/sale', '/account', '/revenue', '/settings']) {
     await page.goto(p);
     await expect(page, p).toHaveURL(/\/plan$/);
@@ -109,7 +109,7 @@ test('roles only see and open the pages the role table allows', async ({ page })
   await loginAs(page, 'readiness');
   await page.goto('/revenue');
   await expect(page).toHaveURL(/\/fleet-data$/);
-  await expect(nav).toHaveText(['Transport plan', 'จัดการ พขร.']);
+  await expect(nav).toHaveText(['Transport plan', 'งานทั้งหมด', 'จัดการ พขร.']);
   await logout(page);
   await loginAs(page, 'sale');
   await page.goto('/fleet-data');
@@ -121,14 +121,14 @@ test('roles only see and open the pages the role table allows', async ({ page })
   await loginAs(page, 'account');
   await page.goto('/fleet-data');
   await expect(page).toHaveURL(/\/fleet-data$/);
-  await expect(nav).toHaveText(['Sale', 'บัญชี', 'Transport plan', 'จัดการ พขร.', 'รูปแบบรายได้']);
+  await expect(nav).toHaveText(['Sale', 'บัญชี', 'Transport plan', 'งานทั้งหมด', 'จัดการ พขร.', 'รูปแบบรายได้']);
 });
 
 // ทุกหน้ากว้างเต็มหน้าจอ (ผู้ใช้กำหนด 14 ธ.ค. 69 · เดิมจำกัด 1600px)
 test('every page fills the browser width', async ({ page }) => {
   await page.setViewportSize({ width: 2400, height: 900 });
   await loginAs(page, 'admin');
-  for (const p of ['/sale', '/account', '/plan', '/fleet-data', '/revenue', '/settings']) {
+  for (const p of ['/sale', '/account', '/plan', '/all-jobs', '/fleet-data', '/revenue', '/settings']) {
     await page.goto(p);
     await expect(page.locator('main.page'), p).toBeVisible();
     await expect(page.locator('.app-header .in'), p).toBeVisible();

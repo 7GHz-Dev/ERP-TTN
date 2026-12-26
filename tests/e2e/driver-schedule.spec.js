@@ -28,8 +28,9 @@ const make = async (day, k) => {
 };
 
 test.beforeAll(async () => {
-  const rows = await sql(`select id, code, name from public.drivers where code in ('C01','C02','C03','C04','C05','C06','C07') order by code`);
-  C = Object.fromEntries(rows.map((r) => [r.code, r]));
+  // C.C01 … C.C07 = พขร. บริษัท 7 คนแรกที่ยังทำงานอยู่ (รหัสจริงเปลี่ยนตามคนเข้า / ลาออก)
+  const rows = await sql(`select id, code, name from public.drivers where kind = 'company' and active and employment = 'employed' order by code limit 7`);
+  C = Object.fromEntries(rows.map((r, i) => [`C0${i + 1}`, r]));
   job = await make(D, 'A');
   job1 = await make(D1, 'B');
 });
@@ -268,7 +269,7 @@ test('อื่นๆ needs a note: without one nothing is saved; with one the c
   expect(await rowOf('C07', D3)).toBeUndefined();
   await side(page).getByLabel(/^หมายเหตุ/).fill('ไปอบรมขับขี่');
   await side(page).getByRole('button', { name: 'บันทึก' }).click();
-  await expect(page.locator('.toast.ok', { hasText: 'C07 อื่นๆ' })).toBeVisible();
+  await expect(page.locator('.toast.ok', { hasText: `${C.C07.code} อื่นๆ` })).toBeVisible();
   expect(await rowOf('C07', D3)).toEqual({ status: 'อื่นๆ', note: 'ไปอบรมขับขี่' });
   await expect(cell(page, 'C07', D3)).toHaveText('อื่นๆ');
   await openCell(page, 'C07', D3);
@@ -315,7 +316,6 @@ const Y = '2099-10-09';
 const tripJobs = {};
 test.describe('สถานะงานวันนี้', () => {
   test.beforeAll(async () => {
-    const rows = await sql(`select id, code from public.drivers where code in ('C05','C06') order by code`);
     const sale = await asRole('sale');
     const pl = await asRole('planner');
     for (const [k, day, code] of [['T', T, 'C05'], ['Y', Y, 'C06']]) {
@@ -325,7 +325,7 @@ test.describe('สถานะงานวันนี้', () => {
       } }));
       ok(await sale.rpc('job_apply_profile', { p_job: j.id, p_profile: null }));
       ok(await sale.rpc('job_check', { p_ids: [j.id] }));
-      ok(await pl.rpc('plan_save', { p_date: day, p_rows: [{ job_id: j.id, driver_id: rows.find((r) => r.code === code).id }] }));
+      ok(await pl.rpc('plan_save', { p_date: day, p_rows: [{ job_id: j.id, driver_id: C[code].id }] }));
       tripJobs[k] = j;
     }
   });
@@ -340,7 +340,7 @@ test.describe('สถานะงานวันนี้', () => {
     await expect(jobRow(page, 'T')).toContainText('ยังไม่มีสถานะ');
     await expect(jobRow(page, 'Y')).toHaveCount(0);
     const driverFilter = page.getByLabel('กรองคนขับ');
-    await expect(driverFilter.locator('option', { hasText: /^C06/ })).toHaveCount(0);
+    await expect(driverFilter.locator('option', { hasText: new RegExp(`^${C.C06.code}`) })).toHaveCount(0);
     const driverId = await jobRow(page, 'T').getAttribute('data-trip-driver');
     await driverFilter.selectOption(driverId);
     await expect(jobRow(page, 'T')).toBeVisible();

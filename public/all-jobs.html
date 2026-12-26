@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>งานทั้งหมด · TTN Fleet</title>
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/css/app.css">
+<link rel="stylesheet" href="/css/account-picker.css">
+<style>
+  .filters { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+  .filters input[type="search"] { flex: 1 1 260px; max-width: 420px; }
+  .filters label.check { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+  #sum { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 14px; }
+  #sum b { font-variant-numeric: tabular-nums; }
+  #root table.tbl th { background: #E2E8F0; color: var(--text-2); font-weight: 600; border-bottom: 1px solid var(--line-strong); }
+  #root table.tbl td { border-bottom: 1px solid var(--line); padding: 8px 7px; }
+  #root table.tbl th { padding-inline: 7px; }
+  #rows tr.newday td { border-top: 2px solid #93B4EA; } /* วันรับตู้เปลี่ยน */
+  #rows tr[data-job]:hover td { background: var(--primary-soft); }
+  #rows .jobno { display: block; font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+  #rows .box { font-family: var(--mono); font-weight: 700; white-space: nowrap; }
+  #rows .date { font-family: var(--mono); white-space: nowrap; }
+  #rows .drv small { display: block; color: var(--muted); }
+  #rows td.total { font-weight: 700; font-size: 13.5px; }
+  #rows td.extra { text-align: left; min-width: 236px; }
+  .round { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 5px 0; border-bottom: 1px dashed var(--line); }
+  .round .what { min-width: 0; overflow-wrap: anywhere; }
+  .round .amt { font-family: var(--mono); font-weight: 600; text-align: right; }
+  .round small { color: var(--muted); }
+  .round .acts { display: flex; gap: 6px; justify-content: flex-end; }
+  .round.void .what b, .round.void .what span, .round.void .amt { text-decoration: line-through; color: var(--faint); }
+  .add-round { margin-top: 5px; }
+  .badge.partner { background: var(--warn-bg); color: var(--warn); border: 1px solid #E7B55A; }
+  #more { padding: 14px; text-align: center; color: var(--muted); }
+  /* จอกว้าง: หัวตารางตรึงใต้แถบบนขณะเลื่อนลงยาว ๆ · จอแคบ: ตารางเลื่อนซ้ายขวาในกรอบ */
+  @media (min-width: 1360px) {
+    .card .tbl-wrap { overflow: visible; }
+    #root table.tbl th { position: sticky; top: var(--top-h); z-index: 2; }
+  }
+  @media (max-width: 1359px) { .all-jobs-table { min-width: 1150px; } }
+  dialog.round-dlg { width: min(460px, calc(100vw - 24px)); border: 0; border-radius: 14px; padding: 20px; box-shadow: 0 16px 48px rgba(17, 24, 39, .3); overflow: visible; }
+  dialog.round-dlg::backdrop { background: rgba(11, 27, 51, .5); }
+  .round-dlg form { display: grid; gap: 12px; }
+  .round-dlg h2 { font-size: 17px; }
+  .round-dlg .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .round-dlg .net { display: flex; justify-content: space-between; padding: 9px 12px; border-radius: 8px; background: var(--primary-soft); font-size: 15px; }
+  .round-dlg .btn.acct-select { max-width: none; width: 100%; color: var(--text); font-size: 14px; }
+  .round-dlg [role="alert"] { margin: 0; color: var(--err); }
+</style>
+</head>
+<body>
+<main class="page" id="root"></main>
+<script type="module" src="/js/pages/all-jobs.js"></script>
+</body>
+</html>
