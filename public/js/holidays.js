@@ -20,6 +20,13 @@ export async function loadHolidays() {
   try { return toMap(await fetchRows()); } catch (err) { toastError(err); return new Map(); }
 }
 
+// ใครตั้ง / ลบวันหยุด → เรียก fn · ช่องสัญญาณแยกจากของหน้า: ถ้าตารางนี้มีปัญหา การอัปเดตสดอื่นของหน้ายังทำงาน
+export function watchHolidays(fn) {
+  const ch = sb.channel(`company-holidays-${Math.random().toString(36).slice(2)}`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'company_holidays' }, fn).subscribe();
+  return () => sb.removeChannel(ch);
+}
+
 export async function openHolidays({ canEdit, onSaved }) {
   const today = todayBkk();
   const dlg = el(`<dialog class="hol-dlg" aria-labelledby="hol-h">

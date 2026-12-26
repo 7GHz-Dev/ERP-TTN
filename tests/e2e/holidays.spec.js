@@ -35,7 +35,7 @@ test('Fleet Officer sets a holiday range: the grid locks those days, the plan sa
   }
   await expect(send(page, '2099-08-06')).toBeVisible();
   await cells(page, TUE).first().click();
-  await expect(page.locator('#ds-pop')).toContainText('วันหยุด (TEST หยุดยาว) ตั้งสถานะไม่ได้');
+  await expect(page.locator('#ds-pop')).toContainText('TEST หยุดยาวเป็นวันหยุด ตั้งสถานะไม่ได้');
   await page.keyboard.press('Escape');
   await page.screenshot({ path: 'test-results/holidays-grid.png' });
 

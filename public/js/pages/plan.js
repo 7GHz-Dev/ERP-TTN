@@ -8,7 +8,7 @@ import { KOLA_POKE_URL } from '../config.js';
 import { sb, rpc } from '../sb.js';
 import { esc, el, toast, toastError, confirmDialog, copyText } from '../ui.js';
 import { todayBkk, addDays, fmtDate, nextWorkDay, isHoliday } from '../lib/dates.js';
-import { loadHolidays } from '../holidays.js';
+import { loadHolidays, watchHolidays } from '../holidays.js';
 import { readyCompanyDrivers } from '../lib/freeTrucks.js';
 import { platePartsOf, platesOf, shipmeText, driverText, disburseText, companyDisburseText } from '../lib/planText.js';
 import { parseBaht, partnerFreight, netTransfer, advanceOf, bahtText } from '../lib/planCost.js';
@@ -913,6 +913,7 @@ async function mountPlan() {
       $('#notice').innerHTML = '<div class="banner warn" style="margin-bottom: 10px">มีการเปลี่ยนแปลงจากผู้ใช้อื่น · บันทึกหรือเปลี่ยนวันเพื่อดูข้อมูลล่าสุด</div>';
     }, 400);
   };
+  // ทุกตารางในนี้ต้องอยู่ใน supabase_realtime: ขาดตารางเดียว ทั้งช่องจะไม่ได้รับอะไรเลย (เทสต์ tests/db/realtime.test.js)
   sb.channel('plan-page')
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'company_freight_settings' }, (p) => {
       companyDefault = p.new.amount;
@@ -924,12 +925,10 @@ async function mountPlan() {
       if (x) x.plan_shipping_contacts = p.eventType === 'DELETE' ? null : p.new;
     })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'plan_payment_terms' }, onChange)
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'partner_payees' }, onChange)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'plan_days' }, onChange)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'drivers' }, onChange)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'driver_day_status' }, onChange)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'driver_rosters' }, onChange)
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'company_holidays' }, onChange)
     // น้ำหนักจริงที่คนอื่นกรอก: แก้เฉพาะช่องนั้น ไม่รีเฟรชทั้งหน้า ไม่ขึ้นแถบเตือน (คนขับที่เลือกค้างไว้ไม่หาย)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'job_weights' }, (p) => {
       const id = p.new?.job_id || p.old?.job_id;
@@ -943,6 +942,7 @@ async function mountPlan() {
       patchCost(id);
     })
     .subscribe();
+  watchHolidays(onChange);
 
   await load();
 }

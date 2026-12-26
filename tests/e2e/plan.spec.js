@@ -1,4 +1,4 @@
-import { bahtText } from '../../public/js/lib/planCost.js';
+import { fmtMoney } from '../../public/js/lib/money.js';
 import { test, expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { loginAs, cleanup, sql, sendRoster } from './fixtures.js';
@@ -368,11 +368,12 @@ test('Senior copies separate company and partner disbursements with one freight 
   await page.setViewportSize({ width: 1280, height: 900 });
   const companyFare = row(0).getByLabel(`เงินทดรองจ่าย ${box0.job_no}`);
   const [setting] = await sql('select amount::float8 from public.company_freight_settings');
-  await expect(companyFare).toHaveValue(bahtText(setting.amount));
+  await expect(companyFare).toHaveValue(fmtMoney(setting.amount));
   await companyFare.fill('5600.50');
   await companyFare.blur();
   await expect(companyFare).toHaveValue('5,600.50');
   await page.getByRole('button', { name: 'คัดลอกตั้งเบิกรถบริษัท' }).click();
+  await expect(page.locator('.toast.ok', { hasText: 'คัดลอกตั้งเบิกรถบริษัทแล้ว' })).toBeVisible();
   const companyMessage = await clip();
   expect(companyMessage).toContain(box0.container_no);
   expect(companyMessage).toContain('เงินทดรองจ่าย : 5,600.50 บาท');
@@ -386,11 +387,11 @@ test('Senior copies separate company and partner disbursements with one freight 
   await freight.fill('22500');
   await freight.press('Enter');
   await expect(page.locator('.toast.ok', { hasText: `บันทึกค่าขนส่งแล้ว · ${box1.container_no}` })).toBeVisible();
-  await expect(freight).toHaveValue('22,500');
+  await expect(freight).toHaveValue('22,500.00');
   const rate = row(1).locator('[data-rate]');
   await expect(rate).toHaveValue('1');
   await rate.selectOption('3');
-  await expect(row(1).locator('[data-net]')).toHaveText('21,825');
+  await expect(row(1).locator('[data-net]')).toHaveText('21,825.00');
   await page.reload();
   await expect(rate).toHaveValue('3');
   expect((await sql('select freight::float8 f, extra from public.job_costs where job_id = $1', [jobs[1].id]))[0]).toEqual({ f: 22500, extra: null });
@@ -419,7 +420,7 @@ test('a bad amount is refused and the box goes back; Fleet Officer sees the amou
   await freight.fill('-5');
   await freight.blur();
   await expect(page.locator('.toast.err', { hasText: 'จำนวนเงินต้องเป็นตัวเลขไม่ติดลบ' })).toBeVisible();
-  await expect(freight).toHaveValue('18,000');
+  await expect(freight).toHaveValue('18,000.00');
 
   const ctx = await browser.newContext({ baseURL: test.info().project.use.baseURL, locale: 'th-TH', timezoneId: 'Asia/Bangkok' });
   const officer = await ctx.newPage();

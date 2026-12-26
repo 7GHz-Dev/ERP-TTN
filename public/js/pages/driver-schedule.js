@@ -12,7 +12,7 @@
 import { sb, rpc } from '../sb.js';
 import { esc, toast, toastError, confirmDialog } from '../ui.js';
 import { addDays, fmtDate, todayBkk, isHoliday } from '../lib/dates.js';
-import { loadHolidays, openHolidays } from '../holidays.js';
+import { loadHolidays, openHolidays, watchHolidays } from '../holidays.js';
 import { WORKING_EMPLOYMENT } from '../lib/freeTrucks.js';
 import { dayState, DAY_STATUS, JOB_STEPS, nextJobStep, JOB_ASK, isFinal, hasNote, noteMissing, shownStatus as shown } from '../lib/driverDay.js';
 import { shrinkPhoto } from '../lib/photo.js';
@@ -222,7 +222,7 @@ export function mount(root, { user }) {
     const reason = !canEditSchedule ? 'ดูอย่างเดียว · ฝ่าย Fleet เป็นผู้ตั้งสถานะ'
       : sel.day < t ? 'วันที่ผ่านมาแล้ว แก้ไม่ได้'
         : s.kind === 'trip' ? `${l.why} · ใช้รถ 2 วันต่อเที่ยว เปลี่ยนสถานะไม่ได้`
-            : isOff(sel.day) ? `วันหยุด (${offName(sel.day)}) ตั้งสถานะไม่ได้` : '';
+            : isOff(sel.day) ? `${offName(sel.day)}เป็นวันหยุด ตั้งสถานะไม่ได้` : '';
     const [last] = reqsOf(d.id, sel.day);
     const pending = last?.state === 'pending' ? last : null;
     const cur = pickOf(s, locked);
@@ -724,10 +724,11 @@ export function mount(root, { user }) {
     }, 400);
   };
   const ch = sb.channel(`driver-schedule-${Math.random().toString(36).slice(2)}`);
-  for (const table of ['driver_day_status', 'driver_rosters', 'driver_day_requests', 'jobs', 'plan_days', 'job_status_logs', 'company_holidays']) {
+  for (const table of ['driver_day_status', 'driver_rosters', 'driver_day_requests', 'jobs', 'plan_days', 'job_status_logs']) {
     ch.on('postgres_changes', { event: '*', schema: 'public', table }, refresh);
   }
   ch.subscribe();
+  const unwatchHolidays = watchHolidays(refresh);
 
   syncUrl();
   load();
@@ -736,6 +737,7 @@ export function mount(root, { user }) {
       alive = false;
       clearTimeout(timer);
       sb.removeChannel(ch);
+      unwatchHolidays();
       root.removeEventListener('click', onClick);
       root.removeEventListener('input', onInput);
       root.removeEventListener('change', onChange);
