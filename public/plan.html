@@ -62,6 +62,13 @@
   #root .transport-table.custom-columns { min-width: 0; }
   .transport-table [data-column="payee"] { min-width: 240px; }
   .in.money { width: 104px; text-align: right; }
+  /* ค่าขนส่งรถร่วม: หลัก + เพิ่มเติมแยกหัวข้อ + รวม */
+  .cost-box { display: grid; justify-items: end; gap: 5px; }
+  .cost-extra { display: flex; gap: 6px; align-items: center; white-space: nowrap; font-family: var(--sans, inherit); font-size: 12px; }
+  .cost-extra .btn { width: 26px; padding-inline: 0; justify-content: center; }
+  .cost-box:has(.cost-extra .btn) > :not(.cost-extra) { margin-right: 32px; } /* ช่องเงินตรงแนวกัน (เว้นที่ปุ่ม ×) */
+  .cost-add { width: 104px; font-size: 12px; padding-block: 3px; min-height: 0; color: var(--muted); }
+  .cost-total { font-size: 12.5px; }
   .picked { display: flex; gap: 6px; align-items: center; margin-top: 4px; font-size: 12px; color: #4B5563; }
   .plan-driver-actions { display: grid; justify-items: end; gap: 4px; }
   .plan-contact-dialog { width: min(430px, calc(100% - 24px)); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }

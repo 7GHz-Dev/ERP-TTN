@@ -17,7 +17,7 @@ test.beforeAll(async () => {
   const mk = async (day, n) => {
     const j = ok(await sale.rpc('job_create', { p: {
       kind: 'TR', customer: `TEST ลูกค้า ${tag}`, service_type: 'Import Cons', description: 'Used car', bl_no: `TESTBL${tag}`,
-      effective_date: day, origin: 'LCH', destination: 'MSFZ', container_no: `TSTU${tag}${n}`,
+      effective_date: day, eta: '2099-07-01', shipping_line: 'TEST LINE', pod: 'A0', cargo_weight_kg: 7297.5, origin: 'LCH', destination: 'MSFZ', container_no: `TSTU${tag}${n}`,
     } }));
     ok(await sale.rpc('job_apply_profile', { p_job: j.id, p_profile: null }));
     ok(await sale.rpc('job_check', { p_ids: [j.id] }));
@@ -51,15 +51,18 @@ test('one long table over all confirmed days; Senior adds, copies, edits and can
   await search(page);
   await expect(page.locator('tr[data-job]')).toHaveCount(3);
   await expect(page.locator('tr[data-job]').first()).toHaveAttribute('data-job', near.id);
-  await expect(page.locator('#sum')).toContainText('รอบ 1 49,550');   // 22,275 × 2 + เงินทดรอง 5,000
+  await expect(page.locator('#sum')).toContainText('ครั้งที่ 1 49,550');   // 22,275 × 2 + เงินทดรอง 5,000
   const row = (j) => page.locator(`tr[data-job="${j.id}"]`);
-  await expect(row(near)).toContainText('22,275');
+  await expect(page.locator('thead th')).toHaveText(['ลำดับ', 'Job No. / Container No.', 'BL', 'ลูกค้า', 'Shipper', 'Service Type', 'Description', 'วันที่รับตู้', 'ปลายทาง', 'คนขับ', 'ยอดรวมหลังภาษี (บาท)', 'ยอดชำระ (บาท)']);
+  await expect(row(near).locator('[data-gross]')).toHaveText(/ครั้งที่ 1 =\s+ค่าขนส่ง 22,500/);
+  await expect(row(near).locator('[data-paid]')).toHaveText(/ครั้งที่ 1 =\s+ค่าขนส่ง 22,275/);
+  await expect(row(truck).locator('[data-paid]')).toHaveText(/ครั้งที่ 1 =\s+เงินทดรองจ่าย 5,000/);
   await expect(row(truck).getByRole('button', { name: /เบิกเพิ่ม/ })).toHaveCount(0);
 
   // เพิ่มรอบ 2: บัญชีตั้งต้นตามรอบ 1 · เพิ่มบัญชีใหม่ในหน้าต่างเดียวกันได้
   await row(near).getByRole('button', { name: /^\+ เบิกเพิ่ม/ }).click();
   const dlg = page.getByRole('dialog', { name: /ตั้งเบิกเพิ่ม/ });
-  await expect(dlg).toContainText('รอบที่ 2');
+  await expect(dlg).toContainText('ครั้งที่ 2');
   await expect(dlg.locator('[data-account]')).toContainText(partner.account_no);
   await dlg.getByLabel('รายการที่เบิก').fill('TEST ค่าคืนตู้');
   await dlg.getByLabel('ยอดเงินก่อนหัก (บาท)').fill('1500');
@@ -74,13 +77,17 @@ test('one long table over all confirmed days; Senior adds, copies, edits and can
   await dlg.getByRole('button', { name: 'บันทึก', exact: true }).click();
   await expect(dlg).toHaveCount(0);
   const r2 = row(near).locator('[data-round]').first();
-  await expect(r2).toContainText('รอบ 2');
+  await expect(r2).toContainText('ครั้งที่ 2');
   await expect(r2).toContainText('TEST ค่าคืนตู้');
-  await expect(row(near).locator('[data-total]')).toHaveText('23,760');
-  await expect(page.locator('#sum')).toContainText('เบิกเพิ่ม 1,485');
+  await expect(r2).toContainText('1,485');
+  await expect(row(near).locator('[data-gross]')).toContainText('1,500');
+  await expect(page.locator('#sum')).toContainText('ครั้งที่ 2 ขึ้นไป 1,485');
+  // สองช่องยอดเงินอยู่ระดับเดียวกันทุกบรรทัด
+  const tops = (cell) => row(near).locator(`${cell} .pay`).evaluateAll((list) => list.map((n) => Math.round(n.getBoundingClientRect().top)));
+  expect(await tops('[data-gross]')).toEqual(await tops('[data-paid]'));
 
   await r2.getByRole('button', { name: /^คัดลอก/ }).click();
-  await expect(page.locator('.toast.ok', { hasText: 'คัดลอกข้อความตั้งเบิกรอบ 2 แล้ว' })).toBeVisible();
+  await expect(page.locator('.toast.ok', { hasText: 'คัดลอกข้อความตั้งเบิกครั้งที่ 2 แล้ว' })).toBeVisible();
   const text = (await page.evaluate(() => navigator.clipboard.readText())).split(String.fromCharCode(13)).join('');
   expect(text).toBe([`เบิกชำระค่าบริการลากตู้เพิ่มเติม รอบที่ 2 วันที่ ${thaiDate(todayBkk())}`, 'ดังนี้', `BL : TESTBL${tag}`, `เลขตู้ : TSTU${tag}1`,
     'วันที่รับตู้ : 09/07/2642', `ชื่อพขร : ${partner.name}`, `ทะเบียน : ${partner.plate_text.trim()}`, 'รายการ : TEST ค่าคืนตู้',
@@ -89,7 +96,8 @@ test('one long table over all confirmed days; Senior adds, copies, edits and can
   await r2.getByRole('button', { name: /^แก้ไข/ }).click();
   await dlg.getByLabel('หัก ณ ที่จ่าย').selectOption('0');
   await dlg.getByRole('button', { name: 'บันทึก', exact: true }).click();
-  await expect(row(near).locator('[data-total]')).toHaveText('23,775');
+  await expect(r2).toContainText('1,500');
+  await expect(page.locator('#sum')).toContainText('ครั้งที่ 2 ขึ้นไป 1,500');
 
   await page.getByLabel('เฉพาะที่เบิกเพิ่ม').check();
   await expect(page.locator('tr[data-job]')).toHaveCount(1);
@@ -100,10 +108,42 @@ test('one long table over all confirmed days; Senior adds, copies, edits and can
 
   page.once('dialog', (d) => d.accept());
   await r2.getByRole('button', { name: /^แก้ไข/ }).click();
-  await dlg.getByRole('button', { name: 'ยกเลิกรอบนี้' }).click();
-  await expect(r2).toContainText('ยกเลิกโดย');
+  await dlg.getByRole('button', { name: 'ยกเลิกครั้งนี้' }).click();
+  await expect(r2).toContainText('ยกเลิก');
   await expect(r2.getByRole('button')).toHaveCount(0);
-  await expect(row(near).locator('[data-total]')).toHaveText('22,275');
+  await expect(page.locator('#sum')).toContainText('ครั้งที่ 2 ขึ้นไป 0');
+  await row(near).locator('[data-gross] [data-tip="2"]').hover();
+  await expect(page.getByRole('tooltip')).toContainText('ยกเลิก :');
+});
+
+test('hovering a container shows its details; hovering claim 1 splits the fare when it has additions', async ({ page }) => {
+  const pl = await asRole('planner');
+  ok(await pl.rpc('plan_set_weight', { p_job: far.id, p_kg: 11090 }));
+  ok(await pl.rpc('plan_set_cost', { p_job: far.id, p_field: 'overnight', p_amount: 500 }));
+  await loginAs(page, 'planner');
+  await page.goto('/all-jobs');
+  await search(page);
+  const row = (j) => page.locator(`tr[data-job="${j.id}"]`);
+  const tip = page.getByRole('tooltip');
+  await expect(tip).toBeHidden();
+  await row(far).locator('td.job').hover();
+  await expect(tip.locator('div')).toHaveText(['ETA 01/07/2099', 'น้ำหนักตามเอกสาร 7,297.50 KG', 'น้ำหนักจริง 11,090 KG', 'สายเรือ TEST LINE', 'ต้นทาง LCH', 'เลขท่าเรือ A0']);
+  await page.screenshot({ path: 'test-results/all-jobs-tip-job.png' });
+
+  const first = row(far).locator('[data-gross] [data-tip="1"]');
+  await expect(first).toHaveText('ค่าขนส่ง 23,000');
+  await expect(row(far).locator('[data-paid]')).toContainText('22,770');
+  await first.hover();
+  await expect(tip.locator('div')).toHaveText(['ค่าขนส่ง 22,500', 'ค่าค้างคืน 500']);
+  await page.screenshot({ path: 'test-results/all-jobs-tip-pay.png' });
+  await page.mouse.move(5, 5);
+  await expect(tip).toBeHidden();
+  await first.focus(); // ใช้แป้นพิมพ์ / แตะ ได้ด้วย
+  await expect(tip).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(tip).toBeHidden();
+  await expect(row(near).locator('[data-gross] [data-tip]')).toHaveCount(0); // ไม่มีเพิ่มเติม = ไม่มีกรอบ
+  ok(await pl.rpc('plan_set_cost', { p_job: far.id, p_field: 'overnight', p_amount: null }));
 });
 
 test('bad values keep the window open with the reason', async ({ page }) => {

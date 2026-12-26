@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseBaht, partnerFreight, netTransfer, advanceOf, bahtText, thaiDate, ADVANCE_DEFAULT, COST_ERROR } from '../../public/js/lib/planCost.js';
+import { parseBaht, partnerFreight, freightExtras, netTransfer, advanceOf, bahtText, thaiDate, ADVANCE_DEFAULT, COST_ERROR } from '../../public/js/lib/planCost.js';
 
 // ค่าขนส่งในหน้า Transport plan (ผู้ใช้กำหนด 15 ธ.ค. 69): รถร่วม = ยอดก่อนหัก ณ ที่จ่าย 1% (ไม่มี VAT) · รถบริษัท = เงินทดรองจ่าย 5,000 ไม่มี WHT
 describe('parseBaht', () => {
@@ -44,6 +44,14 @@ describe('partner fare in the single cost column', () => {
     expect(partnerFreight({ freight: 0 })).toBe(0);
     expect(partnerFreight(null)).toBeNull();
     expect(partnerFreight({ advance: 5000 })).toBeNull();
+  });
+});
+
+describe('itemised additions of a partner fare', () => {
+  it('lists only the items that have an amount, with their Thai names', () => {
+    expect(freightExtras({ freight: 22500, extra: 500, overweight: null, overnight: '500.00' })).toEqual([{ key: 'overnight', label: 'ค่าค้างคืน', amount: 500 }]);
+    expect(freightExtras({ overweight: 1000, overnight: 500 }).map((e) => e.label)).toEqual(['น้ำหนักเกิน', 'ค่าค้างคืน']);
+    expect(freightExtras(null)).toEqual([]);
   });
 });
 

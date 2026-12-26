@@ -407,6 +407,63 @@ test('Senior copies separate company and partner disbursements with one freight 
   await expect(page.getByRole('button', { name: 'คัดลอกตั้งเบิกรถร่วม' })).toBeDisabled();
 });
 
+test('Senior adds น้ำหนักเกิน and ค่าค้างคืน under the partner fare: kept apart, added up for claim 1; × removes one', async ({ page, browser }) => {
+  const [c] = await sql(`${DRIVER_SQL} where d.code = 'C01'`);
+  const [p] = await sql(PAYEE_SQL);
+  await planWith(c, p);
+  await sql('delete from public.job_costs where job_id = $1', [jobs[1].id]);
+  await loginAs(page, 'planner');
+  await page.goto(`/plan?date=${DAY}`);
+  const row = page.locator(`tr[data-job="${jobs[1].id}"]`);
+  const add = row.locator('[data-add-extra]');
+  const saved = async () => (await sql('select freight::float8 f, overweight::float8 w, overnight::float8 n, extra::float8 x from public.job_costs where job_id = $1', [jobs[1].id]))[0];
+  await expect(page.locator(`tr[data-job="${jobs[0].id}"] [data-add-extra]`)).toHaveCount(0); // รถบริษัทไม่มี
+  await expect(add.locator('option')).toHaveText(['+ เพิ่มเติม', 'น้ำหนักเกิน', 'ค่าค้างคืน']);
+  const freight = row.getByLabel(/^ค่าขนส่ง TR/);
+  await freight.fill('22500');
+  await add.selectOption('overnight');
+  const overnight = row.getByLabel(/^ค่าค้างคืน/);
+  await expect(overnight).toBeFocused();
+  await expect(freight).toHaveValue(/^22,?500/);
+  await expect.poll(async () => (await saved())?.f).toBe(22500);
+  await overnight.fill('500');
+  await overnight.press('Enter');
+  await expect(row.locator('[data-cost-total]')).toHaveText('23,000');
+  await expect(row.locator('[data-net]')).toHaveText('22,770.00');
+  await add.selectOption('overweight');
+  await row.getByLabel(/^น้ำหนักเกิน/).fill('1000');
+  await row.getByLabel(/^น้ำหนักเกิน/).press('Enter');
+  await expect(row.locator('[data-cost-total]')).toHaveText('24,000');
+  await expect(add).toHaveCount(0);
+  expect(await saved()).toEqual({ f: 22500, w: 1000, n: 500, x: 1500 });
+  await row.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: 'test-results/plan-extras.png' });
+
+  // แก้ค่าขนส่งหลักไม่ล้างรายการเพิ่มเติม · ลบค่าขนส่งหลักทั้งที่ยังมีเพิ่มเติมไม่ได้
+  await freight.fill('20000');
+  await freight.press('Enter');
+  await expect(row.locator('[data-cost-total]')).toHaveText('21,500');
+  await freight.fill('');
+  await freight.blur();
+  await expect(page.locator('.toast.err', { hasText: 'ลบค่าขนส่งเพิ่มเติมของตู้นี้ก่อน' })).toBeVisible();
+  await expect(freight).toHaveValue('20,000.00');
+
+  const ctx = await browser.newContext({ baseURL: test.info().project.use.baseURL, locale: 'th-TH', timezoneId: 'Asia/Bangkok' });
+  const officer = await ctx.newPage();
+  await loginAs(officer, 'readiness');
+  await officer.goto(`/plan?date=${DAY}`);
+  const seen = officer.locator(`tr[data-job="${jobs[1].id}"] [data-cost-cell]`);
+  await expect(seen).toContainText('ค่าค้างคืน');
+  await expect(seen.locator('[data-cost-total]')).toHaveText('21,500');
+  await expect(seen.locator('input, select, button')).toHaveCount(0);
+
+  await row.getByRole('button', { name: /^ลบน้ำหนักเกิน/ }).click();
+  await expect(row.locator('[data-cost-total]')).toHaveText('20,500');
+  await expect(seen.locator('[data-cost-total]')).toHaveText('20,500'); // จอคนอื่นขึ้นสด
+  expect(await saved()).toEqual({ f: 20000, w: null, n: 500, x: 500 });
+  await ctx.close();
+});
+
 test('a bad amount is refused and the box goes back; Fleet Officer sees the amounts but cannot change them', async ({ page, browser }) => {
   const [c] = await sql(`${DRIVER_SQL} where d.code = 'C01'`);
   const [p] = await sql(PAYEE_SQL);

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { asRole, sql, cleanup } from './helpers.js';
 
 // ค่าขนส่งต่อตู้ในหน้า Transport plan (job_costs ผ่าน plan_set_cost เท่านั้น · ผู้ใช้กำหนด 15 ธ.ค. 69)
-// รถร่วม: freight (ค่าขนส่ง) + extra (เพิ่มเติม) ก่อนหัก ณ ที่จ่าย · รถบริษัท: advance (เงินทดรองจ่าย ว่าง = 5,000)
+// รถร่วม: freight (ค่าขนส่ง) + overweight (น้ำหนักเกิน) + overnight (ค่าค้างคืน) ก่อนหัก ณ ที่จ่าย · extra = ผลรวมของสองหัวข้อหลัง (26 ธ.ค. 69) · รถบริษัท: advance (เงินทดรองจ่าย ว่าง = 5,000)
 // กรอก: Senior Fleet / Fleet Manager / admin (แม้ยืนยันแพลนแล้ว) · ดู: + Fleet Officer, บัญชี · Sale ไม่เห็น
 const ok = (r) => { if (r.error) throw new Error(r.error.message); return r.data; };
 const errOf = (r) => r.error?.message || '';
@@ -12,7 +12,7 @@ const BOUNDS = 'จำนวนเงินต้องไม่ติดลบ 
 
 let inPlan;
 let notInPlan;
-const costOf = async (id) => (await sql('select freight::float8 freight, extra::float8 extra, advance::float8 advance, by_name from public.job_costs where job_id = $1', [id]))[0];
+const costOf = async (id) => (await sql('select freight::float8 freight, extra::float8 extra, overweight::float8 overweight, overnight::float8 overnight, advance::float8 advance, by_name from public.job_costs where job_id = $1', [id]))[0];
 
 describe('transport costs per container', () => {
   beforeAll(async () => {
@@ -32,11 +32,15 @@ describe('transport costs per container', () => {
   });
   afterAll(cleanup);
 
-  it('Senior Fleet sets ค่าขนส่ง and Fleet Manager sets เพิ่มเติม on the same container; who typed is kept', async () => {
+  it('Senior Fleet sets ค่าขนส่ง and Fleet Manager adds น้ำหนักเกิน and ค่าค้างคืน on the same container; each is kept apart and who typed is kept', async () => {
     const r = ok(await (await asRole('planner')).rpc('plan_set_cost', { p_job: inPlan, p_field: 'freight', p_amount: 22000 }));
     expect(r).toMatchObject({ job_id: inPlan, freight: 22000, extra: null, advance: null });
-    ok(await (await asRole('manager')).rpc('plan_set_cost', { p_job: inPlan, p_field: 'extra', p_amount: 500.5 }));
-    expect(await costOf(inPlan)).toMatchObject({ freight: 22000, extra: 500.5, advance: null });
+    ok(await (await asRole('manager')).rpc('plan_set_cost', { p_job: inPlan, p_field: 'overweight', p_amount: 500.5 }));
+    const both = ok(await (await asRole('manager')).rpc('plan_set_cost', { p_job: inPlan, p_field: 'overnight', p_amount: 1000 }));
+    expect(both).toMatchObject({ freight: 22000, overweight: 500.5, overnight: 1000, extra: 1500.5 });
+    expect(await costOf(inPlan)).toMatchObject({ freight: 22000, overweight: 500.5, overnight: 1000, extra: 1500.5, advance: null });
+    ok(await (await asRole('planner')).rpc('plan_set_cost', { p_job: inPlan, p_field: 'overnight', p_amount: 0 }));
+    expect(await costOf(inPlan)).toMatchObject({ overweight: 500.5, overnight: null, extra: 500.5 });
     expect((await costOf(inPlan)).by_name).toBeTruthy();
   });
 
@@ -72,9 +76,21 @@ describe('transport costs per container', () => {
     expect((await costOf(inPlan)).freight).toBe(1.01); // เก็บ 2 ตำแหน่ง
   });
 
+  it('additions need the main freight, and it cannot be cleared under them; a new total replaces everything', async () => {
+    const pl = await asRole('planner');
+    const set = (p_field, p_amount) => pl.rpc('plan_set_cost', { p_job: inPlan, p_field, p_amount });
+    expect(errOf(await set('freight', null))).toBe('ลบค่าขนส่งเพิ่มเติมของตู้นี้ก่อน แล้วจึงลบค่าขนส่ง');
+    expect(errOf(await set('freight', 9999999))).toBe('ค่าขนส่งรวมต้องไม่เกิน 9,999,999 บาท');
+    expect(ok(await set('freight_total', 23000))).toMatchObject({ freight: 23000, extra: null, overweight: null, overnight: null });
+    ok(await set('freight', null));
+    expect(errOf(await set('overnight', 500))).toBe('ใส่ค่าขนส่งก่อน แล้วจึงใส่ค่าขนส่งเพิ่มเติม');
+    ok(await set('freight', 100));
+    ok(await set('overweight', 50));
+  });
+
   it('clearing every box removes the row', async () => {
     const pl = await asRole('planner');
-    for (const f of ['freight', 'extra']) ok(await pl.rpc('plan_set_cost', { p_job: inPlan, p_field: f, p_amount: null }));
+    for (const f of ['overweight', 'freight']) ok(await pl.rpc('plan_set_cost', { p_job: inPlan, p_field: f, p_amount: null }));
     expect(await costOf(inPlan)).toMatchObject({ freight: null, extra: null, advance: 3000 });
     const r = ok(await pl.rpc('plan_set_cost', { p_job: inPlan, p_field: 'advance', p_amount: null }));
     expect(r).toMatchObject({ job_id: inPlan, freight: null, extra: null, advance: null });

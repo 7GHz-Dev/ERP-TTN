@@ -18,7 +18,12 @@ export function netTransfer(freight, extra, rate = 1) {
   return lineAmounts({ unit: 1, unit_price: n(freight) + (n(extra) ?? 0), vat_rate: 0, wht_rate: rate }).net;
 }
 
-// Some older partner costs have a separate supplement. Show it in the editable total.
+// ค่าขนส่งเพิ่มเติมของรถร่วม แยกหัวข้อ (คอลัมน์ใน job_costs · 2026122603) · นับรวมเป็นการเบิกครั้งที่ 1
+export const FREIGHT_EXTRAS = [['overweight', 'น้ำหนักเกิน'], ['overnight', 'ค่าค้างคืน']];
+export const freightExtras = (cost) => FREIGHT_EXTRAS.filter(([key]) => n(cost?.[key]) != null)
+  .map(([key, label]) => ({ key, label, amount: Number(cost[key]) }));
+
+// ยอดเบิกครั้งที่ 1 ของรถร่วม = ค่าขนส่ง + เพิ่มเติม (extra = ผลรวมของทุกหัวข้อ)
 export function partnerFreight(cost) {
   if (cost?.freight == null && cost?.extra == null) return null;
   return (Math.round(Number(cost.freight ?? 0) * 100) + Math.round(Number(cost.extra ?? 0) * 100)) / 100;

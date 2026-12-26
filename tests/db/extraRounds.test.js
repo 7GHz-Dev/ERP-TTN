@@ -25,7 +25,7 @@ describe('all confirmed containers and extra rounds', () => {
     const mk = async (day, n) => {
       const j = ok(await sale.rpc('job_create', { p: {
         kind: 'TR', customer: `TEST ลูกค้า ${tag}`, service_type: 'Import Cons', description: 'Used car', bl_no: `TESTBL${tag}`,
-        effective_date: day, origin: 'LCH', destination: 'MSFZ', container_no: `TST_${tag}${n}`,
+        effective_date: day, eta: '2099-03-01', shipping_line: 'TEST LINE', pod: 'A0', cargo_weight_kg: 7000, origin: 'LCH', destination: 'MSFZ', container_no: `TST_${tag}${n}`,
       } }));
       ok(await sale.rpc('job_apply_profile', { p_job: j.id, p_profile: null }));
       ok(await sale.rpc('job_check', { p_ids: [j.id] }));
@@ -56,6 +56,22 @@ describe('all confirmed containers and extra rounds', () => {
     expect(rowOf(r, a).driver).toMatchObject({ id: partner.id, kind: 'partner' });
     expect(rowOf(r, c).first).toMatchObject({ amount: 4000, rate: 0, net: 4000 });
     expect(r).toMatchObject({ count: 3, first_total: 22275 + 9900 + 4000, extra_total: 0 });
+  });
+
+  it('round 1 keeps freight, overweight and overnight apart and adds them up; the row carries what the table and the hover box show', async () => {
+    const pl = await asRole('planner');
+    ok(await pl.rpc('plan_set_cost', { p_job: a, p_field: 'overnight', p_amount: 500 }));
+    ok(await pl.rpc('plan_set_weight', { p_job: a, p_kg: 11090 }));
+    // งาน KOLA: Shipper และน้ำหนักรวม BL ที่ส่งมาซ้ำทุกตู้
+    await sql(`update public.jobs set source = 'KOLA', source_data = '{"shipper":"TEST SHIPPER"}' where id = any($1)`, [[a, b]]);
+    const r = await list({ q: 'test shipper' });
+    const x = rowOf(r, a);
+    expect(x.first).toEqual({ amount: 23000, rate: 1, net: 22770, freight: 22500, overweight: null, overnight: 500 });
+    expect(x).toMatchObject({ shipper: 'TEST SHIPPER', description: 'Used car', eta: '2099-03-01', shipping_line: 'TEST LINE', origin: 'LCH', pod: 'A0',
+      cargo_weight_kg: 7000, bl_weights: [7000, 7000], actual_kg: 11090 });
+    expect(rowOf(await list(), c)).toMatchObject({ shipper: null, bl_weights: null, actual_kg: null });
+    await sql('update public.jobs set source = null, source_data = null where id = any($1)', [[a, b]]);
+    ok(await pl.rpc('plan_set_cost', { p_job: a, p_field: 'overnight', p_amount: null }));
   });
 
   it('pages without changing the totals, and filters by month, truck type and literal text', async () => {

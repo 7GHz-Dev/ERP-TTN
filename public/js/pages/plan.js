@@ -11,7 +11,7 @@ import { todayBkk, addDays, fmtDate, nextWorkDay, isHoliday } from '../lib/dates
 import { loadHolidays, watchHolidays } from '../holidays.js';
 import { readyCompanyDrivers } from '../lib/freeTrucks.js';
 import { platePartsOf, platesOf, shipmeText, driverText, disburseText, companyDisburseText } from '../lib/planText.js';
-import { parseBaht, partnerFreight, netTransfer, advanceOf, bahtText } from '../lib/planCost.js';
+import { parseBaht, partnerFreight, FREIGHT_EXTRAS, freightExtras, netTransfer, advanceOf, bahtText } from '../lib/planCost.js';
 import { moneyInputText } from '../lib/money.js';
 import { shipperOf, carryText, carriedOut } from '../lib/jobs.js'; // Shipper ที่ ERP KOLA ส่งมา · งานที่เปิดเองที่ TTN ไม่มี
 import { hasRole } from '../lib/roles.js';
@@ -35,7 +35,7 @@ const FREIGHT_HIDDEN = ['service', 'description', 'eta', 'document-weight', 'shi
 const FREIGHT_COLUMNS = ['pickup', 'driver', 'freight', 'rate', 'net', 'payee'];
 const planRateLabel = (rate) => rate === 0 ? 'ไม่มี' : rateLabel(rate);
 const IN_PLAN = ['checked', 'sent'];   // งานที่อยู่ใน Transport plan: Sale ตรวจ Draft แล้ว (ยังไม่ส่งบัญชี) / ส่งบัญชีแล้ว
-const PAYMENT_FIELDS = 'job_costs(freight, extra, advance, by_name, at), plan_payment_terms(driver_id, wht_rate, payment_accounts(id,tax_name,account_name,bank,account_no))';
+const PAYMENT_FIELDS = 'job_costs(freight, extra, overweight, overnight, advance, by_name, at), plan_payment_terms(driver_id, wht_rate, payment_accounts(id,tax_name,account_name,bank,account_no))';
 const SHIPPING_FIELDS = 'plan_shipping_contacts(name, phone)';
 const MESSAGE_SETTINGS_FIELDS = 'backup_name, backup_phone, shipping_names';
 const DRIVER_FIELDS = '*, heads(plate, province, trailers(plate, province)), partner_payees(driver_id,tax_name,account_name,bank,account_no)';
@@ -74,6 +74,7 @@ async function mountPlan() {
   const svc = new Map(); // job_id -> plan_service_type
   let companyDefault;
   let pendingCosts = 0;
+  const addedExtras = new Set(); // "ตู้:หัวข้อ" ที่กดเพิ่มแล้วแต่ยังไม่ใส่ยอด
   const messageWrites = new Set();
   let dirty = false;
   let openFor = null; // job_id ของช่องคนขับที่เปิดรายการอยู่
@@ -161,16 +162,33 @@ async function mountPlan() {
   const costTitle = (c) => (c?.by_name ? ` title="กรอกโดย ${esc(c.by_name)} · ${esc(whenText(c.at))}"` : '');
   const moneyText = (v) => (v == null ? '' : moneyInputText(v));
   const costAmount = (x, field) => field === 'advance' ? advanceOf(x.job_costs, companyDefault) : partnerFreight(x.job_costs);
+  // รถร่วม: ค่าขนส่ง + รายการเพิ่มเติมแยกหัวข้อ (น้ำหนักเกิน / ค่าค้างคืน) + บรรทัดรวม = ยอดตั้งเบิกครั้งที่ 1
+  function partnerCost(x) {
+    const cost = x.job_costs;
+    const extras = new Map(freightExtras(cost).map((e) => [e.key, e.amount]));
+    const shown = FREIGHT_EXTRAS.filter(([key]) => extras.has(key) || (canCost && addedExtras.has(`${x.id}:${key}`)));
+    const input = (field, label, value) => `<input class="in money" data-cost="${field}" data-job-cost="${x.id}" inputmode="decimal" aria-label="${label} ${esc(x.job_no)}" value="${moneyText(value)}"${costTitle(cost)}>`;
+    const main = canCost ? input('freight', 'ค่าขนส่ง', cost?.freight)
+      : `<span data-cost-text="freight"${costTitle(cost)}>${cost?.freight == null ? '–' : bahtText(cost.freight)}</span>`;
+    const lines = shown.map(([key, label]) => `<div class="cost-extra"><span>${label}</span>${canCost
+      ? `${input(key, label, extras.get(key))}<button class="btn sm" type="button" data-drop-extra="${key}" aria-label="ลบ${label} ${esc(x.job_no)}">×</button>`
+      : `<span data-cost-text="${key}">${bahtText(extras.get(key))}</span>`}</div>`).join('');
+    const rest = FREIGHT_EXTRAS.filter((e) => !shown.includes(e));
+    const add = canCost && rest.length ? `<select class="in cost-add" data-add-extra aria-label="เพิ่มค่าขนส่งเพิ่มเติม ${esc(x.job_no)}">
+      <option value="">+ เพิ่มเติม</option>${rest.map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}</select>` : '';
+    const total = shown.length ? `<div class="cost-total">รวม <b data-cost-total>${costTotal(x)}</b></div>` : '';
+    return `<div class="cost-box">${main}${lines}${add}${total}</div>`;
+  }
+  const costTotal = (x) => { const v = partnerFreight(x.job_costs); return v == null ? '–' : bahtText(v); };
   function costContent(x) {
     const driver = driverById(assign.get(x.id));
     if (!driver || !canReadCost) return '–';
-    const field = driver.kind === 'company' ? 'advance' : 'freight';
-    const value = costAmount(x, field);
-    const label = driver.kind === 'company' ? 'เงินทดรองจ่าย' : 'ค่าขนส่ง';
+    if (driver.kind === 'partner') return partnerCost(x);
+    const value = costAmount(x, 'advance');
     const box = canCost
-      ? `<input class="in money" data-cost="${field}" data-job-cost="${x.id}" inputmode="decimal" aria-label="${label} ${esc(x.job_no)}" value="${moneyText(value)}"${costTitle(x.job_costs)}>`
-      : `<span data-cost-text="${field}"${costTitle(x.job_costs)}>${value == null ? '–' : bahtText(value)}</span>`;
-    return driver.kind === 'company' ? `<small class="muted advance-label">เงินทดรองจ่าย</small>${box}` : box;
+      ? `<input class="in money" data-cost="advance" data-job-cost="${x.id}" inputmode="decimal" aria-label="เงินทดรองจ่าย ${esc(x.job_no)}" value="${moneyText(value)}"${costTitle(x.job_costs)}>`
+      : `<span data-cost-text="advance"${costTitle(x.job_costs)}>${bahtText(value)}</span>`;
+    return `<small class="muted advance-label">เงินทดรองจ่าย</small>${box}`;
   }
   function paymentOf(x, driver) {
     const terms = x.plan_payment_terms?.find((t) => t.driver_id === driver.id);
@@ -229,7 +247,10 @@ async function mountPlan() {
     const d = x && driverById(assign.get(jobId));
     const net = cell?.parentElement.querySelector('[data-net]');
     if (net && d) net.textContent = moneyText(paymentOf(x, d).net) || '–';
-    if (x && cell && !cell.contains(document.activeElement)) cell.innerHTML = costContent(x);
+    if (!x || !cell) return;
+    if (!cell.contains(document.activeElement)) { cell.innerHTML = costContent(x); return; }
+    const total = cell.querySelector('[data-cost-total]'); // กำลังพิมพ์อยู่ในช่องนี้: แก้เฉพาะยอดรวม
+    if (total) total.textContent = costTotal(x);
   }
   const kindBadge = (d) => (d.kind === 'partner' ? '<span class="badge partner">รถร่วม</span>' : '<span class="badge navy">รถบริษัทฯ</span>');
   // คัดลอกได้เมื่อคนขับของแถวนั้นบันทึกแล้ว (ที่เลือกบนจอ = ที่บันทึกไว้)
@@ -608,6 +629,16 @@ async function mountPlan() {
     }
     if (e.target.matches('[data-weight]')) return trackMessageWrite(saveWeight(e.target));
     if (e.target.matches('[data-cost]')) return trackMessageWrite(saveCost(e.target));
+    if (e.target.matches('[data-add-extra]')) {
+      const key = e.target.value;
+      const cell = e.target.closest('[data-cost-cell]');
+      const x = jobs.find((j) => j.id === cell.parentElement.dataset.job);
+      addedExtras.add(`${x.id}:${key}`);
+      const main = cell.querySelector('[data-cost="freight"]').value; // ค่าขนส่งที่เพิ่งพิมพ์ อาจกำลังบันทึกอยู่
+      cell.innerHTML = costContent(x);
+      cell.querySelector('[data-cost="freight"]').value = main;
+      cell.querySelector(`[data-cost="${key}"]`).focus();
+    }
   });
 
   // ----- คัดลอกข้อความ -----
@@ -828,6 +859,7 @@ async function mountPlan() {
         currentAccount: paymentOf(x, d).payee, defaultAccount: d.partner_payees, select: (change) => savePayment(x, d, change),
       });
     }
+    if (t.dataset.dropExtra) return dropExtra(t);
     if (t.dataset.pay) return copyPay(t.dataset.pay).catch(toastError);
     if (t.id === 'prev') return changeDay(addDays(day, -1));
     if (t.id === 'next') return changeDay(addDays(day, 1));
@@ -875,7 +907,8 @@ async function mountPlan() {
     const x = jobs.find((j) => j.id === input.dataset.jobCost);
     if (!x) return;
     const field = input.dataset.cost;
-    const cur = costAmount(x, field);
+    const amountNow = () => (field === 'advance' ? costAmount(x, field) : x.job_costs?.[field] ?? null);
+    const cur = amountNow();
     const back = () => { input.value = moneyText(cur); };
     const p = parseBaht(input.value);
     if (!p.ok) { back(); return toastError(new Error(p.error)); }
@@ -883,10 +916,11 @@ async function mountPlan() {
     pendingCosts++;
     updatePayButtons();
     try {
-      const c = await rpc('plan_set_cost', { p_job: x.id, p_field: field === 'freight' ? 'freight_total' : field, p_amount: field === 'advance' ? p.amount ?? companyDefault : p.amount });
+      const c = await rpc('plan_set_cost', { p_job: x.id, p_field: field, p_amount: field === 'advance' ? p.amount ?? companyDefault : p.amount });
       x.job_costs = c;
+      addedExtras.delete(`${x.id}:${field}`);
       patchCost(x.id);
-      input.value = moneyText(costAmount(x, field));
+      input.value = moneyText(amountNow());
       toast(`บันทึกค่าขนส่งแล้ว · ${x.container_no || x.job_no}`, 'ok');
     } catch (err) {
       back();
@@ -897,17 +931,44 @@ async function mountPlan() {
     }
   }
 
+  // × ท้ายรายการเพิ่มเติม: ยังไม่ใส่ยอด = เอาช่องออก · มียอดแล้ว = ลบยอดในฐานข้อมูล
+  async function dropExtra(button) {
+    const key = button.dataset.dropExtra;
+    const cell = button.closest('[data-cost-cell]');
+    const x = jobs.find((j) => j.id === cell.parentElement.dataset.job);
+    button.disabled = true;
+    pendingCosts++;
+    updatePayButtons();
+    try {
+      await Promise.all(messageWrites); // ยอดที่เพิ่งพิมพ์กำลังบันทึก → รอก่อนแล้วจึงลบ
+      if (x.job_costs?.[key] != null) {
+        x.job_costs = await rpc('plan_set_cost', { p_job: x.id, p_field: key, p_amount: null });
+        toast(`ลบค่าขนส่งเพิ่มเติมแล้ว · ${x.container_no || x.job_no}`, 'ok');
+      }
+      addedExtras.delete(`${x.id}:${key}`);
+      document.activeElement?.blur?.();
+      patchCost(x.id);
+    } catch (err) {
+      button.disabled = false;
+      toastError(err);
+    } finally {
+      pendingCosts--;
+      updatePayButtons();
+    }
+  }
+
   // ----- Realtime: คนอื่นแก้แพลน / Sale ส่งงานเพิ่ม / Fleet Officer ตั้งสถานะ พขร. หรือส่งรายชื่อพร้อมรับงาน -----
   let timer;
   let pendingLoad = false;
+  const TYPING = '[data-weight], [data-cost], [data-rate], [data-add-extra]';
   root.addEventListener('focusout', (e) => {
-    if (!pendingLoad || !e.target.matches('[data-weight], [data-cost], [data-rate]')) return;
-    setTimeout(() => { if (pendingLoad && !document.activeElement?.matches?.('[data-weight], [data-cost], [data-rate]') && !dirty && dd.hidden) { pendingLoad = false; load(); } }, 300);
+    if (!pendingLoad || !e.target.matches(TYPING)) return;
+    setTimeout(() => { if (pendingLoad && !document.activeElement?.matches?.(TYPING) && !dirty && dd.hidden) { pendingLoad = false; load(); } }, 300);
   });
   const onChange = () => {
     clearTimeout(timer);
     timer = setTimeout(() => {
-      if (document.activeElement?.matches?.('[data-weight], [data-cost], [data-rate]')) { pendingLoad = true; return; } // รอพิมพ์น้ำหนักเสร็จ
+      if (document.activeElement?.matches?.(TYPING)) { pendingLoad = true; return; } // รอพิมพ์น้ำหนักเสร็จ
       if (document.querySelector('.acct-pop:popover-open') || pendingCosts) return onChange();
       if (!dirty && dd.hidden) return load();
       $('#notice').innerHTML = '<div class="banner warn" style="margin-bottom: 10px">มีการเปลี่ยนแปลงจากผู้ใช้อื่น · บันทึกหรือเปลี่ยนวันเพื่อดูข้อมูลล่าสุด</div>';
