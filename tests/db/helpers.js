@@ -73,6 +73,8 @@ const CLEANUP = [
   `delete from public.driver_day_requests where created_by = any($1) or decided_by = any($1)`,
   `delete from public.driver_day_status where created_by = any($1)`,
   `delete from public.driver_rosters where sent_by = any($1)`,
+  // ยืนยันแพลนที่มีรถบริษัท = ระบบตั้งรายการเงินทดรองให้อัตโนมัติ (ผูกกับงานแบบไม่ลบตาม)
+  `delete from public.company_advance_lines where job_id in (select id from public.jobs where created_by = any($1) or source_ref like 'TEST-%')`,
   `delete from public.jobs where created_by = any($1) or source_ref like 'TEST-%'`,
   `delete from public.kola_plan_rounds where id like 'TEST-%'`,
   `delete from public.revenue_profiles where created_by = any($1)`,
